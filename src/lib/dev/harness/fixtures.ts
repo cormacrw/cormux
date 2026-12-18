@@ -87,6 +87,7 @@ export function leadThreadFixture(id: string, workspaceId: string): ThreadRow {
     costUsd: null,
     retired: false,
     parentThreadId: null,
+    startedByThreadId: null,
   }
 }
 

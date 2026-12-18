@@ -113,6 +113,43 @@ describe('the timeline fold', () => {
     ])
   })
 
+  // Bug: a sub-thread's report was a message from the user, markup and all.
+  it("shows sub-threads' reports as their own item, and times the turn they start", () => {
+    const report = {
+      thread_id: 'c1',
+      title: 'Fix login',
+      status: 'idle',
+      body: 'Done.',
+    }
+    const timeline = items([
+      {
+        atMs: 1000,
+        event: {
+          type: 'threadReports',
+          role: 'user',
+          text: '<thread_report id="c1">',
+          reports: [report],
+        },
+      },
+      {
+        atMs: 2000,
+        event: { type: 'messageChunk', role: 'agent', text: 'Ok' },
+      },
+      {
+        atMs: 3000,
+        event: { type: 'turnEnd', stop_reason: 'end_turn', error: null },
+      },
+    ])
+
+    expect(timeline.map((item) => item.kind)).toEqual([
+      'reports',
+      'reply',
+      'worked',
+    ])
+    expect(timeline[0]).toMatchObject({ id: 'reports-1', reports: [report] })
+    expect(timeline[2]).toMatchObject({ startedAtMs: 1000 })
+  })
+
   it('marks steps that ran without asking', () => {
     const steps = stepsOf(
       items([

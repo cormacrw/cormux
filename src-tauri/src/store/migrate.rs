@@ -95,6 +95,7 @@ const MIGRATIONS: &[Migration] = migrations![
     "033_workspace_setup_message",
     "035_findings_batch_message",
     "036_review_has_findings",
+    "038_thread_started_by",
 ];
 
 fn create_ledger(conn: &Connection) -> Result<()> {

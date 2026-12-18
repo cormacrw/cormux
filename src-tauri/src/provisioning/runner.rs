@@ -12,7 +12,7 @@ use crate::paths::{expand_tilde, worktrees_root};
 use crate::process::{Exit, LogKind, SessionId};
 use crate::provisioning::SetupRun;
 use crate::state::AppState;
-use crate::store::types::{ThreadPicks, ThreadRow, WorkspaceRow};
+use crate::store::types::{StartedBy, ThreadPicks, ThreadRow, WorkspaceRow};
 use crate::timeline::TimelineStep;
 use crate::workspace_git::Checkout;
 use crate::workspaces::{WorkspaceActivity, WorkspaceRecord};
@@ -28,7 +28,7 @@ pub struct WorkspaceSpec {
     /// The pull request it's for, with its page.
     pub pr: Option<(i64, Option<String>)>,
     /// The thread that asked for the workspace, when an agent did.
-    pub parent_thread_id: Option<String>,
+    pub started_by: Option<StartedBy>,
     /// What its thread starts on, stored with it, since the engine reads it when it launches.
     pub picks: ThreadPicks,
     /// The message its first turn starts from, kept so a retried setup starts from it again.
@@ -92,15 +92,13 @@ pub async fn create(
     if let Some((number, html_url)) = spec.pr {
         row = row.with_pr(number, html_url);
     }
-    let thread = ThreadRow {
-        parent_thread_id: spec.parent_thread_id,
-        ..ThreadRow::new(
-            &thread_id,
-            &workspace_id,
-            spec.kind.own_role(),
-            crate::settings::Settings::load(&state.store).default_engine_name(),
-        )
-    };
+    let thread = ThreadRow::new(
+        &thread_id,
+        &workspace_id,
+        spec.kind.own_role(),
+        crate::settings::Settings::load(&state.store).default_engine_name(),
+    )
+    .started_by(spec.started_by);
     state
         .workspaces
         .register(row, &thread, &spec.picks, &spec.setup_message, &repo)
@@ -610,7 +608,7 @@ mod tests {
                 branch: "feat/x".into(),
                 base: "develop".into(),
                 pr: None,
-                parent_thread_id: None,
+                started_by: None,
                 picks: Default::default(),
                 setup_message: setup_message.into(),
             },

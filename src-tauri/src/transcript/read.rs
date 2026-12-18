@@ -45,7 +45,8 @@ fn said(kind: &str, payload: &str) -> Option<(Speaker, String)> {
     let event = serde_json::from_str::<TranscriptEvent>(payload).ok()?;
     Some(match event {
         TranscriptEvent::UserMessage(super::UserMessage::MessageChunk { text, .. })
-        | TranscriptEvent::Briefing(super::Briefing::Briefing { text, .. }) => {
+        | TranscriptEvent::Briefing(super::Briefing::Briefing { text, .. })
+        | TranscriptEvent::ThreadReports(super::ThreadReports::ThreadReports { text, .. }) => {
             (Speaker::User, text)
         }
         TranscriptEvent::Agent(AgentEvent::MessageChunk { role, text }) => match role {

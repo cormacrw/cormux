@@ -71,9 +71,6 @@ pub enum TimelineStep {
     MessageFromThread {
         workspace: String,
     },
-    ReportFromThread {
-        title: String,
-    },
     // The next four are no longer recorded. Approving a tool whose name held "delete",
     // "migration", "review" or "suggestion" used to add them, so older threads still show them.
     FileDeleted {
@@ -180,7 +177,6 @@ impl TimelineStep {
             Self::SessionResumed { .. } => "Resumed an earlier conversation".into(),
             Self::StartedByThread { workspace } => format!("Started by {workspace}"),
             Self::MessageFromThread { workspace } => format!("Message from {workspace}"),
-            Self::ReportFromThread { title } => format!("Report from {title}"),
             Self::FileDeleted { path } => format!("Deleted {path}"),
             Self::MigrationApplied => "Applied migration".into(),
             Self::SuggestionsForwarded => "Sent suggestions to Lead".into(),
@@ -219,7 +215,6 @@ impl TimelineStep {
             | Self::SessionResumed { .. }
             | Self::StartedByThread { .. }
             | Self::MessageFromThread { .. }
-            | Self::ReportFromThread { .. }
             | Self::FileDeleted { .. }
             | Self::MigrationApplied
             | Self::SuggestionsForwarded

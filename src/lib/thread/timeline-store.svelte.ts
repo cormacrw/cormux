@@ -437,8 +437,12 @@ class ThreadTimelineStore {
   }
 }
 
+/** What a turn starts on: a message from the user, or its sub-threads' reports. */
 function isUserMessage({ event }: StreamedEvent) {
-  return event.type === 'messageChunk' && event.role === 'user'
+  return (
+    (event.type === 'messageChunk' && event.role === 'user') ||
+    event.type === 'threadReports'
+  )
 }
 
 export const threadTimeline = new ThreadTimelineStore()

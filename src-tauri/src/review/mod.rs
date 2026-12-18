@@ -161,7 +161,7 @@ pub async fn create_review_workspace(
             branch,
             base: pr.base.clone(),
             pr: Some((pr.num, Some(pr.html_url.clone()))),
-            parent_thread_id: None,
+            started_by: None,
             picks: Default::default(),
             setup_message: user_message.clone(),
         },

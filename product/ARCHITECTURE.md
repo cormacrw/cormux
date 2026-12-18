@@ -220,17 +220,19 @@ A small MCP server inside the core, described by one table of tools: what a sess
 
 | Tool | Approval | Purpose |
 | --- | --- | --- |
-| `create_thread` | Yes | Starts a new branch, worktree and child thread on a goal, and returns its id at once. |
-| `list_threads` | No | The caller's children, or every thread in the repo, with status and branch. |
+| `create_thread` | Yes | Starts a new branch, worktree and thread on a goal, and returns its id at once. The thread is independent unless `sub_thread` is set. |
+| `list_threads` | No | The caller's sub-threads, or every thread in the repo, with status and branch. |
 | `get_thread` | No | One thread's status, branch, last reply, PR, cost and pending approvals. |
 | `read_thread` | No | The transcript, a page at a time. |
-| `send_to_thread` | Yes | A follow-up message to a thread the caller started. |
+| `send_to_thread` | Yes | A follow-up message to one of the caller's sub-threads. |
 | `mark_finding_fixed` | No | Marks a review finding the thread was sent as fixed; the last one closes the batch. |
 | `attach_entity` | No | Pins a link to the References panel, while that experiment is on. |
 
-Threads are visible within a repo only. A child can't start threads of its own (the host tools table's rule, so `create_thread` is neither offered to a child nor runs for one), a parent has at most five active children, and only the user can answer a child's approvals.
+A thread an agent starts is independent by default: it sits in the sidebar like one the user started, and its starter hears nothing more from it. With `sub_thread` it is the caller's sub-thread instead (`parent_thread_id`), listed under it and reporting to it; the agent is told to ask for one only when the user wants sub-threads or its own work needs the result. Either way the thread records who started it (`started_by_thread_id`).
 
-Children report by push (`orchestration`): when one finishes a turn, is blocked on an approval or fails setup, its parent gets a `<thread_report>` prompt once it is idle, with waiting reports merged into one turn. Reports wait in memory, so one still queued at quit is lost; `list_threads` and `get_thread` recover the state.
+Threads are visible within a repo only. A thread another thread started can't start threads of its own (the host tools table's rule, so `create_thread` is neither offered to one nor runs for one), a thread has at most five active threads it started, and only the user can answer their approvals.
+
+Sub-threads report by push (`orchestration`): when one finishes a turn, is blocked on an approval or fails setup, its parent gets a `<thread_report>` prompt once it is idle, with waiting reports merged into one turn. The transcript saves that turn as a `threadReports` event, not a message from the user: it keeps the prompt for readers of the conversation, and the reports themselves, which the timeline draws as a card each. Reports wait in memory, so one still queued at quit is lost; `list_threads` and `get_thread` recover the state.
 
 Review findings come from the reviewer's reply, not from a tool: the core parses the findings block at the end of the reviewer's turn.
 

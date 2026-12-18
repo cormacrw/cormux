@@ -93,6 +93,14 @@ pub struct ThreadPicks {
     pub effort: Option<String>,
 }
 
+/// The thread that asked for a new one through `create_thread`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StartedBy {
+    pub thread_id: String,
+    /// Listed under its starter and reporting to it, rather than a thread of its own.
+    pub sub_thread: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadRow {
@@ -110,8 +118,10 @@ pub struct ThreadRow {
     pub cost_usd: Option<f64>,
     /// Kept to read but can't be continued: a workspace's older thread, or a scratch's.
     pub retired: bool,
-    /// The thread that started this one through `create_thread`.
+    /// The thread this one is a sub-thread of: listed under it, and reporting to it.
     pub parent_thread_id: Option<String>,
+    /// The thread that started this one through `create_thread`, as a sub-thread or not.
+    pub started_by_thread_id: Option<String>,
 }
 
 impl ThreadRow {
@@ -135,6 +145,7 @@ impl ThreadRow {
             cost_usd: None,
             retired: false,
             parent_thread_id: None,
+            started_by_thread_id: None,
         }
     }
 
@@ -142,6 +153,15 @@ impl ThreadRow {
     /// retired. Which one is [`own_threads`]'s to say.
     pub fn is_own(&self) -> bool {
         self.role.is_some() && !self.retired
+    }
+
+    /// Records the thread that started this one, as its sub-thread or as a thread of its own.
+    pub fn started_by(mut self, starter: Option<StartedBy>) -> Self {
+        if let Some(starter) = starter {
+            self.parent_thread_id = starter.sub_thread.then(|| starter.thread_id.clone());
+            self.started_by_thread_id = Some(starter.thread_id);
+        }
+        self
     }
 
     #[cfg(test)]

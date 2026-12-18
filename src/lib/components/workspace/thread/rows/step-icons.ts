@@ -13,7 +13,6 @@ const STEP_ICONS: Record<TimelineStep['kind'], IconName> = {
   sessionResumed: 'tool',
   startedByThread: 'tool',
   messageFromThread: 'tool',
-  reportFromThread: 'tool',
   fileDeleted: 'trash',
   migrationApplied: 'database',
   suggestionsForwarded: 'pr',

@@ -50,10 +50,12 @@ export function buildTimelineRows(
       rows.push(itemRow(item))
       continue
     }
-    if (item.kind !== 'user' && !agentSpeaking) {
+    // Reports reach the agent as a message from the user does, and it speaks again after them.
+    const fromAgent = item.kind !== 'user' && item.kind !== 'reports'
+    if (fromAgent && !agentSpeaking) {
       rows.push(speakerRow(item, role, engine))
     }
-    agentSpeaking = item.kind !== 'user'
+    agentSpeaking = fromAgent
     rows.push(itemRow(item))
   }
 

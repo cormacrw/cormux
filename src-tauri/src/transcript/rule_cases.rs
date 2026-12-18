@@ -39,6 +39,7 @@ fn every_saved_event_type_is_filed_under_the_kind_the_harness_is_told() {
         json!({"type": "messageChunk", "role": "user", "text": "hi"}),
         json!({"type": "messageChunk", "role": "agent", "text": "hi"}),
         json!({"type": "briefing", "role": "user", "text": "review"}),
+        json!({"type": "threadReports", "role": "user", "text": "<thread_report>", "reports": []}),
         json!({"type": "sessionStarted", "session_id": "s"}),
         json!({"type": "plan", "entries": []}),
         json!({"type": "permission", "id": "p", "tool_call_id": null, "card": crate::model::ApprovalPayload::titled("Use Bash"), "tool": "Bash", "role": {"kind": "read"}, "detail": null, "auto_approved": false}),

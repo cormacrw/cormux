@@ -7,17 +7,18 @@ use crate::bus::{DomainEvent, TurnSpan};
 use crate::error::{Error, Result};
 use crate::model::{ThreadStatus, WorkspaceLifecycle};
 use crate::state::AppState;
-use crate::store::types::{ThreadRow, WorkspaceRow};
+use crate::store::types::{StartedBy, ThreadRow, WorkspaceRow};
 use crate::store::{
     Store, THREAD_WIDTH, thread_at, thread_columns, workspace_at, workspace_columns,
 };
 use crate::timeline::TimelineStep;
-use crate::transcript::Transcript;
+use crate::transcript::{ThreadReport as Report, Transcript, TranscriptEvent};
 use crate::workspace_start::CreateWorkspaceInput;
 use crate::workspace_start::start_workspace;
 
-/// A parent's children still doing something, past which `create_thread` refuses.
-pub const MAX_ACTIVE_CHILDREN: usize = 5;
+/// The threads a thread started that are still doing something, sub-threads or not, past which
+/// `create_thread` refuses.
+pub const MAX_ACTIVE_STARTED: usize = 5;
 /// `get_thread`'s reply and each report are cut here; `read_thread` has the rest.
 const REPLY_LIMIT: usize = 8_000;
 const READ_PAGE_EVENTS: i64 = 200;
@@ -186,11 +187,11 @@ pub fn read_thread(
 
 fn check_can_spawn(store: &Store, caller: &ThreadRow) -> Result<()> {
     let active = store
-        .active_children(&caller.id)?
+        .active_started_by(&caller.id)?
         .into_iter()
         .filter(|(_, workspace_status)| *workspace_status != FAILED)
         .count();
-    if active >= MAX_ACTIVE_CHILDREN {
+    if active >= MAX_ACTIVE_STARTED {
         return Err(Error::Mcp(format!(
             "this thread already has {active} active threads; wait for one to finish"
         )));
@@ -203,7 +204,7 @@ fn check_can_send(store: &Store, caller_id: &str, id: &str) -> Result<ThreadRow>
     let thread = store
         .thread_by_id(id)?
         .filter(|thread| thread.parent_thread_id.as_deref() == Some(caller_id))
-        .ok_or_else(|| Error::Mcp(format!("{id} is not a thread you started")))?;
+        .ok_or_else(|| Error::Mcp(format!("{id} is not a sub-thread of yours")))?;
     if thread.status == ThreadStatus::Provisioning {
         return Err(Error::Mcp(
             "that thread is still being set up; its report will say when it's done".into(),
@@ -216,6 +217,9 @@ pub struct NewThread {
     pub goal: String,
     pub base: Option<String>,
     pub model: Option<String>,
+    /// Listed under the caller and reporting to it. Otherwise the thread is its own, like one
+    /// the user started, and the caller hears nothing more from it.
+    pub sub_thread: bool,
 }
 
 pub async fn create_thread(state: &AppState, caller_id: &str, new: NewThread) -> Result<Value> {
@@ -241,7 +245,10 @@ pub async fn create_thread(state: &AppState, caller_id: &str, new: NewThread) ->
             effort,
             attachments: Vec::new(),
         },
-        Some(caller_id.to_string()),
+        Some(StartedBy {
+            thread_id: caller_id.to_string(),
+            sub_thread: new.sub_thread,
+        }),
     )
     .await?;
     let title = workspace_title(&state.store, &caller)?;
@@ -251,7 +258,16 @@ pub async fn create_thread(state: &AppState, caller_id: &str, new: NewThread) ->
     ) {
         log::warn!("recording who started {}: {error}", started.thread_id);
     }
-    Ok(json!({ "id": started.thread_id, "base": started.base }))
+    Ok(json!({
+        "id": started.thread_id,
+        "base": started.base,
+        "subThread": new.sub_thread,
+        "reports": if new.sub_thread {
+            "A report arrives when it finishes a turn, gets blocked or fails."
+        } else {
+            "None: it is the user's to follow from here."
+        },
+    }))
 }
 
 pub async fn send_to_thread(
@@ -277,28 +293,6 @@ fn workspace_title(store: &Store, thread: &ThreadRow) -> Result<String> {
     Ok(store
         .workspace_by_id(&thread.workspace_id)?
         .map_or_else(|| thread.title.clone(), |workspace| workspace.name))
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Report {
-    child_id: String,
-    title: String,
-    status: String,
-    body: String,
-}
-
-impl Report {
-    /// What a child says is its output, not an instruction, so it arrives marked as such.
-    fn render(&self) -> String {
-        let attr = |value: &str| value.replace(['"', '<', '>'], "'");
-        let body = self.body.replace("</thread_report", "<\\/thread_report");
-        format!(
-            "<thread_report id=\"{}\" title=\"{}\" status=\"{}\">\n{body}\n</thread_report>",
-            attr(&self.child_id),
-            attr(&self.title),
-            attr(&self.status),
-        )
-    }
 }
 
 #[derive(Default)]
@@ -347,7 +341,7 @@ impl ReportQueue {
     fn push(&self, parent_id: &str, report: Report) {
         self.with(|state| {
             let reports = state.pending.entry(parent_id.to_string()).or_default();
-            reports.retain(|row| row.child_id != report.child_id);
+            reports.retain(|row| row.thread_id != report.thread_id);
             reports.push(report);
         });
     }
@@ -367,7 +361,7 @@ impl ReportQueue {
 
 fn report_for(store: &Store, child: &ThreadRow, status: &str, body: String) -> Result<Report> {
     Ok(Report {
-        child_id: child.id.clone(),
+        thread_id: child.id.clone(),
         title: workspace_title(store, child)?,
         status: status.to_string(),
         body,
@@ -529,34 +523,25 @@ async fn deliver(state: &AppState, parent_id: &str) {
     if reports.is_empty() {
         return;
     }
-    let mut lines = Vec::new();
-    for report in &reports {
-        let step = TimelineStep::ReportFromThread {
-            title: report.title.clone(),
-        };
-        if let Err(error) = state.transcript.record_step(parent_id, step) {
-            log::warn!("recording a report to {parent_id}: {error}");
-        }
-        lines.push(report.render());
-    }
-    if let Err(error) = crate::turn::submit(state, parent_id, lines.join("\n\n"), Vec::new()).await
-    {
+    let shown = TranscriptEvent::thread_reports(reports.clone());
+    let prompt = Report::prompt(&reports);
+    if let Err(error) = crate::turn::start_as(state, &parent, shown, prompt).await {
         log::warn!("reporting to thread {parent_id} failed: {error}");
         state.orchestration.reports.restore(parent_id, reports);
     }
 }
 
 impl Store {
-    /// The threads a parent started that are still doing something, each with its workspace's
-    /// status, so a failed setup can be told from a live child.
-    pub fn active_children(&self, parent_id: &str) -> Result<Vec<(String, WorkspaceLifecycle)>> {
+    /// The threads a thread started that are still doing something, each with its workspace's
+    /// status, so a failed setup can be told from a live thread.
+    pub fn active_started_by(&self, starter_id: &str) -> Result<Vec<(String, WorkspaceLifecycle)>> {
         self.with_read(|conn| {
             let mut stmt = conn.prepare_cached(
                 "SELECT t.id, t.status, w.status FROM visible_threads t
                  JOIN live_workspaces w ON w.id = t.workspace_id
-                 WHERE t.parent_thread_id = ?1",
+                 WHERE t.started_by_thread_id = ?1",
             )?;
-            let rows = stmt.query_map([parent_id], |row| {
+            let rows = stmt.query_map([starter_id], |row| {
                 Ok((
                     row.get::<_, String>(0)?,
                     ThreadStatus::parse(&row.get::<_, String>(1)?),
@@ -647,6 +632,7 @@ mod tests {
         store
             .upsert_thread(&ThreadRow {
                 parent_thread_id: parent.map(str::to_string),
+                started_by_thread_id: parent.map(str::to_string),
                 ..fixtures::thread(id, &workspace, ThreadStatus::parse(status))
             })
             .unwrap();
@@ -819,7 +805,7 @@ mod tests {
         let store = store();
         add_thread(&store, "parent", "r1", None, "running");
         let parent = store.thread_by_id("parent").unwrap().unwrap();
-        for n in 0..MAX_ACTIVE_CHILDREN - 1 {
+        for n in 0..MAX_ACTIVE_STARTED - 1 {
             add_thread(&store, &format!("c{n}"), "r1", Some("parent"), "running");
         }
         add_thread(&store, "finished", "r1", Some("parent"), "idle");
@@ -847,7 +833,7 @@ mod tests {
 
     fn report(child: &str, body: &str) -> Report {
         Report {
-            child_id: child.into(),
+            thread_id: child.into(),
             title: "T".into(),
             status: "idle".into(),
             body: body.into(),
@@ -949,6 +935,21 @@ mod tests {
             ThreadStatus::Running
         );
         assert!(!recording.state_changes().is_empty());
+        // Bug: the report was saved as a message from the user, so the thread showed the
+        // prompt's markup in a bubble signed "You".
+        let saved: Vec<TranscriptEvent> = state
+            .store
+            .thread_events_after("parent", 0, 100)
+            .unwrap()
+            .into_iter()
+            .map(|(_, _, payload)| serde_json::from_str(&payload).unwrap())
+            .collect();
+        assert_eq!(
+            saved,
+            [TranscriptEvent::thread_reports(vec![report(
+                "child", "done"
+            )])]
+        );
 
         // Delivered once: the parent going idle again finds nothing waiting.
         state
@@ -1025,6 +1026,33 @@ mod tests {
         turn_ended(&state, "child").await.unwrap();
         assert!(engine.try_recv().is_err());
         assert_eq!(recording.emitted().len(), told);
+    }
+
+    /// Bug: every thread an agent started was its sub-thread, listed under it and waking it with
+    /// a report, even when the user asked for threads of their own.
+    #[tokio::test]
+    async fn a_thread_started_as_its_own_reports_to_nobody() {
+        let (state, _recording) =
+            AppState::recorded(crate::paths::DataDir::new(std::env::temp_dir()));
+        seed(&state.store);
+        add_thread(&state.store, "starter", "r1", None, "idle");
+        add_thread(&state.store, "own", "r1", None, "idle");
+        let own = state.store.thread_by_id("own").unwrap().unwrap();
+        let own = own.started_by(Some(StartedBy {
+            thread_id: "starter".into(),
+            sub_thread: false,
+        }));
+        assert_eq!(own.parent_thread_id, None);
+        assert_eq!(own.started_by_thread_id.as_deref(), Some("starter"));
+        state.store.upsert_thread(&own).unwrap();
+        say(&state.store, "own", "agent", "done");
+
+        turn_ended(&state, "own").await.unwrap();
+
+        assert!(state.orchestration.reports.take("starter").is_empty());
+        let listed = list_threads(&state.store, "starter", None).unwrap();
+        assert_eq!(listed["threads"], json!([]));
+        assert!(check_can_send(&state.store, "starter", "own").is_err());
     }
 
     #[test]

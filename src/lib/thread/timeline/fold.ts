@@ -41,7 +41,6 @@ const STEP_ROW: Record<TimelineStep['kind'], 'divider' | 'run'> = {
   sessionResumed: 'divider',
   startedByThread: 'divider',
   messageFromThread: 'divider',
-  reportFromThread: 'divider',
   fileDeleted: 'divider',
   migrationApplied: 'divider',
   suggestionsForwarded: 'divider',
@@ -235,6 +234,20 @@ function foldEvent(
       foldMessage(state, kind, event.text, seq, atMs)
       break
     }
+    case 'threadReports': {
+      flushRun(run, items, state.runSeq)
+      // The thread's next turn starts on them, as it does on a message from the user.
+      if (!state.runStartedAt && atMs) state.runStartedAt = atMs
+      items.push({
+        kind: 'reports',
+        id: `reports-${seq}`,
+        reports: event.reports,
+        seq,
+        atMs,
+      })
+      state.sealMessage = true
+      break
+    }
     case 'step': {
       if (event.step.kind === 'reviewFindingsReady') {
         flushRun(run, items, state.runSeq)
@@ -291,7 +304,9 @@ function foldEvent(
       const steps = event.entries.map((entry) => entry.content)
       const statuses = event.entries.map((entry) => entry.status)
       // An agent re-sends its list as it works: that ticks the turn's plan off, not a new one.
-      const lastUser = items.findLastIndex((row) => row.kind === 'user')
+      const lastUser = items.findLastIndex(
+        (row) => row.kind === 'user' || row.kind === 'reports',
+      )
       const current = items.findLastIndex((row) => row.kind === 'plan')
       const plan = current > lastUser ? items[current] : undefined
       if (plan?.kind === 'plan') {

@@ -605,7 +605,7 @@ mod tests {
                 branch: "feat/x".into(),
                 base: "develop".into(),
                 pr: None,
-                parent_thread_id: None,
+                started_by: None,
                 picks: Default::default(),
                 setup_message: String::new(),
             },

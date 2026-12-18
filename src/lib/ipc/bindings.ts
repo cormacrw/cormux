@@ -728,7 +728,7 @@ export const FIRST_CONVERSATION = "first" as const;
 export const MEDIA_EXTENSIONS = {"gif":"image","jpeg":"image","jpg":"image","m4v":"video","mov":"video","mp4":"video","png":"image","webm":"video","webp":"image"} as const;
 export const MID_TURN_THREAD_STATUSES = ["running","paused"] as const;
 export const OUTPUT_LINE_CAP = 500 as const;
-export const TRANSCRIPT_KINDS = {"briefing":"message","currentTool":"current_tool","engineExited":"exit","messageChunk":"message","permission":"permission","plan":"plan","sessionStarted":"session","step":"tool","toolCall":"tool","toolCallUpdate":"tool_update","turnEnd":"turn_end","usage":"usage"} as const;
+export const TRANSCRIPT_KINDS = {"briefing":"message","currentTool":"current_tool","engineExited":"exit","messageChunk":"message","permission":"permission","plan":"plan","sessionStarted":"session","step":"tool","threadReports":"message","toolCall":"tool","toolCallUpdate":"tool_update","turnEnd":"turn_end","usage":"usage"} as const;
 export const TURN_ENDING_EVENTS = ["turnEnd","engineExited"] as const;
 export const WORKING_THREAD_STATUSES = ["running","provisioning"] as const;
 
@@ -1472,6 +1472,24 @@ previewUrl: string | null }
  */
 export type ThreadModels = { current: string | null; options: ModelOption[] }
 /**
+ * One sub-thread's report: where it stands, and what it last said or is stuck on.
+ */
+export type ThreadReport = { thread_id: string; 
+/**
+ * The sub-thread's workspace name when it reported.
+ */
+title: string; 
+/**
+ * The thread's status, `blocked` on an approval, or its workspace's failed setup.
+ */
+status: string; body: string }
+/**
+ * What a thread's sub-threads reported to it, in one prompt. `text` is that prompt as the engine
+ * got it, which readers of the conversation count as the user's; the timeline draws `reports`,
+ * a card each, so the user never reads the prompt's markup.
+ */
+export type ThreadReports = { type: "threadReports"; role: UserRole; text: string; reports: ThreadReport[] }
+/**
  * What a workspace's own thread does there. Threads without one (a scratch's, or helpers from
  * older builds) are stored with no role.
  */
@@ -1490,9 +1508,13 @@ role: ThreadRole | null; engine: string; sessionId: string | null; status: Threa
  */
 retired: boolean; 
 /**
- * The thread that started this one through `create_thread`.
+ * The thread this one is a sub-thread of: listed under it, and reporting to it.
  */
-parentThreadId: string | null }
+parentThreadId: string | null; 
+/**
+ * The thread that started this one through `create_thread`, as a sub-thread or not.
+ */
+startedByThreadId: string | null }
 export type ThreadStatus = "provisioning" | "running" | "paused" | "idle"
 /**
  * Something the core did in a thread. A new kind fails `pnpm check` until the UI's `STEP_ROW`
@@ -1503,7 +1525,7 @@ export type TimelineStep = { kind: "agentStopped" } | { kind: "agentPaused" } | 
 /**
  * `ended_session` is what the conversation before it can be resumed from.
  */
-{ kind: "sessionStarted"; ended_session: string | null } | { kind: "sessionResumed"; conversation: string; ended_session: string | null } | { kind: "startedByThread"; workspace: string } | { kind: "messageFromThread"; workspace: string } | { kind: "reportFromThread"; title: string } | { kind: "fileDeleted"; path: string } | { kind: "migrationApplied" } | { kind: "suggestionsForwarded" } | { kind: "suggestionsSent"; approval_id: string; what: string } | { kind: "branchSwitched"; branch: string; change: BranchChange } | { kind: "commitsPulled"; count: number; base: string; branch: string } | 
+{ kind: "sessionStarted"; ended_session: string | null } | { kind: "sessionResumed"; conversation: string; ended_session: string | null } | { kind: "startedByThread"; workspace: string } | { kind: "messageFromThread"; workspace: string } | { kind: "fileDeleted"; path: string } | { kind: "migrationApplied" } | { kind: "suggestionsForwarded" } | { kind: "suggestionsSent"; approval_id: string; what: string } | { kind: "branchSwitched"; branch: string; change: BranchChange } | { kind: "commitsPulled"; count: number; base: string; branch: string } | 
 /**
  * No longer recorded: older builds could rebase a workspace onto its base.
  */
@@ -1559,7 +1581,7 @@ export type ToolRole = { kind: "read" } | { kind: "search" } | { kind: "edit"; v
  * One row of a thread's transcript. The wire form is the stored payload: each variant carries its
  * own `type`, so they share one union in the UI.
  */
-export type TranscriptEvent = StepEvent | UserMessage | Briefing | StreamLagged | AgentEvent | HostEvent
+export type TranscriptEvent = StepEvent | UserMessage | Briefing | ThreadReports | StreamLagged | AgentEvent | HostEvent
 /**
  * A window of a thread's transcript, oldest first. Rows this build can't read are left out (and
  * logged); the seqs bound every row read, so paging carries on past them.

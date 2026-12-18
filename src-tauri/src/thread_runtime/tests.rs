@@ -97,6 +97,7 @@ fn add_thread(store: &Store, id: &str, status: &str, session: Option<&str>) {
             cost_usd: None,
             retired: false,
             parent_thread_id: None,
+            started_by_thread_id: None,
         })
         .unwrap();
 }

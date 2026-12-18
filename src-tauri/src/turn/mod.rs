@@ -36,6 +36,7 @@ use crate::state::AppState;
 use crate::store::types::ThreadRow;
 use crate::thread_runtime::{ThreadOp, TurnEnd};
 use crate::timeline::TimelineStep;
+use crate::transcript::TranscriptEvent;
 
 /// What a resumed thread is told when nothing was held while it was paused.
 const RESUME_PROMPT: &str = "continue";
@@ -166,11 +167,22 @@ pub async fn start(
     shown: &str,
     prompt: impl Into<Prompt>,
 ) -> Result<i64> {
+    start_as(state, thread, TranscriptEvent::user_message(shown), prompt).await
+}
+
+/// `start`, for a turn the thread shows as something other than a message from the user:
+/// `shown` is the event saved in its place.
+pub async fn start_as(
+    state: &AppState,
+    thread: &ThreadRow,
+    shown: TranscriptEvent,
+    prompt: impl Into<Prompt>,
+) -> Result<i64> {
     let op = state.engines.operation(&thread.id).await;
     let thread = thread_row(state, &thread.id)?;
     refuse_during_setup(state, &thread).await?;
     // First, so the thread shows the message while an engine takes its time to start.
-    let seq = state.transcript.record_user_message(&thread.id, shown)?;
+    let seq = state.transcript.append(&thread.id, shown)?;
     let prompt = prompt.into();
     if thread.status == ThreadStatus::Paused {
         state.turns.hold(&thread.id, Held { seq, prompt });

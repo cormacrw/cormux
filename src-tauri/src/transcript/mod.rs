@@ -37,7 +37,7 @@ pub use conversations::{CONVERSATION_STEP_KINDS, FIRST_CONVERSATION, ThreadConve
 use conversations::{Conversations, Counted, is_boundary};
 pub use store::ThreadActivityRow;
 pub(crate) use store::activity_in;
-pub use upgrade::{MIGRATION, PERMISSION_CARDS};
+pub use upgrade::{MIGRATION, PERMISSION_CARDS, THREAD_REPORTS};
 
 /// Events a subscriber can fall behind by before it's told to read the store instead.
 const STREAM_CAP: usize = 256;
@@ -50,6 +50,7 @@ pub enum TranscriptEvent {
     Step(StepEvent),
     UserMessage(UserMessage),
     Briefing(Briefing),
+    ThreadReports(ThreadReports),
     Lagged(StreamLagged),
     Agent(AgentEvent),
     Host(HostEvent),
@@ -124,6 +125,51 @@ pub enum Briefing {
     Briefing { role: UserRole, text: String },
 }
 
+/// What a thread's sub-threads reported to it, in one prompt. `text` is that prompt as the engine
+/// got it, which readers of the conversation count as the user's; the timeline draws `reports`,
+/// a card each, so the user never reads the prompt's markup.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum ThreadReports {
+    ThreadReports {
+        role: UserRole,
+        text: String,
+        reports: Vec<ThreadReport>,
+    },
+}
+
+/// One sub-thread's report: where it stands, and what it last said or is stuck on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct ThreadReport {
+    pub thread_id: String,
+    /// The sub-thread's workspace name when it reported.
+    pub title: String,
+    /// The thread's status, `blocked` on an approval, or its workspace's failed setup.
+    pub status: String,
+    pub body: String,
+}
+
+impl ThreadReport {
+    /// Every report as the one prompt the engine gets.
+    pub fn prompt(reports: &[Self]) -> String {
+        let rendered: Vec<String> = reports.iter().map(Self::render).collect();
+        rendered.join("\n\n")
+    }
+
+    /// What a sub-thread says is its output, not an instruction, so the engine gets it marked
+    /// as such.
+    pub fn render(&self) -> String {
+        let attr = |value: &str| value.replace(['"', '<', '>'], "'");
+        let body = self.body.replace("</thread_report", "<\\/thread_report");
+        format!(
+            "<thread_report id=\"{}\" title=\"{}\" status=\"{}\">\n{body}\n</thread_report>",
+            attr(&self.thread_id),
+            attr(&self.title),
+            attr(&self.status),
+        )
+    }
+}
+
 /// Never saved: the subscriber fell behind the stream and dropped `missed` events, which it can
 /// read back from the store.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
@@ -147,6 +193,15 @@ impl TranscriptEvent {
         })
     }
 
+    /// The reports with the one prompt that hands them to the engine.
+    pub fn thread_reports(reports: Vec<ThreadReport>) -> Self {
+        Self::ThreadReports(ThreadReports::ThreadReports {
+            role: UserRole::User,
+            text: ThreadReport::prompt(&reports),
+            reports,
+        })
+    }
+
     pub fn step(step: TimelineStep) -> Self {
         Self::Step(StepEvent::Step {
             id: step.id(),
@@ -164,7 +219,7 @@ impl TranscriptEvent {
     fn kind(&self) -> Option<&'static str> {
         Some(match self {
             Self::Step(_) => TOOL,
-            Self::UserMessage(_) | Self::Briefing(_) => MESSAGE,
+            Self::UserMessage(_) | Self::Briefing(_) | Self::ThreadReports(_) => MESSAGE,
             Self::Lagged(_) => return None,
             Self::Agent(event) => match event {
                 AgentEvent::SessionStarted { .. } => "session",
@@ -207,11 +262,12 @@ pub const TURN_ENDING_EVENTS: [&str; 2] = ["turnEnd", "engineExited"];
 
 /// The `kind` column each saved event type goes under, as `TranscriptEvent::kind` files it. The
 /// browser harness gets it as `TRANSCRIPT_KINDS`, and a test holds the two together.
-pub const KINDS: [(&str, &str); 12] = [
+pub const KINDS: [(&str, &str); 13] = [
     ("step", TOOL),
     ("toolCall", TOOL),
     ("messageChunk", MESSAGE),
     ("briefing", MESSAGE),
+    ("threadReports", MESSAGE),
     ("sessionStarted", "session"),
     ("plan", "plan"),
     ("permission", "permission"),

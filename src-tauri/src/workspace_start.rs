@@ -11,7 +11,7 @@ use crate::model::WorkspaceKind;
 use crate::provisioning::{ProvisionPlan, WorkspaceSpec};
 use crate::state::AppState;
 use crate::store::Store;
-use crate::store::types::ThreadPicks;
+use crate::store::types::{StartedBy, ThreadPicks};
 use crate::transcript::Transcript;
 use crate::workspace_git::Checkout;
 use crate::workspaces::WorkspaceRecord;
@@ -41,12 +41,12 @@ pub struct StartedWorkspace {
     pub base: String,
 }
 
-/// A new worktree and its Lead, provisioned in the background. `parent_thread_id` is the
-/// thread that asked for it, when an agent did.
+/// A new worktree and its Lead, provisioned in the background. `started_by` is the thread
+/// that asked for it, when an agent did.
 pub async fn start_workspace(
     state: &AppState,
     input: CreateWorkspaceInput,
-    parent_thread_id: Option<String>,
+    started_by: Option<StartedBy>,
 ) -> Result<StartedWorkspace> {
     // With no name given, the prompt drafts one and Haiku improves it below, along with the
     // drafted branch. A workspace started without a prompt is numbered.
@@ -103,7 +103,7 @@ pub async fn start_workspace(
             branch: branch.clone(),
             base: base.clone(),
             pr: None,
-            parent_thread_id,
+            started_by,
             picks: ThreadPicks {
                 model: input.model.clone(),
                 effort: input.effort.clone(),
@@ -594,7 +594,11 @@ esac
             ..input(&long_name, "feat/x", "  Fix the login page  ")
         };
 
-        let started = start_workspace(&f.state, request, Some("parent".into()))
+        let starter = StartedBy {
+            thread_id: "parent".into(),
+            sub_thread: true,
+        };
+        let started = start_workspace(&f.state, request, Some(starter))
             .await
             .unwrap();
 
@@ -619,6 +623,7 @@ esac
         );
         let thread = store.thread_by_id(&started.thread_id).unwrap().unwrap();
         assert_eq!(thread.parent_thread_id.as_deref(), Some("parent"));
+        assert_eq!(thread.started_by_thread_id.as_deref(), Some("parent"));
 
         assert_eq!(
             store

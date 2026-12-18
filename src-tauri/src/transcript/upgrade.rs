@@ -3,7 +3,8 @@
 //! `scratch-open-`, `review-` or `finding-` id, or a bare `{icon, title, detail}`) become typed
 //! steps; tool calls and permission requests get the role their Claude tool name meant; replayed
 //! tool calls are dropped; a review's untyped briefing gets its type (024); a permission request
-//! saved with a title gets its card (037). The rules are the ones the timeline drew these rows
+//! saved with a title gets its card (037); a sub-thread's report saved as a message from the user
+//! becomes a report, and the step that announced it goes (039). The rules are the ones the timeline drew these rows
 //! by, so they look the same afterwards.
 
 use std::collections::{HashMap, HashSet};
@@ -11,7 +12,7 @@ use std::collections::{HashMap, HashSet};
 use rusqlite::Connection;
 use serde_json::{Map, Value};
 
-use super::{HostEvent, StepEvent, TranscriptEvent};
+use super::{HostEvent, StepEvent, ThreadReport, TranscriptEvent};
 use crate::engines::{
     AgentEvent, SavedCall, ToolCallStatus, restore_call, restore_permission_tool,
 };
@@ -339,6 +340,68 @@ pub const PERMISSION_CARDS: RustMigration = RustMigration {
     },
 };
 
+/// Sub-threads' reports were saved as the prompt the engine got, a message from the user holding
+/// `<thread_report>` blocks, under a step naming the sub-thread. They become the reports the
+/// timeline draws as cards, which name the sub-thread themselves.
+pub const THREAD_REPORTS: RustMigration = RustMigration {
+    name: "039_thread_reports",
+    run: |conn| {
+        rewrite_rows(
+            conn,
+            |_, _, kind, payload| as_thread_reports(kind, payload),
+            |_| None,
+        )
+    },
+};
+
+fn as_thread_reports(kind: &str, payload: &str) -> Rewrite {
+    let Ok(Value::Object(row)) = serde_json::from_str::<Value>(payload) else {
+        return Rewrite::Keep;
+    };
+    let text = |key: &str| row.get(key).and_then(Value::as_str);
+    match text("type") {
+        Some("step") if row["step"]["kind"] == "reportFromThread" => Rewrite::Delete,
+        Some("messageChunk") if text("role") == Some("user") => {
+            let Some(reports) = text("text").and_then(saved_reports) else {
+                return Rewrite::Keep;
+            };
+            match serde_json::to_string(&TranscriptEvent::thread_reports(reports)) {
+                Ok(payload) => Rewrite::Replace {
+                    kind: kind.to_string(),
+                    payload,
+                },
+                Err(_) => Rewrite::Keep,
+            }
+        }
+        _ => Rewrite::Keep,
+    }
+}
+
+/// The reports in a prompt `ThreadReport::prompt` wrote, or `None` for any other text: something
+/// the user typed stays theirs, even when it starts like a report.
+fn saved_reports(prompt: &str) -> Option<Vec<ThreadReport>> {
+    let mut reports = Vec::new();
+    let mut rest = prompt;
+    loop {
+        let (thread_id, after) = rest.strip_prefix("<thread_report id=\"")?.split_once('"')?;
+        let (title, after) = after.strip_prefix(" title=\"")?.split_once('"')?;
+        let (status, after) = after.strip_prefix(" status=\"")?.split_once('"')?;
+        let (body, after) = after
+            .strip_prefix(">\n")?
+            .split_once("\n</thread_report>")?;
+        reports.push(ThreadReport {
+            thread_id: thread_id.into(),
+            title: title.into(),
+            status: status.into(),
+            body: body.replace("<\\/thread_report", "</thread_report"),
+        });
+        if after.is_empty() {
+            return Some(reports);
+        }
+        rest = after.strip_prefix("\n\n")?;
+    }
+}
+
 fn with_card(kind: &str, payload: &str) -> Rewrite {
     let Ok(Value::Object(mut row)) = serde_json::from_str::<Value>(payload) else {
         return Rewrite::Keep;
@@ -402,6 +465,51 @@ mod tests {
             }) => (id, title, detail.as_deref(), step),
             other => panic!("not a step: {other:?}"),
         }
+    }
+
+    /// Bug: a sub-thread's report showed as a message from the user, markup and all.
+    #[test]
+    fn a_report_saved_as_the_users_message_becomes_reports_and_its_step_goes() {
+        let reports = vec![
+            ThreadReport {
+                thread_id: "c1".into(),
+                title: "Fix login".into(),
+                status: "idle".into(),
+                body: "Done.\n\nIt said </thread_report> itself.".into(),
+            },
+            ThreadReport {
+                thread_id: "c2".into(),
+                title: "Add tests".into(),
+                status: "blocked".into(),
+                body: "Blocked until the user answers an approval for Bash.".into(),
+            },
+        ];
+        let typed = "<thread_report id=\"c1\"> is what a report looks like";
+        let store = store_with(&[
+            (
+                "tool",
+                json!({ "type": "step", "id": "step-1", "title": "Report from Fix login",
+                        "detail": null,
+                        "step": { "kind": "reportFromThread", "title": "Fix login" } }),
+            ),
+            (
+                "message",
+                json!({ "type": "messageChunk", "role": "user",
+                        "text": ThreadReport::prompt(&reports) }),
+            ),
+            (
+                "message",
+                json!({ "type": "messageChunk", "role": "user", "text": typed }),
+            ),
+        ]);
+
+        store.with_conn(THREAD_REPORTS.run).unwrap();
+        store.with_conn(THREAD_REPORTS.run).unwrap();
+
+        assert_eq!(store.thread_events_after("t1", 0, 100).unwrap().len(), 2);
+        let rows = events(&store);
+        assert_eq!(rows[0].1, TranscriptEvent::thread_reports(reports));
+        assert_eq!(rows[1].1, TranscriptEvent::user_message(typed));
     }
 
     #[test]

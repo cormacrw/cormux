@@ -1,4 +1,5 @@
 import { parseReply, replySearchText } from './reply/parse'
+import { reportHeading } from './thread-report'
 import type { TimelineRow } from './timeline-types'
 import { stepText, workedForLabel } from './timeline/step-text'
 
@@ -42,6 +43,10 @@ function rowSearchText(row: TimelineRow): string {
       return [item.title, item.detail ?? ''].join('\n')
     case 'worked':
       return workedForLabel(item.startedAtMs, item.atMs)
+    case 'reports':
+      return item.reports
+        .flatMap((report) => [reportHeading(report), report.body])
+        .join('\n')
     case 'findings':
       return ''
   }

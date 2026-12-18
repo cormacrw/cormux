@@ -374,8 +374,8 @@ fn write_workspace(conn: &Connection, workspace: &WorkspaceRow) -> Result<()> {
 fn write_thread(conn: &Connection, thread: &ThreadRow) -> Result<()> {
     conn.execute(
         "INSERT INTO threads (id, workspace_id, title, engine, session_id, status,
-            used_tokens, context_size, cost_usd, retired, parent_thread_id, role)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+            used_tokens, context_size, cost_usd, retired, parent_thread_id, role, started_by_thread_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
          ON CONFLICT(id) DO UPDATE SET title = excluded.title, engine = excluded.engine,
             session_id = excluded.session_id, status = excluded.status,
             used_tokens = excluded.used_tokens, context_size = excluded.context_size,
@@ -393,6 +393,7 @@ fn write_thread(conn: &Connection, thread: &ThreadRow) -> Result<()> {
             thread.retired as i64,
             thread.parent_thread_id,
             thread.role.map(ThreadRole::as_str),
+            thread.started_by_thread_id,
         ],
     )?;
     Ok(())
@@ -456,7 +457,7 @@ const WORKSPACE_FIELDS: [&str; 15] = [
 ];
 
 /// `ThreadRow`'s columns, in the order `thread_at` reads them.
-const THREAD_FIELDS: [&str; 12] = [
+const THREAD_FIELDS: [&str; 13] = [
     "id",
     "workspace_id",
     "title",
@@ -469,6 +470,7 @@ const THREAD_FIELDS: [&str; 12] = [
     "cost_usd",
     "retired",
     "parent_thread_id",
+    "started_by_thread_id",
 ];
 
 fn qualified(alias: &str, fields: &[&str]) -> String {
@@ -514,6 +516,7 @@ pub(crate) fn thread_at(row: &rusqlite::Row<'_>, at: usize) -> rusqlite::Result<
         cost_usd: row.get(at + 9)?,
         retired: row.get::<_, i64>(at + 10)? != 0,
         parent_thread_id: row.get(at + 11)?,
+        started_by_thread_id: row.get(at + 12)?,
     })
 }
 
