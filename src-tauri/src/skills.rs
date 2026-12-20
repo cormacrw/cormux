@@ -6,6 +6,7 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
+use crate::engines::EngineKind;
 use crate::error::{Error, Result};
 use crate::paths::expand_tilde;
 use crate::state::AppState;
@@ -76,14 +77,28 @@ const BUILTIN: &[(&str, &str)] = &[
     ),
 ];
 
-/// Skills available to a thread's agent, by the folder it runs in.
+/// Skills available to a thread's agent, by the folder it runs in. They are Claude Code's, so a
+/// thread on another engine is offered none.
 pub async fn for_thread(state: &AppState, thread_id: &str) -> Result<Vec<Skill>> {
-    list_in_background(thread_cwd(state, thread_id)?).await
+    let cwd = thread_cwd(state, thread_id)?;
+    let engine = state
+        .store
+        .thread_by_id(thread_id)?
+        .map(|thread| EngineKind::named(&thread.engine));
+    if engine.is_some_and(|engine| engine != EngineKind::Claude) {
+        return Ok(Vec::new());
+    }
+    list_in_background(cwd).await
 }
 
-/// Skills a new thread off this repo will have, before its worktree exists.
+/// Skills a new thread off this repo will have, before its worktree exists: none unless it will
+/// run on Claude, the default engine.
 pub async fn for_repo(state: &AppState, repo_id: &str) -> Result<Vec<Skill>> {
-    list_in_background(repo_path(state, repo_id)?).await
+    let cwd = repo_path(state, repo_id)?;
+    if crate::settings::Settings::load(&state.store).default_engine() != EngineKind::Claude {
+        return Ok(Vec::new());
+    }
+    list_in_background(cwd).await
 }
 
 fn repo_path(state: &AppState, repo_id: &str) -> Result<PathBuf> {

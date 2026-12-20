@@ -4,7 +4,7 @@
 -->
 <script lang="ts" module>
   import { commands, type CoreError } from '$lib/ipc'
-  import type { Result, ThreadModels } from '$lib/ipc/bindings'
+  import type { EngineKind, Result, ThreadModels } from '$lib/ipc/bindings'
 
   export type OptionKind = 'model' | 'effort'
 
@@ -45,21 +45,25 @@
     }
   }
 
-  /** A pick for a thread that doesn't exist yet: it stays with the caller until it's created. */
+  /**
+   * A pick for a thread that doesn't exist yet: it stays with the caller until it's created.
+   * The choices are `engine`'s, the one the thread will run on. Until a model is picked, the
+   * one shown is the one the core starts the thread on.
+   */
   export function draftOptions(
     kind: OptionKind,
+    engine: EngineKind,
     pick: { get current(): string | null; set(next: string | null): void },
   ): OptionSource {
     return {
-      key: `draft-${kind}`,
+      key: `draft-${kind}-${engine}`,
       list: async () => {
-        const listed = await COMMANDS[kind].listEngine()
-        return listed.status === 'ok'
-          ? {
-              status: 'ok',
-              data: { current: pick.current, options: listed.data },
-            }
-          : listed
+        const listed = await COMMANDS[kind].listEngine(engine)
+        if (listed.status !== 'ok') return listed
+        const data = Array.isArray(listed.data)
+          ? { current: pick.current, options: listed.data }
+          : { ...listed.data, current: pick.current ?? listed.data.current }
+        return { status: 'ok', data }
       },
       set: async (next) => {
         pick.set(next)
@@ -100,7 +104,7 @@
 
   let { kind, source }: { kind: OptionKind; source: OptionSource } = $props()
 
-  /** The radio value for the engine's own default. */
+  /** The radio value for the engine's own default effort. A model is always a named one. */
   const DEFAULT = ''
 
   const config = $derived(KINDS[kind])
@@ -124,11 +128,12 @@
   const pickedLabel = $derived(
     options.find((option) => option.id === models?.current)?.label,
   )
-  const currentLabel = $derived(pickedLabel ?? 'Default')
-  // Two chips reading "Default" side by side wouldn't say which is which.
-  const buttonLabel = $derived(
-    pickedLabel ?? (kind === 'effort' ? config.name : 'Default'),
+  const hasDefault = $derived(kind === 'effort')
+  const currentLabel = $derived(
+    pickedLabel ?? (hasDefault ? 'Default' : 'Not set'),
   )
+  // "Default" alone on the chip wouldn't say what it's the default of.
+  const buttonLabel = $derived(pickedLabel ?? config.name)
 
   $effect(() => {
     void load(source)
@@ -225,7 +230,11 @@
           () => models?.current ?? DEFAULT, (value) => void pick(value)
         }
       >
-        <DropdownMenu.RadioItem value={DEFAULT}>Default</DropdownMenu.RadioItem>
+        {#if hasDefault}
+          <DropdownMenu.RadioItem value={DEFAULT}>
+            Default
+          </DropdownMenu.RadioItem>
+        {/if}
         {#each options as option (option.id)}
           <DropdownMenu.RadioItem value={option.id}>
             {option.label}

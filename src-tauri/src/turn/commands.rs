@@ -3,7 +3,7 @@
 use tauri::State;
 
 use crate::attachments::PromptAttachment;
-use crate::engines::{ModelOption, ThreadModels};
+use crate::engines::{EngineKind, EngineOptions, ModelOption, ThreadModels};
 use crate::error::Result;
 use crate::state::AppState;
 
@@ -60,17 +60,36 @@ pub async fn resume_thread_session(
 #[specta::specta]
 pub async fn thread_models(thread_id: String, state: State<'_, AppState>) -> Result<ThreadModels> {
     thread_row(&state, &thread_id)?;
-    state.engines.thread_models(&thread_id)
+    state.engines.thread_models(&thread_id).await
 }
 
-/// The models a new thread can start on.
+/// The models a new thread on `engine` can start on, and the one it starts on unless another
+/// is picked; `None` is the default engine.
 #[tauri::command]
 #[specta::specta]
-pub async fn engine_models() -> Result<Vec<ModelOption>> {
-    Ok(crate::engines::static_models())
+pub async fn engine_models(
+    engine: Option<EngineKind>,
+    state: State<'_, AppState>,
+) -> Result<ThreadModels> {
+    Ok(state
+        .engines
+        .engine_models(engine_or_default(&state, engine))
+        .await)
 }
 
-/// `None` goes back to the engine's default. A live engine switches before its next turn.
+fn engine_or_default(state: &AppState, engine: Option<EngineKind>) -> EngineKind {
+    engine.unwrap_or_else(|| crate::settings::Settings::load(&state.store).default_engine())
+}
+
+async fn engine_options(state: &AppState, engine: Option<EngineKind>) -> EngineOptions {
+    state
+        .engines
+        .engine_options(engine_or_default(state, engine))
+        .await
+}
+
+/// A live engine switches before its next turn. The pick is also what the next new thread on
+/// the same engine starts on.
 #[tauri::command]
 #[specta::specta]
 pub async fn set_thread_model(
@@ -78,7 +97,12 @@ pub async fn set_thread_model(
     model: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<()> {
-    thread_row(&state, &thread_id)?;
+    let thread = thread_row(&state, &thread_id)?;
+    if let Some(model) = &model {
+        state
+            .engines
+            .picked_model(EngineKind::named(&thread.engine), model)?;
+    }
     state.engines.set_thread_model(&thread_id, model)
 }
 
@@ -86,14 +110,17 @@ pub async fn set_thread_model(
 #[specta::specta]
 pub async fn thread_efforts(thread_id: String, state: State<'_, AppState>) -> Result<ThreadModels> {
     thread_row(&state, &thread_id)?;
-    state.engines.thread_efforts(&thread_id)
+    state.engines.thread_efforts(&thread_id).await
 }
 
-/// The effort levels a new thread can start on.
+/// The effort levels a new thread on `engine` can start on; `None` is the default engine.
 #[tauri::command]
 #[specta::specta]
-pub async fn engine_efforts() -> Result<Vec<ModelOption>> {
-    Ok(crate::engines::static_efforts())
+pub async fn engine_efforts(
+    engine: Option<EngineKind>,
+    state: State<'_, AppState>,
+) -> Result<Vec<ModelOption>> {
+    Ok(engine_options(&state, engine).await.efforts)
 }
 
 /// `None` goes back to the engine's default. A live engine switches before its next turn.

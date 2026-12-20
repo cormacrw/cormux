@@ -116,7 +116,7 @@ test('a new thread starts on the model picked in its prompt bar', async ({
   page,
 }) => {
   await page.goto('/')
-  await page.getByRole('button', { name: 'Model: Default' }).click()
+  await page.getByRole('button', { name: 'Model: Fable 5.2' }).click()
   await page.getByRole('menuitemradio', { name: 'Haiku' }).click()
   await expect(page.locator('#composer-input')).toBeFocused()
   await expect(page.getByRole('button', { name: 'Model: Haiku' })).toBeVisible()
@@ -125,6 +125,48 @@ test('a new thread starts on the model picked in its prompt bar', async ({
   await page.keyboard.press('Enter')
   await expect(page.locator('[data-od-id="new-thread"]')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Model: Haiku' })).toBeVisible()
+})
+
+test('a new thread runs on the agent picked in its prompt bar, with that agent’s models', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/')
+  // Claude Code is the default; Codex is installed too, Antigravity isn't.
+  await page.getByRole('button', { name: 'Model: Fable 5.2' }).click()
+  await page.getByRole('menuitemradio', { name: 'Opus' }).click()
+  await page.getByRole('button', { name: 'Agent: Claude Code' }).click()
+  await expect(page.getByRole('menuitemradio')).toHaveText([
+    'Claude Code',
+    'Codex',
+  ])
+  mkdirSync('e2e/output', { recursive: true })
+  await page.waitForTimeout(400)
+  await page.screenshot({ path: 'e2e/output/new-thread-engine.png' })
+  await page.getByRole('menuitemradio', { name: 'Codex' }).click()
+  await expect(page.locator('#composer-input')).toBeFocused()
+
+  // Opus was Claude's, so the model is the new agent's own newest, over its own list.
+  await page.getByRole('button', { name: 'Model: GPT-6.3-Astra' }).click()
+  await expect(page.getByRole('menuitemradio')).toHaveText([
+    'GPT-6.3-Astra',
+    'GPT-6-Luna',
+  ])
+  await page.getByRole('menuitemradio', { name: 'GPT-6-Luna' }).click()
+
+  await page.locator('#composer-input').fill('Hand this one to Codex')
+  await page.keyboard.press('Enter')
+  await expect(page.locator('[data-od-id="new-thread"]')).toHaveCount(0)
+  await expect(
+    page.getByRole('button', { name: 'Model: GPT-6-Luna' }),
+  ).toBeVisible()
+  // The thread is Codex's: it's named over its turns, and its menu is still Codex's list.
+  await expect(page.locator('#timeline')).toContainText('Codex')
+  await page.getByRole('button', { name: 'Model: GPT-6-Luna' }).click()
+  await expect(page.getByRole('menuitemradio')).toHaveText([
+    'GPT-6.3-Astra',
+    'GPT-6-Luna',
+  ])
 })
 
 test('sending a message turns the row into a spinner straight away', async ({
@@ -279,8 +321,9 @@ test('the shortcuts swap one picker for another, keeping the arrow keys', async 
   await expect(list).toBeVisible()
   await page.keyboard.press('ControlOrMeta+Shift+M')
   await expect(menu).toContainText('Model')
+  // The arrow keys start from the model the thread would start on.
   await page.keyboard.press('ArrowDown')
-  await expect(menu.getByRole('menuitemradio', { name: 'Fable' })).toBeFocused()
+  await expect(menu.getByRole('menuitemradio', { name: 'Opus' })).toBeFocused()
 
   await page.keyboard.press('ControlOrMeta+Shift+E')
   await expect(menu).toContainText('Effort')

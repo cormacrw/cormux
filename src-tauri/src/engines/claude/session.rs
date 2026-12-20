@@ -3,14 +3,11 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 
-use serde_json::{Value, json};
+use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::mpsc;
 use tokio::time::timeout;
-
-/// How long the CLI gets to exit after SIGTERM before its process group is killed.
-const SIGTERM_GRACE: Duration = Duration::from_secs(5);
 
 #[cfg(test)]
 use super::protocol::user_message;
@@ -19,10 +16,11 @@ use super::protocol::{
     interrupt_request, mcp_response, permission_response, set_effort_request, set_model_request,
     stop_task_request, user_prompt_message,
 };
+use crate::engines::EngineOutput;
+pub(crate) use crate::engines::ask_host;
+use crate::engines::child::stop_tree;
 use crate::engines::prompt::Prompt;
-use crate::engines::{EngineOutput, HostToolCall};
 use crate::error::{Error, Result};
-use crate::process_tree::Family;
 
 /// How long the CLI gets to answer the initialize handshake. Once a session is up there is
 /// no read timeout: Claude is silent between turns and while a long tool runs.
@@ -264,31 +262,13 @@ impl ClaudeSession {
         self.child.id()
     }
 
-    /// The longest `shutdown` takes: the CLI's grace after SIGTERM, then a moment to kill it.
-    pub const STOPS_WITHIN: Duration = Duration::from_secs(SIGTERM_GRACE.as_secs() + 1);
+    /// The longest `shutdown` takes.
+    pub const STOPS_WITHIN: Duration = crate::engines::child::STOPS_WITHIN;
 
-    /// Stops the CLI and everything it started. Its own group (`process_group(0)`) isn't
-    /// enough: the CLI runs each shell command in a session of its own, so the servers and test
-    /// runs an agent started are found as the CLI's descendants and stopped with it.
+    /// Stops the CLI and everything it started.
     pub async fn shutdown(&mut self) {
         let _ = self.stdin.shutdown().await;
-        let pgid = self.child.id().map(|pid| pid as i32);
-        let roots: Vec<u32> = self.child.id().into_iter().collect();
-        let mut family = tokio::task::spawn_blocking(move || Family::of(&roots))
-            .await
-            .unwrap_or_default();
-        if let Some(pgid) = pgid {
-            let _ = unsafe { libc::killpg(pgid, libc::SIGTERM) };
-        }
-        family = signal_family(family, libc::SIGTERM).await;
-        let _ = timeout(SIGTERM_GRACE, self.child.wait()).await;
-        // The CLI exiting on SIGTERM doesn't mean its children did; `kill_on_drop` only
-        // reaches the CLI itself.
-        if let Some(pgid) = pgid {
-            let _ = unsafe { libc::killpg(pgid, libc::SIGKILL) };
-        }
-        signal_family(family, libc::SIGKILL).await;
-        let _ = self.child.kill().await;
+        stop_tree(&mut self.child).await;
     }
 
     async fn write_message(&mut self, message: &StdinMessage) -> Result<()> {
@@ -308,43 +288,6 @@ impl ClaudeSession {
         let id = format!("{prefix}-{}", self.next_request_id);
         self.next_request_id += 1;
         id
-    }
-}
-
-/// Hands one MCP message to the host and waits for its reply. A host that has gone away gets the
-/// CLI an error rather than a hang.
-/// Walking the process table blocks, so it's kept off the runtime.
-async fn signal_family(mut family: Family, signal: i32) -> Family {
-    if family.is_empty() {
-        return family;
-    }
-    tokio::task::spawn_blocking(move || {
-        family.signal(signal);
-        family
-    })
-    .await
-    .unwrap_or_default()
-}
-
-pub async fn ask_host(
-    host: &mpsc::UnboundedSender<EngineOutput>,
-    server: String,
-    message: Value,
-) -> Value {
-    let id = message.get("id").cloned();
-    let (respond, reply) = oneshot::channel();
-    let asked = host.send(EngineOutput::HostTool(HostToolCall {
-        server,
-        message,
-        respond,
-    }));
-    match (asked, reply.await) {
-        (Ok(()), Ok(reply)) => reply,
-        _ => json!({
-            "jsonrpc": "2.0",
-            "id": id,
-            "error": { "code": -32603, "message": "Cormux is not answering" },
-        }),
     }
 }
 

@@ -606,6 +606,7 @@ mod tests {
                 base: "develop".into(),
                 pr: None,
                 started_by: None,
+                engine: None,
                 picks: Default::default(),
                 setup_message: String::new(),
             },

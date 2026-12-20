@@ -8,19 +8,19 @@ test('the composer picks a model per thread', async ({ page }) => {
   await page.goto('/')
 
   await page.getByRole('button', { name: /^OAuth login,/ }).click()
-  const picker = page.getByRole('button', { name: 'Model: Default' })
+  // A model is always a named one, with its version: never "Default".
+  const picker = page.getByRole('button', { name: 'Model: Fable 5.2' })
   await expect(picker).toBeVisible()
   await picker.click()
   const menu = page.getByRole('menu')
   await expect(menu.getByRole('menuitemradio')).toHaveText([
-    'Default',
-    'Fable',
-    'Opus',
-    'Sonnet',
-    'Haiku',
+    'Fable 5.2',
+    'Opus 5.5',
+    'Sonnet 5.5',
+    'Haiku 5.5',
   ])
   await expect(
-    menu.getByRole('menuitemradio', { name: 'Default' }),
+    menu.getByRole('menuitemradio', { name: 'Fable' }),
   ).toHaveAttribute('aria-checked', 'true')
   await page.waitForTimeout(400)
   await page.screenshot({ path: 'e2e/output/model-picker.png' })
@@ -42,7 +42,7 @@ test('the composer picks a model per thread', async ({ page }) => {
 test('opening the palette closes an open model picker', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: /^OAuth login,/ }).click()
-  await page.getByRole('button', { name: 'Model: Default' }).click()
+  await page.getByRole('button', { name: 'Model: Fable 5.2' }).click()
   const menu = page.getByRole('menu')
   await expect(menu).toBeVisible()
 
@@ -78,10 +78,7 @@ test('⌘⇧M and ⌘⇧E pick with the arrow keys and ↵', async ({ page }) =>
   await page.keyboard.press('ControlOrMeta+Shift+M')
   // A closing menu lingers through its animation.
   const menu = page.locator('[role="menu"][data-state="open"]')
-  await expect(
-    menu.getByRole('menuitemradio', { name: 'Default' }),
-  ).toBeFocused()
-  await page.keyboard.press('ArrowDown')
+  await expect(menu.getByRole('menuitemradio', { name: 'Fable' })).toBeFocused()
   await page.keyboard.press('ArrowDown')
   await expect(menu.getByRole('menuitemradio', { name: 'Opus' })).toBeFocused()
   await page.keyboard.press('Enter')

@@ -38,7 +38,8 @@ use tokio::sync::{RwLock, mpsc, oneshot};
 use self::protocol::{CanUseTool, Event, PermissionDecision};
 use self::session::{ClaudeSession, SpawnOptions, ask_host};
 use self::turn_gate::TurnGate;
-use super::detect::{CLAUDE_BINARY, resolve_binary};
+use super::detect::resolve_binary;
+use super::events::EngineKind;
 use super::{
     EngineCommand, EngineHandle, EngineOutput, Engines, LaunchConfig, Launching, PermissionAnswer,
     PermissionRequest,
@@ -65,8 +66,8 @@ impl Engines for ClaudeEngines {
     ) -> Launching<'_> {
         Box::pin(async move {
             let env = self.env.read().await.clone();
-            let binary =
-                resolve_binary(&env, CLAUDE_BINARY).unwrap_or_else(|| PathBuf::from(CLAUDE_BINARY));
+            let name = EngineKind::Claude.binary();
+            let binary = resolve_binary(&env, name).unwrap_or_else(|| PathBuf::from(name));
             let options = SpawnOptions {
                 label: config.thread_id.clone(),
                 binary,

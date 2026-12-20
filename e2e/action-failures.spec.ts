@@ -51,6 +51,7 @@ test('Settings › Agents says why it could not check, not "Not installed"', asy
   await page.goto('/')
   await page.getByRole('button', { name: 'Settings' }).click()
   const engines = page.locator('[data-od-id="settings-default-engine"]')
-  await expect(engines.getByText('PATH unreadable')).toBeVisible()
+  // Every engine's row says why, since none could be checked.
+  await expect(engines.getByText('PATH unreadable')).toHaveCount(3)
   await expect(engines.getByText('Not installed')).toHaveCount(0)
 })

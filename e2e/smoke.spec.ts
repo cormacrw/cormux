@@ -16,7 +16,23 @@ test.describe('browser harness UI', () => {
 
     await page.getByRole('button', { name: 'Settings' }).click()
     await expect(page.getByRole('heading', { name: 'Agents' })).toBeVisible()
-    await expect(page.getByText('Claude Code')).toBeVisible()
+    const engines = page.locator('[data-od-id="settings-default-engine"]')
+    await expect(engines.getByText('Claude Code')).toBeVisible()
+    // Every engine is listed with what the core found: one to sign in to, one not installed.
+    await expect(
+      engines
+        .locator('label', { hasText: 'Codex' })
+        .getByText('Sign in required'),
+    ).toHaveCount(2)
+    await expect(
+      engines
+        .locator('label', { hasText: 'Antigravity' })
+        .getByText('Not installed'),
+    ).toHaveCount(2)
+    await engines.getByText('Codex', { exact: true }).click()
+    await expect(
+      engines.locator('label', { hasText: 'Codex' }).getByText('Default'),
+    ).toBeVisible()
     await expect(
       page.getByRole('switch', { name: 'Run everything' }),
     ).toBeVisible()

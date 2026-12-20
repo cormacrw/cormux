@@ -26,7 +26,7 @@ Defaults matter in a tool used many times a day: which engine new workspaces use
 ### Agents
 Description: `How new agents start and what they can do without asking.`
 
-**Default engine** (`settings-default-engine`): a radio group with a row per engine (Claude Code for now). Each row: the engine mark, name, the engine's hint, a `Default` tag on the current one, and a radio indicator.
+**Default engine** (`settings-default-engine`): a radio group with a row per engine (Claude Code, Codex, Antigravity), each with what the core found on this Mac: its path, version and whether it's signed in, or `Not installed`. Each row: the engine mark, name, the engine's hint, a `Default` tag on the current one, and a radio indicator.
 
 | Engine | Hint |
 | --- | --- |
@@ -95,7 +95,6 @@ state.settings = {
 
 ## Known gaps and open questions
 
-- **Default engine isn't used for new threads** added with +; they're always Claude Code.
 - Engine configuration is missing: whether each CLI is installed, its path and version, sign-in status, model choice, and extra flags.
 - Permissions are a single switch. A real permission model (per engine, per repo, allowlists of commands) needs designing.
 - No GitHub account section (sign-in, which orgs, PR filters).

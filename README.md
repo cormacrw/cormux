@@ -14,6 +14,10 @@ The app isn't signed with an Apple Developer ID yet, so macOS will say it's dama
 xattr -dr com.apple.quarantine /Applications/Cormux.app
 ```
 
+## Agents
+
+Cormux drives the agent CLIs you already have installed and signed in to: [Claude Code](https://claude.com/claude-code) (`claude`), OpenAI's Codex (`codex`) and Google's Antigravity (`agy`). Settings › Agents shows which it found and sets the default; the new thread page picks one per thread when more than one is installed. A thread stays on the engine it started on. Whichever it is, it asks before running commands or changing files unless **Run everything** is on.
+
 ## Stack
 
 Tauri 2 (Rust) shell and core in `src-tauri/`, with a Svelte 5 + Vite + TypeScript single page app in `src/`.
@@ -52,7 +56,7 @@ The skill pairs with whatever skill or workflow you already use to draft and cre
 
 ## Screenshots and recordings in the thread
 
-Agents can show their work visually: a local image or recording referenced in a reply's markdown (`![caption](/path/to/shot.png)`, `[caption](/path/to/flow.webm)`) renders inline in the thread, which is how a screenshot from a browser tool becomes something you can actually look at. Cormux copies the file into its own media folder first, so it survives worktree teardown, and only that folder is served to the webview. No skill or setup is needed: Claude is told once, when it starts, through its system prompt that the thread renders media this way, so agents embed captures instead of only naming the path in prose.
+Agents can show their work visually: a local image or recording referenced in a reply's markdown (`![caption](/path/to/shot.png)`, `[caption](/path/to/flow.webm)`) renders inline in the thread, which is how a screenshot from a browser tool becomes something you can actually look at. Cormux copies the file into its own media folder first, so it survives worktree teardown, and only that folder is served to the webview. No skill or setup is needed: the agent is told once, when its session starts, that the thread renders media this way, so agents embed captures instead of only naming the path in prose.
 
 ## Releasing
 
