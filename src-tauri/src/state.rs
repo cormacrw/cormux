@@ -4,7 +4,7 @@ use std::sync::Arc;
 use crate::app::WorkspaceAppService;
 use crate::bus::Bus;
 use crate::clickup::ClickupClient;
-use crate::engines::{ClaudeEngines, Engines};
+use crate::engines::{Engines, InstalledEngines};
 use crate::error::Result;
 use crate::feedback::{Notifier, UserOutput};
 use crate::git::LiveDiffEngine;
@@ -85,7 +85,7 @@ impl AppState {
             restart(&store)?;
         }
         let shell_env = SharedEnv::loading();
-        let engines = Arc::new(ClaudeEngines::new(shell_env.without_waiting()));
+        let engines = Arc::new(InstalledEngines::new(shell_env.without_waiting()));
         Ok(Self::with_store(
             data_dir, store, output, shell_env, engines,
         ))

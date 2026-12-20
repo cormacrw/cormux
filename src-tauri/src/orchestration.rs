@@ -243,6 +243,8 @@ pub async fn create_thread(state: &AppState, caller_id: &str, new: NewThread) ->
             goal: new.goal,
             model,
             effort,
+            // The model and effort it inherits are its parent's engine's.
+            engine: Some(crate::engines::EngineKind::named(&caller.engine)),
             attachments: Vec::new(),
         },
         Some(StartedBy {

@@ -37,6 +37,7 @@ export function workspaceHandlers(runtime: HarnessRuntime) {
     db.snapshot.workspaces.push(record)
     db.snapshot.persisted.threads.push({
       ...leadThreadFixture(threadId, workspaceId),
+      engine: input.engine ?? db.snapshot.settings.defaultEngine,
       sessionId: `session-${threadId}`,
     })
     db.snapshot.workspaceOwnThreads.push({ workspaceId, threadId })
@@ -108,7 +109,13 @@ export function workspaceHandlers(runtime: HarnessRuntime) {
         text: input.goal,
         attachments: input.attachments ?? [],
       })
-      runtime.threadModels.set(created.threadId, input.model)
+      // Unpicked, it starts on the model last picked for its engine, and keeps it.
+      const kind = input.engine ?? db.snapshot.settings.defaultEngine
+      if (input.model) runtime.lastModels.set(kind, input.model)
+      runtime.threadModels.set(
+        created.threadId,
+        input.model ?? runtime.lastModels.get(kind) ?? null,
+      )
       runtime.threadEfforts.set(created.threadId, input.effort)
       return created
     },

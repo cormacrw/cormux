@@ -1,7 +1,5 @@
 import type { EngineKind, EngineStatus } from '$lib/ipc/bindings'
 
-type EngineMark = 'CC'
-
 type EngineOption = {
   kind: EngineKind
   label: string
@@ -9,15 +7,9 @@ type EngineOption = {
 
 export const ENGINE_OPTIONS: EngineOption[] = [
   { kind: 'claude', label: 'Claude Code' },
+  { kind: 'codex', label: 'Codex' },
+  { kind: 'antigravity', label: 'Antigravity' },
 ]
-
-const ENGINE_MARKS: Record<EngineKind, EngineMark> = {
-  claude: 'CC',
-}
-
-export function engineMark(kind: EngineKind): EngineMark {
-  return ENGINE_MARKS[kind]
-}
 
 export function engineDisplayName(engine: string): string {
   return (

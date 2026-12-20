@@ -1,6 +1,8 @@
 import {
   ENGINE_EFFORTS,
   ENGINE_MODELS,
+  type EngineKind,
+  type ModelOption,
   type PromptAttachment,
 } from '$lib/ipc/bindings'
 import {
@@ -9,6 +11,7 @@ import {
   shownMessage,
   threadConversations,
 } from '../db'
+import { fixtureEngineModels } from '../fixtures'
 import { CHANGE, type HarnessRuntime } from '../runtime'
 import type { HandlerSlice, Input, Unsupported } from '../types'
 
@@ -17,7 +20,7 @@ export const threadUnsupported = [
   'resume_thread',
 ] as const satisfies Unsupported
 
-const MODELS = [...ENGINE_MODELS]
+const MODELS: ModelOption[] = [...ENGINE_MODELS]
 const EFFORTS = [...ENGINE_EFFORTS]
 
 const PIXEL_PNG =
@@ -29,11 +32,23 @@ export function threadHandlers(runtime: HarnessRuntime) {
     scenario,
     controls,
     threadModels,
+    lastModels,
     threadEfforts,
     append,
     findThread,
     emitStateChanged,
   } = runtime
+  // A thread's models are its engine's.
+  const modelsOf = (threadId: string) =>
+    fixtureEngineModels[findThread(threadId)?.engine as EngineKind] ?? MODELS
+  const defaultEngine = () => db.snapshot.settings.defaultEngine
+  // The model last picked for the engine while it's still listed, else the first listed.
+  const startingModel = (kind: EngineKind, options: ModelOption[]) => {
+    const last = lastModels.get(kind)
+    return options.some((option) => option.id === last)
+      ? (last ?? null)
+      : (options[0]?.id ?? null)
+  }
   // Stops the reply running in a thread, as interrupting the engine would.
   const stopReply = new Map<string, () => void>()
 
@@ -201,11 +216,19 @@ export function threadHandlers(runtime: HarnessRuntime) {
       controls.resumed = input
       return switchSession(input.threadId, input)
     },
-    engine_models: () => MODELS,
-    thread_models: ({ threadId }: { threadId: string }) => ({
-      current: threadModels.get(threadId) ?? null,
-      options: MODELS,
-    }),
+    engine_models: ({ engine }: { engine: EngineKind | null }) => {
+      const kind = engine ?? defaultEngine()
+      const options = fixtureEngineModels[kind] ?? MODELS
+      return { current: startingModel(kind, options), options }
+    },
+    thread_models: ({ threadId }: { threadId: string }) => {
+      const options = modelsOf(threadId)
+      // A fixture thread has run already, on its engine's newest at the time.
+      return {
+        current: threadModels.get(threadId) ?? options[0]?.id ?? null,
+        options,
+      }
+    },
     set_thread_model: ({
       threadId,
       model,
@@ -214,9 +237,12 @@ export function threadHandlers(runtime: HarnessRuntime) {
       model: string | null
     }) => {
       threadModels.set(threadId, model ?? null)
+      const kind = findThread(threadId)?.engine as EngineKind | undefined
+      if (model && kind) lastModels.set(kind, model)
       return null
     },
-    engine_efforts: () => EFFORTS,
+    engine_efforts: ({ engine }: { engine: EngineKind | null }) =>
+      engine === 'antigravity' ? EFFORTS.slice(0, 4) : EFFORTS,
     thread_efforts: ({ threadId }: { threadId: string }) => ({
       current: threadEfforts.get(threadId) ?? null,
       options: EFFORTS,

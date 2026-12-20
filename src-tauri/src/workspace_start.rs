@@ -5,6 +5,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
+use crate::engines::EngineKind;
 use crate::engines::prompt::Prompt;
 use crate::error::{Error, Result};
 use crate::model::WorkspaceKind;
@@ -26,10 +27,13 @@ pub struct CreateWorkspaceInput {
     /// `None` or blank starts from the repo's default branch.
     pub base: Option<String>,
     pub goal: String,
-    /// The model to start on; `None` leaves the engine's default.
+    /// The model to start on; `None` is the one last picked for the engine, else its newest.
     pub model: Option<String>,
     /// The effort level to start on; `None` leaves the engine's default.
     pub effort: Option<String>,
+    /// The engine its thread runs on; `None` takes the default from Settings.
+    #[serde(default)]
+    pub engine: Option<EngineKind>,
     /// Images and files sent with the goal, as the first message's attachments.
     #[serde(default)]
     pub attachments: Vec<crate::attachments::PromptAttachment>,
@@ -104,6 +108,7 @@ pub async fn start_workspace(
             base: base.clone(),
             pr: None,
             started_by,
+            engine: input.engine,
             picks: ThreadPicks {
                 model: input.model.clone(),
                 effort: input.effort.clone(),
@@ -328,6 +333,13 @@ pub mod commands {
         input: CreateWorkspaceInput,
         state: State<'_, AppState>,
     ) -> Result<CreateWorkspaceResult> {
+        // What the user picks here is what their next thread on the engine starts on.
+        if let Some(model) = &input.model {
+            let engine = input
+                .engine
+                .unwrap_or_else(|| crate::settings::Settings::load(&state.store).default_engine());
+            state.engines.picked_model(engine, model)?;
+        }
         let started = super::start_workspace(&state, input, None).await?;
         Ok(CreateWorkspaceResult {
             workspace_id: started.workspace_id,
@@ -479,6 +491,7 @@ esac
             goal: goal.into(),
             model: None,
             effort: None,
+            engine: None,
             attachments: Vec::new(),
         }
     }
@@ -664,8 +677,29 @@ esac
             .unwrap();
         assert_eq!(
             thread.engine,
-            crate::settings::Settings::load(&f.state.store).default_engine_name()
+            crate::settings::Settings::load(&f.state.store)
+                .default_engine()
+                .name()
         );
+    }
+
+    #[tokio::test]
+    async fn a_thread_runs_on_the_engine_it_was_started_with() {
+        let f = fixture().await;
+        let request = CreateWorkspaceInput {
+            engine: Some(EngineKind::Codex),
+            ..input("Work", "feat/z", "")
+        };
+
+        let started = start_workspace(&f.state, request, None).await.unwrap();
+
+        let thread = f
+            .state
+            .store
+            .thread_by_id(&started.thread_id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(thread.engine, "codex");
     }
 
     #[tokio::test]

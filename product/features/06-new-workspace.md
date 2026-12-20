@@ -49,7 +49,7 @@ Starting parallel work must be fast and safe. One dialog covers everything neede
 **Row 3 (full width):**
 
 5. **AI engine**
-   - Select: Claude Code, the only engine for now. The select is hidden when only one engine is installed. Defaults to the default engine from Settings.
+   - Select: the engines installed on this Mac, out of Claude Code, Codex and Antigravity. The select is hidden when only one engine is installed. Defaults to the default engine from Settings, and picking another puts the model and effort back to that engine's defaults.
    - Hint changes with the selection:
 
    | Engine | Hint |

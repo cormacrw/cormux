@@ -219,6 +219,49 @@ async fn an_engine_is_not_reaped_in_the_middle_of_its_threads_operation() {
 }
 
 #[tokio::test]
+async fn a_thread_never_picked_a_model_starts_on_the_last_one_picked_and_keeps_it() {
+    let fake = FakeEngines::default();
+    let setup = setup(Arc::new(fake.clone()));
+    add_thread(&setup.store, "t1", "idle", None);
+    let runtime = &setup.runtime;
+    let shown = |models: ThreadModels| models.current;
+
+    // Nothing picked yet: the engine's newest.
+    assert_eq!(
+        shown(runtime.thread_models("t1").await.unwrap()).as_deref(),
+        Some("claude-fable-5-2")
+    );
+    runtime
+        .picked_model(EngineKind::Claude, "claude-sonnet-5-5")
+        .unwrap();
+    assert_eq!(
+        shown(runtime.engine_models(EngineKind::Claude).await).as_deref(),
+        Some("claude-sonnet-5-5")
+    );
+    // Another engine's threads are untouched by it.
+    assert_ne!(
+        shown(runtime.engine_models(EngineKind::Codex).await).as_deref(),
+        Some("claude-sonnet-5-5")
+    );
+
+    runtime
+        .ensure(&runtime.operation("t1").await, W)
+        .await
+        .unwrap();
+    let launched = fake.launches().remove(0);
+    assert_eq!(launched.model.as_deref(), Some("claude-sonnet-5-5"));
+
+    // A later pick elsewhere doesn't move a thread that has started.
+    runtime
+        .picked_model(EngineKind::Claude, "claude-haiku-5-5")
+        .unwrap();
+    assert_eq!(
+        shown(runtime.thread_models("t1").await.unwrap()).as_deref(),
+        Some("claude-sonnet-5-5")
+    );
+}
+
+#[tokio::test]
 async fn a_session_starts_with_the_threads_choices_and_the_host_tools_its_settings_allow() {
     let fake = FakeEngines::default();
     let setup = setup(Arc::new(fake.clone()));
@@ -232,7 +275,8 @@ async fn a_session_starts_with_the_threads_choices_and_the_host_tools_its_settin
 
     let launched = fake.launches().remove(0);
     assert_eq!(launched.resume.as_deref(), Some("sess-9"));
-    assert_eq!(launched.model.as_deref(), Some("opus"));
+    // Saved before models were named by version.
+    assert_eq!(launched.model.as_deref(), Some("claude-opus-5-5"));
     assert_eq!(launched.instructions, "w1 resuming=true");
     let tools = launched.host_tools.unwrap();
     assert_eq!(tools.server_name, "host");

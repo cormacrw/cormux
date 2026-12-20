@@ -1,5 +1,7 @@
 import type {
+  EngineKind,
   EngineStatus,
+  ModelOption,
   Snapshot,
   ThreadRow,
   WorkspaceRecord,
@@ -31,7 +33,33 @@ export const fixtureEngines: EngineStatus[] = [
     version: '1.0.0',
     signedIn: true,
   },
+  {
+    kind: 'codex',
+    installed: true,
+    binary: '/usr/local/bin/codex',
+    version: '0.177.4',
+    signedIn: false,
+  },
+  {
+    kind: 'antigravity',
+    installed: false,
+    binary: null,
+    version: null,
+    signedIn: null,
+  },
 ]
+
+/** What the engines other than Claude list as their models; Claude's are `ENGINE_MODELS`. */
+export const fixtureEngineModels: Partial<Record<EngineKind, ModelOption[]>> = {
+  codex: [
+    { id: 'gpt-6.3-astra', label: 'GPT-6.3-Astra' },
+    { id: 'gpt-6-luna', label: 'GPT-6-Luna' },
+  ],
+  antigravity: [
+    { id: 'gemini-4-neon', label: 'Gemini 4 Neon' },
+    { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon' },
+  ],
+}
 
 type NewWorkspace = {
   id: string

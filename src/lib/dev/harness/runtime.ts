@@ -164,6 +164,8 @@ export function createRuntime(scenario: HarnessScenario) {
     /** Per-thread picks, which `create_workspace` also sets. */
     threadModels: new Map<string, string | null>(),
     threadEfforts: new Map<string, string | null>(),
+    /** The model last picked for each engine, which a new thread on it starts on. */
+    lastModels: new Map<string, string>(),
     listen(event: string, handler: number) {
       const id = newId()
       const listeners = eventListeners.get(event) ?? new Map<number, number>()

@@ -162,6 +162,7 @@ pub async fn create_review_workspace(
             base: pr.base.clone(),
             pr: Some((pr.num, Some(pr.html_url.clone()))),
             started_by: None,
+            engine: None,
             picks: Default::default(),
             setup_message: user_message.clone(),
         },

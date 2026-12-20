@@ -13,7 +13,7 @@
     engineStatusLine,
     type EngineDetection,
   } from '$lib/engine/engines'
-  import { engineMark } from '$lib/engine/engines'
+  import EngineIcon from '$lib/engine/EngineIcon.svelte'
   import { settings } from '$lib/settings/store.svelte'
   import { cn } from '$lib/utils'
 
@@ -71,10 +71,10 @@
           onchange={() => void chooseEngine(option.kind)}
         />
         <span
-          class="flex size-9 shrink-0 items-center justify-center rounded-md bg-muted font-mono text-[10px] font-semibold"
+          class="flex size-9 shrink-0 items-center justify-center rounded-md bg-muted"
           aria-hidden="true"
         >
-          {engineMark(option.kind)}
+          <EngineIcon kind={option.kind} class="size-5" />
         </span>
         <span class="min-w-0 flex-1">
           <span class="flex flex-wrap items-center gap-2">

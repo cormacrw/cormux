@@ -4,6 +4,7 @@
 use serde_json::Value;
 
 use crate::engines::events::{EditVerb, ToolRole};
+pub use crate::engines::words::humanize;
 
 /// Asks the user something, so it shows as a question card.
 pub const QUESTION_TOOL: &str = "AskUserQuestion";
@@ -178,52 +179,6 @@ fn without_prefix<'a>(name: &'a str, prefix: &str) -> &'a str {
 
 /// A camel, Pascal, snake or kebab case name as words (`getPRStatus` → `Get PR status`).
 /// Anything that isn't a bare identifier, like a sentence or a path, is left alone.
-pub fn humanize(text: &str) -> String {
-    let chars: Vec<char> = text.chars().collect();
-    let identifier = chars.first().is_some_and(char::is_ascii_alphabetic)
-        && chars
-            .iter()
-            .all(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-');
-    if !identifier {
-        return text.to_string();
-    }
-    let mut spaced = String::new();
-    for (index, &c) in chars.iter().enumerate() {
-        let previous = index.checked_sub(1).map(|at| chars[at]);
-        let next = chars.get(index + 1);
-        let lower_then_upper = previous
-            .is_some_and(|p| p.is_ascii_lowercase() || p.is_ascii_digit())
-            && c.is_ascii_uppercase();
-        let acronym_then_word = previous.is_some_and(|p| p.is_ascii_uppercase())
-            && c.is_ascii_uppercase()
-            && next.is_some_and(char::is_ascii_lowercase);
-        if lower_then_upper || acronym_then_word {
-            spaced.push(' ');
-        }
-        spaced.push(c);
-    }
-    let words: Vec<String> = spaced
-        .split([' ', '_', '-'])
-        .filter(|word| !word.is_empty())
-        .map(|word| {
-            let acronym = word.len() >= 2
-                && word
-                    .chars()
-                    .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit());
-            if acronym {
-                word.to_string()
-            } else {
-                word.to_lowercase()
-            }
-        })
-        .collect();
-    let mut sentence = words.join(" ");
-    if let Some(first) = sentence.get(..1) {
-        sentence = first.to_uppercase() + &sentence[1..];
-    }
-    sentence
-}
-
 #[cfg(test)]
 mod tests {
     use serde_json::json;

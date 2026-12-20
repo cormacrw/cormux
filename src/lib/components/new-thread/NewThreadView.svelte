@@ -6,7 +6,7 @@
   import { openWorkspace } from '$lib/nav/open'
   import { openSettings } from '$lib/settings/open'
   import { windowDrag } from '$lib/primitives/window-drag'
-  import { untrack } from 'svelte'
+  import { onMount, untrack } from 'svelte'
   import { Button } from '$lib/components/ui/button'
   import * as Select from '$lib/components/ui/select'
   import ThreadComposer, {
@@ -15,11 +15,13 @@
   import ThreadHero, {
     HERO_COLUMN,
   } from '$lib/components/workspace/thread/ThreadHero.svelte'
+  import EnginePicker from '$lib/components/new-thread/EnginePicker.svelte'
   import ThreadOptionPicker, {
     draftOptions,
   } from '$lib/components/workspace/thread/ThreadOptionPicker.svelte'
   import type { ComposerAttachment } from '$lib/composer/attachments'
   import { commands } from '$lib/ipc'
+  import type { EngineKind } from '$lib/ipc/bindings'
   import { focusPrompt, focusPromptAfterPicker } from '$lib/keyboard/focus-home'
   import { shellDialogs } from '$lib/state/shell-dialogs.svelte'
   import { shortcutLabel } from '$lib/keyboard/shortcuts'
@@ -39,11 +41,39 @@
   let repoId = $state('')
   let repoOpen = $state(false)
   let repoTrigger = $state<HTMLButtonElement | null>(null)
+  /** The engine picked for this thread; until one is, it's the default from Settings. */
+  let pickedEngine = $state<EngineKind | null>(null)
+  /** The engines installed on this Mac, once the core has looked. */
+  let installed = $state<EngineKind[]>([])
   let model = $state<string | null>(null)
   let effort = $state<string | null>(null)
   let titleEl: HTMLHeadingElement | undefined = $state()
 
   const repo = $derived(repos.getById(repoId))
+  const engine = $derived(pickedEngine ?? settings.values.defaultEngine)
+  // Nothing to choose between with one engine, unless it isn't the one the thread would get.
+  const engineChoices = $derived(
+    installed.length > 1 || installed.some((kind) => kind !== engine)
+      ? installed
+      : [],
+  )
+
+  onMount(() => {
+    void commands.detectEngines().then((result) => {
+      if (result.status !== 'ok') return
+      installed = result.data
+        .filter((status) => status.installed)
+        .map((status) => status.kind)
+    })
+  })
+
+  // A model or effort is one engine's own.
+  function pickEngine(next: EngineKind) {
+    if (next === engine) return
+    pickedEngine = next
+    model = null
+    effort = null
+  }
 
   // Repos arrive with the first snapshot, and the chosen one can be removed in Settings.
   $effect(() => {
@@ -90,6 +120,7 @@
     const workspaceId = await startThread({
       repoId: id,
       prompt: text,
+      engine,
       model,
       effort,
       attachments,
@@ -124,18 +155,22 @@
     stop: null,
     pickers,
   })
-  const modelSource = draftOptions('model', {
-    get current() {
-      return model
-    },
-    set: (next) => (model = next),
-  })
-  const effortSource = draftOptions('effort', {
-    get current() {
-      return effort
-    },
-    set: (next) => (effort = next),
-  })
+  const modelSource = $derived(
+    draftOptions('model', engine, {
+      get current() {
+        return model
+      },
+      set: (next) => (model = next),
+    }),
+  )
+  const effortSource = $derived(
+    draftOptions('effort', engine, {
+      get current() {
+        return effort
+      },
+      set: (next) => (effort = next),
+    }),
+  )
 </script>
 
 <svelte:window onkeydown={onWindowKeydown} />
@@ -229,6 +264,9 @@
         {/each}
       </Select.Content>
     </Select.Root>
+    {#if engineChoices.length}
+      <EnginePicker {engine} engines={engineChoices} onPick={pickEngine} />
+    {/if}
     <ThreadOptionPicker kind="model" source={modelSource} />
     <ThreadOptionPicker kind="effort" source={effortSource} />
   {/if}

@@ -4,6 +4,7 @@ import {
 } from '$lib/composer/attachments'
 import { toastCoreError } from '$lib/feedback/wire-feedback'
 import { commands } from '$lib/ipc'
+import type { EngineKind } from '$lib/ipc/bindings'
 import { refreshSnapshot } from '$lib/core/sync'
 
 /**
@@ -15,6 +16,8 @@ import { refreshSnapshot } from '$lib/core/sync'
 export async function startThread(input: {
   repoId: string
   prompt: string
+  /** The engine the thread runs on; null takes the default from Settings. */
+  engine?: EngineKind | null
   /** Null leaves the engine's default. */
   model?: string | null
   /** Null leaves the engine's default. */
@@ -29,6 +32,7 @@ export async function startThread(input: {
     branch: '',
     base: null,
     goal: prompt,
+    engine: input.engine ?? null,
     model: input.model ?? null,
     effort: input.effort ?? null,
     attachments: (input.attachments ?? []).map(toPromptAttachment),

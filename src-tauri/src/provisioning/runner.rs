@@ -3,6 +3,7 @@ use std::time::Instant;
 use uuid::Uuid;
 
 use crate::bus::DomainEvent;
+use crate::engines::EngineKind;
 use crate::engines::prompt::Prompt;
 use crate::error::{Error, Result};
 use crate::feedback::{ToastPart, ToastRaisedPayload, ToastTone};
@@ -29,6 +30,8 @@ pub struct WorkspaceSpec {
     pub pr: Option<(i64, Option<String>)>,
     /// The thread that asked for the workspace, when an agent did.
     pub started_by: Option<StartedBy>,
+    /// The engine its thread runs on; `None` takes the default from Settings.
+    pub engine: Option<EngineKind>,
     /// What its thread starts on, stored with it, since the engine reads it when it launches.
     pub picks: ThreadPicks,
     /// The message its first turn starts from, kept so a retried setup starts from it again.
@@ -96,7 +99,9 @@ pub async fn create(
         &thread_id,
         &workspace_id,
         spec.kind.own_role(),
-        crate::settings::Settings::load(&state.store).default_engine_name(),
+        spec.engine
+            .unwrap_or_else(|| crate::settings::Settings::load(&state.store).default_engine())
+            .name(),
     )
     .started_by(spec.started_by);
     state
@@ -609,6 +614,7 @@ mod tests {
                 base: "develop".into(),
                 pr: None,
                 started_by: None,
+                engine: None,
                 picks: Default::default(),
                 setup_message: setup_message.into(),
             },

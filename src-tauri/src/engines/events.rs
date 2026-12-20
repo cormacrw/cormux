@@ -1,12 +1,51 @@
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-/// The engine a thread runs on. Claude is the only one; the name is kept on threads and in
-/// settings so a second engine has somewhere to go.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+/// The engine a thread runs on, named on threads and in settings by its wire word.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum EngineKind {
+    #[default]
     Claude,
+    Codex,
+    Antigravity,
+}
+
+impl EngineKind {
+    pub const ALL: [EngineKind; 3] = [Self::Claude, Self::Codex, Self::Antigravity];
+
+    /// The engine a thread's row names. A name this build doesn't know reads as Claude, as the
+    /// threads of engines since dropped do.
+    pub fn named(name: &str) -> Self {
+        serde_json::from_value(serde_json::Value::String(name.to_string())).unwrap_or_default()
+    }
+
+    /// The engine as a thread's row names it: its wire word.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Claude => "claude",
+            Self::Codex => "codex",
+            Self::Antigravity => "antigravity",
+        }
+    }
+
+    /// The CLI that runs it, as found on `PATH`.
+    pub fn binary(self) -> &'static str {
+        match self {
+            Self::Claude => "claude",
+            Self::Codex => "codex",
+            Self::Antigravity => "agy",
+        }
+    }
+
+    /// The engine as the user knows it.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Claude => "Claude Code",
+            Self::Codex => "Codex",
+            Self::Antigravity => "Antigravity",
+        }
+    }
 }
 
 /// What a tool call does, as an engine understands it, so nothing past the adapter reads meaning
@@ -133,4 +172,20 @@ pub enum PlanStepStatus {
     Completed,
     #[serde(other)]
     Pending,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_engine_is_read_back_from_the_name_its_threads_store() {
+        for engine in EngineKind::ALL {
+            assert_eq!(serde_json::json!(engine), engine.name());
+            assert_eq!(EngineKind::named(engine.name()), engine);
+        }
+        // Threads of engines since dropped, or a name from a newer build.
+        assert_eq!(EngineKind::named("cursor"), EngineKind::Claude);
+        assert_eq!(EngineKind::named(""), EngineKind::Claude);
+    }
 }

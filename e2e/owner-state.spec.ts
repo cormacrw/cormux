@@ -92,11 +92,11 @@ test('the model picker shows nothing of the last thread’s pick while the next 
   const model = page.locator('[data-od-id="composer-model"]')
   await model.click()
   await page.getByRole('menuitemradio', { name: 'Opus' }).click()
-  await expect(model).toHaveText('Opus')
+  await expect(model).toHaveText('Opus 5.5')
 
   await page.getByRole('button', { name: /^Billing fix,/ }).click()
   await expect(model).toHaveCount(0)
-  await expect(model).toHaveText('Default')
+  await expect(model).toHaveText('Fable 5.2')
 })
 
 test('a model list that can’t be read says so', async ({ page }) => {

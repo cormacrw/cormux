@@ -693,21 +693,48 @@ mod tests {
     #[tokio::test]
     #[ignore = "needs a signed-in `claude`; cargo test -- --ignored live_claude"]
     async fn live_claude_reaches_the_cormux_tools() {
-        use crate::engines::{AgentEvent, ClaudeEngines, ToolRole};
+        live_engine_reaches_the_cormux_tools("claude", Some("haiku")).await;
+    }
+
+    /// Needs a signed-in `codex` on PATH, and spends one small turn on its default model.
+    #[tokio::test]
+    #[ignore = "needs a signed-in `codex`; cargo test -- --ignored live_codex"]
+    async fn live_codex_reaches_the_cormux_tools() {
+        live_engine_reaches_the_cormux_tools("codex", None).await;
+    }
+
+    /// Needs a signed-in `agy` on PATH, and spends one small turn on its default model.
+    #[tokio::test]
+    #[ignore = "needs a signed-in `agy`; cargo test -- --ignored live_antigravity"]
+    async fn live_antigravity_reaches_the_cormux_tools() {
+        live_engine_reaches_the_cormux_tools("antigravity", None).await;
+    }
+
+    async fn live_engine_reaches_the_cormux_tools(engine: &str, model: Option<&str>) {
+        use crate::engines::{AgentEvent, InstalledEngines, ToolRole};
         use crate::transcript::TranscriptEvent;
-        let engines = Arc::new(ClaudeEngines::new(Arc::new(tokio::sync::RwLock::new(
+        let engines = Arc::new(InstalledEngines::new(Arc::new(tokio::sync::RwLock::new(
             crate::shell_env::ShellEnv::new(),
         ))));
         let state =
             AppState::with_engines(crate::paths::DataDir::new(std::env::temp_dir()), engines);
         seed(&state);
-        state.store.set_thread_model("t1", Some("haiku")).unwrap();
+        state
+            .store
+            .upsert_thread(&ThreadRow::new("t1", "w1", ThreadRole::Lead, engine))
+            .unwrap();
+        state.store.set_thread_model("t1", model).unwrap();
+        state
+            .workspaces
+            .set_status("w1", crate::model::WorkspaceLifecycle::Ready)
+            .await
+            .unwrap();
         start(&state);
         let mut events = state.transcript.subscribe("t1");
         crate::turn::submit(
             &state,
             "t1",
-            "Call mcp__cormux__get_thread with id \"nonexistent\", then quote its error.".into(),
+            "Call the cormux get_thread tool with id \"nonexistent\", then quote its error.".into(),
             Vec::new(),
         )
         .await

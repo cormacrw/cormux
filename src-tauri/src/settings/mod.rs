@@ -190,9 +190,8 @@ impl Settings {
         store.set_settings(&rows)
     }
 
-    /// The default engine as threads store it.
-    pub fn default_engine_name(&self) -> String {
-        word(&self.default_engine)
+    pub fn default_engine(&self) -> EngineKind {
+        self.default_engine
     }
 
     #[cfg(test)]
@@ -219,14 +218,6 @@ fn stored_value(default: &Value, raw: &str) -> Option<Value> {
         },
         Value::String(_) => (!raw.trim().is_empty()).then(|| Value::String(raw.to_string())),
         _ => serde_json::from_str(raw).ok(),
-    }
-}
-
-/// An enum's wire word, as threads store it.
-fn word(value: &impl Serialize) -> String {
-    match serde_json::to_value(value) {
-        Ok(Value::String(word)) => word,
-        _ => String::new(),
     }
 }
 
@@ -398,7 +389,7 @@ mod tests {
         assert_eq!(settings.worktree_root, DEFAULT_WORKTREE_ROOT);
         assert_eq!(settings.bangs[0].name, "test");
         assert_eq!(settings.clickup_hidden_statuses, ["done"]);
-        assert_eq!(settings.default_engine_name(), "claude");
+        assert_eq!(settings.default_engine(), EngineKind::Claude);
     }
 
     #[test]

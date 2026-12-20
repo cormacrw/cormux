@@ -125,18 +125,20 @@ async threadModels(threadId: string) : Promise<Result<ThreadModels, Error>> {
 }
 },
 /**
- * The models a new thread can start on.
+ * The models a new thread on `engine` can start on, and the one it starts on unless another
+ * is picked; `None` is the default engine.
  */
-async engineModels() : Promise<Result<ModelOption[], Error>> {
+async engineModels(engine: EngineKind | null) : Promise<Result<ThreadModels, Error>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("engine_models") };
+    return { status: "ok", data: await TAURI_INVOKE("engine_models", { engine }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
 },
 /**
- * `None` goes back to the engine's default. A live engine switches before its next turn.
+ * A live engine switches before its next turn. The pick is also what the next new thread on
+ * the same engine starts on.
  */
 async setThreadModel(threadId: string, model: string | null) : Promise<Result<null, Error>> {
     try {
@@ -155,11 +157,11 @@ async threadEfforts(threadId: string) : Promise<Result<ThreadModels, Error>> {
 }
 },
 /**
- * The effort levels a new thread can start on.
+ * The effort levels a new thread on `engine` can start on; `None` is the default engine.
  */
-async engineEfforts() : Promise<Result<ModelOption[], Error>> {
+async engineEfforts(engine: EngineKind | null) : Promise<Result<ModelOption[], Error>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("engine_efforts") };
+    return { status: "ok", data: await TAURI_INVOKE("engine_efforts", { engine }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -722,7 +724,7 @@ export const ATTACHED_LINE_PREFIX = "Attached: " as const;
 export const CONVERSATION_STEP_KINDS = ["sessionStarted","sessionResumed"] as const;
 export const DEFAULT_SETTINGS = {"bangs":[],"clickupFolderId":"","clickupHiddenStatuses":[],"clickupSpaceId":"","clickupWorkspaceId":"","defaultEngine":"claude","defaultRepo":"","editorApp":"","experimentalReferences":false,"notifyApprovals":true,"notifyReviewFinished":true,"prPrompt":"","reduceMotion":false,"runEverything":false,"sendAndNext":"newestUnread","terminalApp":"","worktreeRoot":"~/.harness/worktrees"} as const;
 export const ENGINE_EFFORTS = [{"id":"low","label":"Low"},{"id":"medium","label":"Medium"},{"id":"high","label":"High"},{"id":"xhigh","label":"Extra high"},{"id":"max","label":"Max"}] as const;
-export const ENGINE_MODELS = [{"id":"fable","label":"Fable"},{"id":"opus","label":"Opus"},{"id":"sonnet","label":"Sonnet"},{"id":"haiku","label":"Haiku"}] as const;
+export const ENGINE_MODELS = [{"id":"claude-fable-5-2","label":"Fable 5.2"},{"id":"claude-opus-5-5","label":"Opus 5.5"},{"id":"claude-sonnet-5-5","label":"Sonnet 5.5"},{"id":"claude-haiku-5-5","label":"Haiku 5.5"}] as const;
 export const FINDINGS_BLOCK_TAG = "cormux-findings" as const;
 export const FIRST_CONVERSATION = "first" as const;
 export const MEDIA_EXTENSIONS = {"gif":"image","jpeg":"image","jpg":"image","m4v":"video","mov":"video","mp4":"video","png":"image","webm":"video","webp":"image"} as const;
@@ -855,13 +857,17 @@ branch: string;
  */
 base: string | null; goal: string; 
 /**
- * The model to start on; `None` leaves the engine's default.
+ * The model to start on; `None` is the one last picked for the engine, else its newest.
  */
 model: string | null; 
 /**
  * The effort level to start on; `None` leaves the engine's default.
  */
 effort: string | null; 
+/**
+ * The engine its thread runs on; `None` takes the default from Settings.
+ */
+engine?: EngineKind | null; 
 /**
  * Images and files sent with the goal, as the first message's attachments.
  */
@@ -903,10 +909,9 @@ base: string;
 files: number; added: number; deleted: number }
 export type EditVerb = "Edited" | "Created" | "Deleted"
 /**
- * The engine a thread runs on. Claude is the only one; the name is kept on threads and in
- * settings so a second engine has somewhere to go.
+ * The engine a thread runs on, named on threads and in settings by its wire word.
  */
-export type EngineKind = "claude"
+export type EngineKind = "claude" | "codex" | "antigravity"
 export type EngineStatus = { kind: EngineKind; installed: boolean; binary: string | null; version: string | null; signedIn: boolean | null }
 export type EntityRow = { id: number; threadId: string; name: string; url: string; 
 /**
@@ -1026,7 +1031,7 @@ export type MessageRole = "agent" | "thought"
  */
 export type ModelOption = { 
 /**
- * What the engine is told: a `--model` alias or `--effort` level for Claude.
+ * What the engine is told: for Claude, a `--model` alias or `--effort` level.
  */
 id: string; label: string }
 /**
@@ -1467,8 +1472,8 @@ path: string;
  */
 previewUrl: string | null }
 /**
- * The models or effort levels a thread can switch to, and the one it's on (`None` is the
- * engine's default).
+ * The models or effort levels a thread can switch to, and the one it's on. A model is always
+ * named; `None` for an effort is the engine's default.
  */
 export type ThreadModels = { current: string | null; options: ModelOption[] }
 /**

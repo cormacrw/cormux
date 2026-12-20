@@ -18,8 +18,8 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 use crate::approvals::{ApprovalBroker, ApprovalDecision};
 use crate::engines::prompt::Prompt;
 use crate::engines::{
-    AgentEvent, EngineCommand, EngineOutput, Engines, HostToolCall, HostToolsConfig, LaunchConfig,
-    PermissionAnswer, PermissionRequest, ThreadModels, static_efforts, static_models,
+    AgentEvent, EngineCommand, EngineKind, EngineOptions, EngineOutput, Engines, HostToolCall,
+    HostToolsConfig, LaunchConfig, PermissionAnswer, PermissionRequest, ThreadModels,
 };
 use crate::error::{Error, Result};
 use crate::model::{ThreadStatus, WorkspaceLifecycle};
@@ -29,7 +29,7 @@ use crate::store::types::ThreadRow;
 use crate::transcript::{HostEvent, Transcript, TranscriptEvent};
 use crate::workspaces::{WorkspaceRecord, Workspaces};
 
-/// A Claude CLI sitting idle this long gives its memory back; the next prompt resumes it.
+/// An engine's CLI sitting idle this long gives its memory back; the next prompt resumes it.
 const IDLE_REAP_AFTER: Duration = Duration::from_secs(30 * 60);
 const IDLE_REAP_TICK: Duration = Duration::from_secs(5 * 60);
 
@@ -263,10 +263,13 @@ impl ThreadRuntime {
             .thread_by_id(thread_id)?
             .ok_or_else(|| Error::Engine(format!("unknown thread {thread_id}")))?;
         let resume = self.store.thread_session(thread_id)?;
+        let engine = EngineKind::named(&thread.engine);
+        let model = self.model_of(thread_id, engine).await?;
         let config = LaunchConfig {
+            engine,
             thread_id: thread_id.to_string(),
             cwd: workspace.worktree(),
-            model: self.store.thread_model(thread_id)?,
+            model,
             effort: self.store.thread_effort(thread_id)?,
             instructions: (self.brief)(workspace, thread_id, resume.is_some()),
             resume,
@@ -314,11 +317,72 @@ impl ThreadRuntime {
         Ok(())
     }
 
-    pub fn thread_models(&self, thread_id: &str) -> Result<ThreadModels> {
+    /// What a thread on `engine` can pick from, as its CLI lists it.
+    pub async fn engine_options(&self, engine: EngineKind) -> EngineOptions {
+        self.engines.options(engine).await
+    }
+
+    async fn thread_options(&self, thread_id: &str) -> Result<EngineOptions> {
+        let thread = self
+            .store
+            .thread_by_id(thread_id)?
+            .ok_or_else(|| Error::Engine(format!("unknown thread {thread_id}")))?;
+        Ok(self.engine_options(EngineKind::named(&thread.engine)).await)
+    }
+
+    pub async fn thread_models(&self, thread_id: &str) -> Result<ThreadModels> {
+        let thread = self
+            .store
+            .thread_by_id(thread_id)?
+            .ok_or_else(|| Error::Engine(format!("unknown thread {thread_id}")))?;
+        let engine = EngineKind::named(&thread.engine);
+        let options = self.engine_options(engine).await;
+        let current = match self.store.thread_model(thread_id)? {
+            Some(picked) => Some(crate::engines::models::named(&picked).to_string()),
+            None => options.model(self.last_model(engine).as_deref()),
+        };
         Ok(ThreadModels {
-            current: self.store.thread_model(thread_id)?,
-            options: static_models(),
+            options: options.models,
+            current,
         })
+    }
+
+    /// What a new thread on `engine` can run on, and the model it starts on unless another is
+    /// picked.
+    pub async fn engine_models(&self, engine: EngineKind) -> ThreadModels {
+        let options = self.engine_options(engine).await;
+        ThreadModels {
+            current: options.model(self.last_model(engine).as_deref()),
+            options: options.models,
+        }
+    }
+
+    /// The model the thread runs on. One that was never picked a model gets its engine's
+    /// starting model here and keeps it, so the thread doesn't move when another is picked
+    /// elsewhere. `None` only when the engine's models couldn't be listed.
+    async fn model_of(&self, thread_id: &str, engine: EngineKind) -> Result<Option<String>> {
+        if let Some(picked) = self.store.thread_model(thread_id)? {
+            return Ok(Some(crate::engines::models::named(&picked).to_string()));
+        }
+        let options = self.engine_options(engine).await;
+        let model = options.model(self.last_model(engine).as_deref());
+        if let Some(model) = &model {
+            self.store.set_thread_model(thread_id, Some(model))?;
+        }
+        Ok(model)
+    }
+
+    /// The model the user last picked for a thread on `engine`.
+    fn last_model(&self, engine: EngineKind) -> Option<String> {
+        self.store
+            .get_setting(&last_model_key(engine))
+            .ok()
+            .flatten()
+    }
+
+    /// Remembers a model the user picked, for the next thread on `engine` to start on.
+    pub fn picked_model(&self, engine: EngineKind, model: &str) -> Result<()> {
+        self.store.set_setting(&last_model_key(engine), model)
     }
 
     pub fn set_thread_model(&self, thread_id: &str, model: Option<String>) -> Result<()> {
@@ -329,10 +393,10 @@ impl ThreadRuntime {
         Ok(())
     }
 
-    pub fn thread_efforts(&self, thread_id: &str) -> Result<ThreadModels> {
+    pub async fn thread_efforts(&self, thread_id: &str) -> Result<ThreadModels> {
         Ok(ThreadModels {
+            options: self.thread_options(thread_id).await?.efforts,
             current: self.store.thread_effort(thread_id)?,
-            options: static_efforts(),
         })
     }
 
@@ -679,7 +743,8 @@ impl Pump {
         }
     }
 
-    /// Claude reports each turn's cost, so the thread's total adds them up across sessions.
+    /// An engine that reports each turn's cost (Claude) has them added up across sessions; one
+    /// that doesn't leaves the thread's total as it was.
     fn usage(&self, used_tokens: u64, context_size: u64, turn_cost_usd: Option<f64>) {
         let saved = match self.store.thread_by_id(&self.thread_id) {
             Ok(thread) => thread.and_then(|thread| thread.cost_usd),
@@ -756,3 +821,8 @@ fn answer(decision: ApprovalDecision) -> PermissionAnswer {
 
 #[cfg(test)]
 mod tests;
+
+/// Not one of `Settings`' fields: nothing in Settings shows it.
+fn last_model_key(engine: EngineKind) -> String {
+    format!("lastModel.{}", engine.name())
+}
