@@ -2,6 +2,15 @@
 
 Each GitHub release shows the bullets under its version's heading, such as `## 0.1.10`, newest first. Add a section when you bump the version; the release workflow fails before building if the section is missing or empty.
 
+## 0.1.29
+
+- Cormux can run threads on OpenAI's Codex and Google's Antigravity as well as Claude Code. Each needs its own CLI installed and signed in (`codex`, `agy`); Settings → Agents shows which are on your Mac and lets you pick the default.
+- The new-thread page has an Agent picker, so one thread can run on a different agent from your default. A thread keeps the agent it starts on.
+- Codex threads run in Codex's own sandbox: they edit freely inside their worktree and ask before writing anywhere else, using the network or committing.
+- The model picker always names a model and its version, such as Fable 5.2, instead of "Default". A new thread starts on the model you last picked for that agent, and only the newest version of each model is listed.
+- Threads an agent starts are now independent, sitting in the sidebar like ones you started, unless the agent asks for a sub-thread that reports back.
+- A sub-thread's report shows as a card in its parent thread, instead of as a message signed "You".
+
 ## 0.1.28
 
 - Threads with new activity since you last opened them show as unread, in bold, until you open them.
