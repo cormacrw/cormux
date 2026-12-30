@@ -21,6 +21,7 @@ mod llm;
 mod media;
 mod menu;
 mod menu_bar;
+mod merge_cleanup;
 mod metrics;
 mod model;
 mod naming;
@@ -161,6 +162,7 @@ pub fn run() {
             state.process.remove_stale_logs();
             workspace_git::start(&state);
             github::start(&state);
+            merge_cleanup::start(&state);
 
             // The window starts hidden and the app shows it once it has painted. If
             // that never happens (a startup error), show it anyway rather than

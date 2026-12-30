@@ -24,6 +24,10 @@ struct ThreadSummary: Identifiable, Equatable {
     /// When the thread last moved, which is when it started waiting.
     var lastActivityMs: Double?
     var pendingApprovals: [ApprovalRow]
+    /// Its workspace's own thread on a branch of its own, so Delete once merged applies.
+    var canDeleteWhenMerged = false
+    /// The Mac deletes it once its branch's pull request is merged.
+    var deleteWhenMerged = false
 
     var isWaiting: Bool { need != nil }
 
@@ -110,6 +114,7 @@ struct HomeModel: Equatable {
             persisted.workspaces.compactMap { row in row.createdAtMs.map { (row.id, $0) } },
             uniquingKeysWith: { first, _ in first }
         )
+        let deletingWhenMerged = Set(persisted.deleteWhenMerged)
         var approvals: [String: [ApprovalRow]] = [:]
         for row in persisted.approvals { approvals[row.threadId, default: []].append(row) }
 
@@ -146,7 +151,10 @@ struct HomeModel: Equatable {
                 worktreePath: workspace.worktreePath,
                 need: need,
                 lastActivityMs: activity[thread.id] ?? created[workspace.id],
-                pendingApprovals: pending
+                pendingApprovals: pending,
+                // A review workspace's branch is the Mac's copy of someone's PR; it never merges.
+                canDeleteWhenMerged: isOwn && workspace.kind != "review",
+                deleteWhenMerged: deletingWhenMerged.contains(thread.id)
             )
             if waits { waiting.append(summary) } else { working.append(summary) }
         }

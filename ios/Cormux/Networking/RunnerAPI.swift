@@ -191,6 +191,14 @@ struct RunnerAPI: Sendable {
         )
     }
 
+    /// Ticks or unticks Delete once merged for the thread.
+    func setDeleteWhenMerged(threadId: String, on: Bool) async throws {
+        let _: Ignored = try await post(
+            "/v1/threads/\(Self.segment(threadId))/delete-when-merged",
+            json: ["on": on]
+        )
+    }
+
     func resolveApproval(id: String, approved: Bool, denyReason: String?) async throws {
         let _: Ignored = try await post(
             "/v1/approvals/\(Self.segment(id))",

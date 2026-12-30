@@ -166,6 +166,7 @@ export function createFixtures() {
       findings: [],
       entities: [],
       pullRequests: [],
+      deleteWhenMerged: [],
     },
     workspaces: [oauth.record],
     workspaceGit: [],

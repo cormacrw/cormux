@@ -453,6 +453,12 @@ final class RunnerClient {
         refresh()
     }
 
+    func setDeleteWhenMerged(threadId: String, on: Bool) async throws {
+        guard let api else { throw RunnerError.unauthorized }
+        try await api.setDeleteWhenMerged(threadId: threadId, on: on)
+        refresh()
+    }
+
     // MARK: Approvals and questions
 
     /// How an answer came out. One the Mac got first is not a failure: the card is settled.

@@ -1,6 +1,8 @@
 <script lang="ts">
   import { Button } from '$lib/components/ui/button'
   import * as DropdownMenu from '$lib/components/ui/dropdown-menu'
+  import { toastCoreError } from '$lib/feedback/wire-feedback'
+  import { commands } from '$lib/ipc'
   import { appControls, controlApp } from '$lib/run-app/actions'
   import { keyboardLayers } from '$lib/keyboard/layers.svelte'
   import { shortcutAria, shortcutLabel } from '$lib/keyboard/shortcuts'
@@ -11,6 +13,7 @@
     startBranchReview,
   } from '$lib/workspace/worktree-actions'
   import Ellipsis from '@lucide/svelte/icons/ellipsis'
+  import GitMerge from '@lucide/svelte/icons/git-merge'
   import Play from '@lucide/svelte/icons/play'
   import ScanSearch from '@lucide/svelte/icons/scan-search'
   import Square from '@lucide/svelte/icons/square'
@@ -24,6 +27,17 @@
   // Whether Review may start is the core's `reviewBlock`; this only hides the item where it
   // could never apply.
   const showReview = $derived(workspace.kind !== 'review')
+  // A review workspace's branch is Cormux's own copy of someone's PR; it never merges.
+  const showDeleteWhenMerged = $derived(
+    workspace.kind !== 'review' && workspace.ownThreadId != null,
+  )
+
+  async function setDeleteWhenMerged(on: boolean) {
+    const threadId = workspace.ownThreadId
+    if (!threadId) return
+    const result = await commands.setDeleteWhenMerged(threadId, on)
+    if (result.status === 'error') toastCoreError(result.error)
+  }
 
   let open = $state(false)
   let triggerEl = $state<HTMLButtonElement | null>(null)
@@ -133,6 +147,19 @@
           >{shortcutLabel('reviewBranch')}</DropdownMenu.Shortcut
         >
       </DropdownMenu.Item>
+    {/if}
+    {#if showDeleteWhenMerged}
+      <DropdownMenu.Separator />
+      <DropdownMenu.CheckboxItem
+        checked={workspace.deleteWhenMerged}
+        onCheckedChange={(on) => void setDeleteWhenMerged(on)}
+        closeOnSelect={false}
+        title="Deletes the worktree and branch once the pull request is merged on GitHub. Skipped if there are uncommitted changes."
+        data-od-id="ws-delete-when-merged"
+      >
+        <GitMerge class="size-4" aria-hidden="true" />
+        Delete once merged
+      </DropdownMenu.CheckboxItem>
     {/if}
     <DropdownMenu.Item
       variant="destructive"

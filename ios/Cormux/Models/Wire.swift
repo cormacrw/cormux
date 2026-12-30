@@ -70,9 +70,11 @@ struct PersistedSnapshot: Decodable {
     var threads: [ThreadRow]
     var threadActivity: [ThreadActivityRow]
     var approvals: [ApprovalRow]
+    /// The threads the Mac deletes once their branch's pull request is merged.
+    var deleteWhenMerged: [String]
 
     enum CodingKeys: String, CodingKey {
-        case repos, workspaces, threads, threadActivity, approvals
+        case repos, workspaces, threads, threadActivity, approvals, deleteWhenMerged
     }
 
     init(from decoder: Decoder) throws {
@@ -82,6 +84,7 @@ struct PersistedSnapshot: Decodable {
         threads = c.lossy(ThreadRow.self, .threads)
         threadActivity = c.lossy(ThreadActivityRow.self, .threadActivity)
         approvals = c.lossy(ApprovalRow.self, .approvals)
+        deleteWhenMerged = c.lossy(String.self, .deleteWhenMerged)
     }
 }
 
@@ -114,6 +117,8 @@ struct WorkspaceRecord: Decodable, Identifiable {
     var worktreePath: String?
     var status: WorkspaceLifecycle
     var activity: WorkspaceActivity?
+    /// `lead` or `review`; a Mac older than the phone may not say.
+    var kind: String?
 }
 
 struct WorkspaceActivity: Decodable {

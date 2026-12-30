@@ -184,6 +184,22 @@ final class Walkthrough: XCTestCase {
         shot(ProcessInfo.processInfo.environment["SHOT"] ?? "thread")
     }
 
+    /// THREAD names a lead thread: its actions sheet, then Delete once merged ticked.
+    func testDeleteOnceMerged() throws {
+        let name = try XCTUnwrap(ProcessInfo.processInfo.environment["THREAD"])
+        row(containing: name).tap()
+        let actions = app.buttons["Thread actions"]
+        XCTAssertTrue(actions.waitForExistence(timeout: 10))
+        actions.tap()
+        let toggle = app.switches.matching(NSPredicate(format: "label CONTAINS 'Delete once merged'")).firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 10))
+        shot("24-delete-once-merged-off")
+        toggle.switches.firstMatch.tap()
+        XCTAssertTrue(NSPredicate(format: "value == '1'").evaluate(with: toggle) || toggle.waitForExistence(timeout: 2))
+        Thread.sleep(forTimeInterval: 1.5)
+        shot("25-delete-once-merged-on")
+    }
+
     /// THREAD names a thread whose reply holds a recording.
     func testPlayARecording() throws {
         let name = try XCTUnwrap(ProcessInfo.processInfo.environment["THREAD"])

@@ -38,6 +38,8 @@ pub struct PersistedSnapshot {
     /// The open threads' attached entities, oldest first.
     pub entities: Vec<EntityRow>,
     pub pull_requests: Vec<PrRow>,
+    /// The threads to delete once their branch's pull request is merged.
+    pub delete_when_merged: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -176,6 +178,7 @@ fn persisted(store: &crate::store::Store) -> Result<PersistedSnapshot> {
             findings: crate::findings::live_in(conn)?,
             entities: crate::entities::visible(conn)?,
             pull_requests: crate::github::pull_requests_in(conn)?,
+            delete_when_merged: crate::merge_cleanup::live_in(conn)?,
         })
     })
 }

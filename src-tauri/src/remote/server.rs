@@ -326,6 +326,21 @@ async fn teardown(
 }
 
 #[derive(Deserialize)]
+struct DeleteWhenMergedRequest {
+    on: bool,
+}
+
+/// Ticks or unticks Delete once merged, as the window's ⋯ menu does.
+async fn delete_when_merged(
+    State(state): State<AppState>,
+    Path(thread_id): Path<String>,
+    Json(request): Json<DeleteWhenMergedRequest>,
+) -> Api<()> {
+    crate::merge_cleanup::choose(&state, &thread_id, request.on)?;
+    Ok(Json(()))
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ApprovalAnswer {
     approved: bool,
@@ -694,6 +709,10 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/v1/threads/{thread_id}/teardown",
             get(teardown_preview).post(teardown),
+        )
+        .route(
+            "/v1/threads/{thread_id}/delete-when-merged",
+            post(delete_when_merged),
         )
         .route("/v1/approvals/{id}", post(resolve_approval))
         .route("/v1/questions/{id}", post(answer_question))

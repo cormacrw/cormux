@@ -147,6 +147,20 @@ export function workspaceHandlers(runtime: HarnessRuntime) {
       emitStateChanged(CHANGE.state)
       return null
     },
+    // Only the tick: whether a merge deletes the thread is the core's, and its tests'.
+    set_delete_when_merged: ({
+      threadId,
+      on,
+    }: {
+      threadId: string
+      on: boolean
+    }) => {
+      const persisted = db.snapshot.persisted
+      const rest = persisted.deleteWhenMerged.filter((id) => id !== threadId)
+      persisted.deleteWhenMerged = on ? [...rest, threadId] : rest
+      emitStateChanged(CHANGE.state)
+      return null
+    },
     open_workspace_terminal: ({ workspaceId }: { workspaceId: string }) => {
       controls.openedTerminal = workspaceId
       return null
