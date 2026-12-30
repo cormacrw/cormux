@@ -1,0 +1,431 @@
+import Foundation
+import Network
+import Observation
+
+/// The Mac this phone is paired with. Host, port and name live in app storage; the token is
+/// in the Keychain.
+struct Pairing: Equatable, Codable {
+    var endpoint: Endpoint
+    var macName: String
+}
+
+/// How an approval was settled, as far as this phone knows before the snapshot says.
+enum Settlement: Equatable {
+    case approved
+    case denied
+    /// The Mac answered it first; the snapshot says which way.
+    case elsewhere
+}
+
+/// Something the Mac raised while the app is open. There are no push notifications yet:
+/// this is the seam where one delivered by APNs would be handed in too (`present`).
+struct Banner: Identifiable, Equatable {
+    enum Tone: Equatable { case plain, good, bad }
+
+    var id = UUID()
+    var text: String
+    var threadId: String?
+    var tone: Tone = .plain
+}
+
+/// The one object that talks to the runner: it holds the pairing, keeps the snapshot current
+/// from the WebSocket, reconnects on its own, and says which of the three connection states
+/// the app is in. Views read it; nothing in it is a view.
+@MainActor
+@Observable
+final class RunnerClient {
+    private(set) var pairing: Pairing?
+    private(set) var link: LinkState = .unpaired
+    /// Nil until the first snapshot has been read.
+    private(set) var home: HomeModel?
+    private(set) var banners: [Banner] = []
+    /// When the snapshot was last read, for the status screen.
+    private(set) var lastSyncedAt: Date?
+    /// Approvals answered here or found already answered, until the snapshot says so itself.
+    private(set) var settled: [String: Settlement] = [:]
+
+    @ObservationIgnored private let tokens: TokenStore
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private var sync = SnapshotSync()
+    @ObservationIgnored private var backoff = Backoff()
+    @ObservationIgnored private var loop: Task<Void, Never>?
+    @ObservationIgnored private var socket: RunnerSocket?
+    @ObservationIgnored private var stores: [String: ThreadStore] = [:]
+    @ObservationIgnored private var watchers: [String: Int] = [:]
+    @ObservationIgnored private var pathMonitor: NWPathMonitor?
+    @ObservationIgnored private var lastPath: String?
+    @ObservationIgnored let media = MediaResolver()
+
+    private static let pairingKey = "pairing"
+
+    init(tokens: TokenStore = KeychainTokenStore(), defaults: UserDefaults = .standard) {
+        self.tokens = tokens
+        self.defaults = defaults
+        #if DEBUG
+        Self.adoptDebugPairing(tokens: tokens, defaults: defaults)
+        #endif
+        if let data = defaults.data(forKey: Self.pairingKey),
+           let saved = try? JSONDecoder().decode(Pairing.self, from: data),
+           tokens.read() != nil {
+            pairing = saved
+            link = .connecting
+        }
+    }
+
+    #if DEBUG
+    /// For the simulator, which can't scan: `CORMUX_DEBUG_PAIR=host:port:token[:name]` in the
+    /// launch environment pairs without a code, and `none` unpairs. Debug builds only.
+    private static func adoptDebugPairing(tokens: TokenStore, defaults: UserDefaults) {
+        guard let value = ProcessInfo.processInfo.environment["CORMUX_DEBUG_PAIR"] else { return }
+        if value == "none" {
+            // Start as a phone that has never paired.
+            tokens.delete()
+            defaults.removeObject(forKey: pairingKey)
+            return
+        }
+        let parts = value.split(separator: ":", maxSplits: 3).map(String.init)
+        guard parts.count >= 3, let port = Int(parts[1]) else { return }
+        let pairing = Pairing(
+            endpoint: Endpoint(host: parts[0], port: port),
+            macName: parts.count > 3 ? parts[3] : "Mac"
+        )
+        try? tokens.write(parts[2])
+        if let data = try? JSONEncoder().encode(pairing) { defaults.set(data, forKey: pairingKey) }
+    }
+    #endif
+
+    var api: RunnerAPI? {
+        guard let pairing else { return nil }
+        return RunnerAPI(endpoint: pairing.endpoint, token: tokens.read())
+    }
+
+    var macName: String { pairing?.macName ?? "Your Mac" }
+
+    // MARK: Pairing
+
+    /// Trades the one-time code from the QR code for this phone's token.
+    func pair(_ pairingLink: PairingLink, deviceName: String) async throws {
+        let open = RunnerAPI(endpoint: pairingLink.endpoint, token: nil)
+        let paired = try await open.pair(code: pairingLink.code, deviceName: deviceName)
+        // The QR code names the Mac; the health route does too, if the code left it out.
+        let health = try? await open.health()
+        let name = pairingLink.macName ?? health?.name ?? "Mac"
+        try tokens.write(paired.token)
+        savePairing(Pairing(endpoint: pairingLink.endpoint, macName: name))
+        resetState()
+        link = .connecting
+        start()
+    }
+
+    func unpair() {
+        stop()
+        tokens.delete()
+        defaults.removeObject(forKey: Self.pairingKey)
+        pairing = nil
+        resetState()
+        link = .unpaired
+    }
+
+    /// The port is the one thing about the Mac that can change under a paired phone.
+    func setPort(_ port: Int) {
+        guard var next = pairing, PairingLink.isPort(port), port != next.endpoint.port else { return }
+        next.endpoint.port = port
+        savePairing(next)
+        reconnectNow()
+    }
+
+    private func savePairing(_ next: Pairing) {
+        pairing = next
+        if let data = try? JSONEncoder().encode(next) { defaults.set(data, forKey: Self.pairingKey) }
+    }
+
+    private func resetState() {
+        home = nil
+        settled = [:]
+        sync = SnapshotSync()
+        backoff.reset()
+        for store in stores.values { store.reset() }
+        Task { await media.clear() }
+    }
+
+    // MARK: The connection
+
+    /// Starts connecting, and keeps a connection for as long as the phone is paired.
+    func start() {
+        guard pairing != nil, loop == nil else { return }
+        if link == .unpaired { link = .connecting }
+        watchNetwork()
+        loop = Task { [weak self] in await self?.run() }
+    }
+
+    func stop() {
+        loop?.cancel()
+        loop = nil
+        socket?.close()
+        socket = nil
+        pathMonitor?.cancel()
+        pathMonitor = nil
+        lastPath = nil
+    }
+
+    /// Drops whatever wait is under way and tries now: the app came forward, the network
+    /// changed, or the user asked.
+    func reconnectNow() {
+        guard pairing != nil else { return }
+        loop?.cancel()
+        loop = nil
+        socket?.close()
+        socket = nil
+        backoff.reset()
+        if link != .connected { link = link == .notPaired ? .notPaired : .connecting }
+        loop = Task { [weak self] in await self?.run() }
+    }
+
+    /// The app is in front again. A connection that still answers is kept; anything else is retried.
+    func cameToForeground() {
+        guard pairing != nil else { return }
+        guard link == .connected, let socket else {
+            reconnectNow()
+            return
+        }
+        Task { [weak self] in
+            if await socket.isAlive() {
+                self?.refresh()
+            } else if self?.socket === socket {
+                self?.reconnectNow()
+            }
+        }
+    }
+
+    private func watchNetwork() {
+        guard pathMonitor == nil else { return }
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { [weak self] path in
+            let signature = "\(path.status)|" + path.availableInterfaces.map(\.name).joined(separator: ",")
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let previous = self.lastPath
+                self.lastPath = signature
+                // The first report is the network as it is, not a change.
+                guard previous != nil, previous != signature, path.status == .satisfied else { return }
+                self.cameToForeground()
+            }
+        }
+        monitor.start(queue: DispatchQueue(label: "cormux.network"))
+        pathMonitor = monitor
+    }
+
+    private func run() async {
+        while !Task.isCancelled, let api {
+            let failure: Error
+            do {
+                try await connect(api)
+                failure = RunnerError.unreachable("The connection closed.")
+            } catch {
+                failure = error
+            }
+            if Task.isCancelled { return }
+            socket = nil
+            let state = await LinkDiagnosis.after(
+                failure: failure,
+                health: { try await api.health() },
+                authorised: { _ = try await api.models(engine: nil) }
+            )
+            if Task.isCancelled { return }
+            link = state
+            // A phone that has been removed stays removed until it pairs again; asking over
+            // and over would only fill the Mac's log.
+            if state == .notPaired { return }
+            let wait = backoff.next()
+            try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+        }
+    }
+
+    /// One connection, from handshake to close. Returns when it closes cleanly, throws otherwise.
+    private func connect(_ api: RunnerAPI) async throws {
+        let socket = RunnerSocket(request: try api.socketRequest())
+        self.socket = socket
+        sync.connectionOpened()
+        for try await message in socket.messages() {
+            if Task.isCancelled { return }
+            handle(message, on: socket)
+        }
+    }
+
+    private func handle(_ message: ServerMessage, on socket: RunnerSocket) {
+        switch message {
+        case .hello(let version):
+            link = .connected
+            backoff.reset()
+            // Subscribe first, then read what was missed: the order that leaves no gap.
+            for (threadId, count) in watchers where count > 0 {
+                socket.subscribe(threadId: threadId)
+                stores[threadId]?.connectionRestored()
+            }
+            perform(sync.hello(version: version))
+        case .stateChanged(let version):
+            perform(sync.stateChanged(version: version))
+        case .resync:
+            perform(sync.resync())
+        case .notification(let payload):
+            present(Banner(text: payload.body, threadId: payload.threadId))
+        case .toast(let payload):
+            let tone: Banner.Tone = payload.tone == "bad" ? .bad : payload.tone == "ok" ? .good : .plain
+            present(Banner(text: payload.text, threadId: payload.threadId, tone: tone))
+        case .threadEvent(let threadId, let event):
+            stores[threadId]?.receive(event)
+        case .error, .unknown:
+            break
+        }
+    }
+
+    // MARK: The snapshot
+
+    /// Asks for a fresh snapshot now.
+    func refresh() {
+        perform(sync.refresh())
+    }
+
+    private func perform(_ action: SnapshotSync.Action) {
+        guard action == .fetch, let api else { return }
+        Task { [weak self] in
+            do {
+                // Read and worked out off the main actor: the snapshot is large and the window's.
+                let model = try await Self.readHome(api)
+                guard let self, self.api?.endpoint == api.endpoint else { return }
+                self.adopt(model)
+                self.perform(self.sync.fetched(version: model.version))
+            } catch {
+                guard let self else { return }
+                self.sync.fetchFailed()
+                if case RunnerError.unauthorized = error {
+                    self.link = .notPaired
+                    self.stop()
+                } else if self.api?.endpoint == api.endpoint {
+                    // A socket that is up says nothing if the snapshot can't be read. Drop it,
+                    // so the loop works out what is wrong and tries again.
+                    self.socket?.close()
+                }
+            }
+        }
+    }
+
+    nonisolated private static func readHome(_ api: RunnerAPI) async throws -> HomeModel {
+        HomeModel(snapshot: try await api.snapshot())
+    }
+
+    private func adopt(_ model: HomeModel) {
+        lastSyncedAt = Date()
+        // What the snapshot now says for itself needs no local note.
+        for (id, _) in settled {
+            let row = model.approvalsByThread.values.joined().first { $0.id == id }
+            if row == nil || row?.status != .pending { settled[id] = nil }
+        }
+        guard model != home else { return }
+        home = model
+        for (threadId, store) in stores {
+            store.approvalsChanged(model.approvalsByThread[threadId] ?? [])
+        }
+    }
+
+    // MARK: Threads
+
+    /// The thread's loaded history, shared by everything showing it.
+    func store(for threadId: String) -> ThreadStore {
+        if let store = stores[threadId] { return store }
+        let store = ThreadStore(threadId: threadId, client: self)
+        store.approvalsChanged(home?.approvalsByThread[threadId] ?? [])
+        stores[threadId] = store
+        return store
+    }
+
+    /// Follows a thread on the WebSocket until `unwatch`. Subscribing comes before any read of
+    /// its events, so nothing falls between the two.
+    func watch(_ threadId: String) {
+        watchers[threadId, default: 0] += 1
+        if watchers[threadId] == 1 { socket?.subscribe(threadId: threadId) }
+    }
+
+    func unwatch(_ threadId: String) {
+        guard let count = watchers[threadId] else { return }
+        if count <= 1 {
+            watchers[threadId] = nil
+            socket?.unsubscribe(threadId: threadId)
+        } else {
+            watchers[threadId] = count - 1
+        }
+    }
+
+    func createThread(_ input: CreateWorkspaceInput) async throws -> CreatedThread {
+        guard let api else { throw RunnerError.unauthorized }
+        let created = try await api.createThread(input)
+        refresh()
+        return created
+    }
+
+    func stop(threadId: String) async throws {
+        guard let api else { throw RunnerError.unauthorized }
+        try await api.stop(threadId: threadId)
+    }
+
+    // MARK: Approvals and questions
+
+    /// How an answer came out. One the Mac got first is not a failure: the card is settled.
+    enum AnswerOutcome: Equatable {
+        case sent
+        case alreadySettled
+    }
+
+    func approve(_ id: String) async throws -> AnswerOutcome {
+        try await answer(id, as: .approved) { try await $0.resolveApproval(id: id, approved: true, denyReason: nil) }
+    }
+
+    func deny(_ id: String, reason: String?) async throws -> AnswerOutcome {
+        let reason = reason?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return try await answer(id, as: .denied) {
+            try await $0.resolveApproval(id: id, approved: false, denyReason: (reason?.isEmpty ?? true) ? nil : reason)
+        }
+    }
+
+    func answerQuestion(_ id: String, answers: [String: String]) async throws -> AnswerOutcome {
+        try await answer(id, as: .approved) { try await $0.answerQuestion(id: id, answers: answers) }
+    }
+
+    private func answer(
+        _ id: String,
+        as state: Settlement,
+        send: (RunnerAPI) async throws -> Void
+    ) async throws -> AnswerOutcome {
+        guard let api else { throw RunnerError.unauthorized }
+        do {
+            try await send(api)
+            settled[id] = state
+            refresh()
+            return .sent
+        } catch RunnerError.rejected(_, let kind, _) where kind == "Approval" {
+            // "approval already decided", or the agent stopped waiting: the Mac got there
+            // first. The snapshot says how it was answered.
+            settled[id] = .elsewhere
+            refresh()
+            return .alreadySettled
+        }
+    }
+
+    // MARK: Banners
+
+    /// Shows something the Mac raised. An APNs handler would call this with the same payload.
+    func present(_ banner: Banner) {
+        guard !banner.text.isEmpty, Prefs.flag(Prefs.showBanners, default: true) else { return }
+        banners.append(banner)
+        if banners.count > 3 { banners.removeFirst(banners.count - 3) }
+        let id = banner.id
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 6_000_000_000)
+            self?.dismiss(id)
+        }
+    }
+
+    func dismiss(_ id: UUID) {
+        banners.removeAll { $0.id == id }
+    }
+}

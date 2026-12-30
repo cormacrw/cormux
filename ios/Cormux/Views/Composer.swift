@@ -1,0 +1,240 @@
+import PhotosUI
+import SwiftUI
+
+/// A photo picked for a message, ready to send as base64.
+struct ComposerPhoto: Identifiable, Equatable {
+    let id = UUID()
+    var name: String
+    var data: Data
+    var thumbnail: UIImage
+
+    var attachment: PromptAttachment {
+        PromptAttachment(name: name, dataBase64: data.base64EncodedString())
+    }
+
+    /// Photos are re-encoded as JPEG no wider than 2048 points: a phone's originals are large,
+    /// and often HEIC, which the agent's tools may not read.
+    static func load(_ item: PhotosPickerItem, index: Int) async -> ComposerPhoto? {
+        guard let raw = try? await item.loadTransferable(type: Data.self),
+              let image = UIImage(data: raw)
+        else { return nil }
+        let longest = max(image.size.width, image.size.height)
+        let scale = min(1, 2048 / max(longest, 1))
+        let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let resized = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: size))
+        }
+        guard let data = resized.jpegData(compressionQuality: 0.82) else { return nil }
+        let thumb = resized.preparingThumbnail(of: CGSize(width: 160, height: 160)) ?? resized
+        return ComposerPhoto(name: "photo-\(index + 1).jpg", data: data, thumbnail: thumb)
+    }
+}
+
+/// The strip of picked photos above a message field.
+struct PhotoStrip: View {
+    @Binding var photos: [ComposerPhoto]
+
+    var body: some View {
+        if !photos.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(photos) { photo in
+                        Image(uiImage: photo.thumbnail)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: 64, height: 64)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .overlay(alignment: .topTrailing) {
+                                Button {
+                                    photos.removeAll { $0.id == photo.id }
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .symbolRenderingMode(.palette)
+                                        .foregroundStyle(.white, .black.opacity(0.6))
+                                        .font(.title3)
+                                }
+                                .offset(x: 6, y: -6)
+                                .accessibilityLabel("Remove \(photo.name)")
+                            }
+                    }
+                }
+                .padding(.top, 8)
+                .padding(.horizontal, 4)
+            }
+        }
+    }
+}
+
+/// Bangs saved on the Mac, offered while the last word typed starts with `!`.
+struct BangSuggestions: View {
+    @Binding var text: String
+    let bangs: [Bang]
+
+    private var matches: (prefix: Substring, found: [Bang])? {
+        guard !bangs.isEmpty,
+              let word = text.split(separator: " ", omittingEmptySubsequences: false).last
+                ?? text[...].split(separator: "\n").last,
+              word.hasPrefix("!"), !word.contains("\n")
+        else { return nil }
+        let needle = word.dropFirst().lowercased()
+        let starts = bangs.filter { $0.name.lowercased().hasPrefix(needle) }
+        let rest = bangs.filter { !$0.name.lowercased().hasPrefix(needle) && $0.name.lowercased().contains(needle) }
+        let found = starts + rest
+        return found.isEmpty ? nil : (word, found)
+    }
+
+    var body: some View {
+        if let matches {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(matches.found.prefix(5)) { bang in
+                    Button {
+                        text = String(text.dropLast(matches.prefix.count)) + bang.prompt
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("!\(bang.name)").font(.subheadline.monospaced())
+                            Text(bang.prompt)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.vertical, 6)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .accessibilityLabel("Bangs")
+        }
+    }
+}
+
+/// The message field under a conversation: photos, a send button, and stop while the agent works.
+struct Composer: View {
+    let store: ThreadStore
+    let summary: ThreadSummary?
+    var onSent: () -> Void
+    @Environment(RunnerClient.self) private var client
+    @Environment(\.theme) private var theme
+    @State private var draft = ""
+    @State private var picks: [PhotosPickerItem] = []
+    @State private var photos: [ComposerPhoto] = []
+    @State private var sending = false
+    @State private var failure: String?
+    @FocusState private var focused: Bool
+
+    private var text: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var working: Bool { summary?.status.isWorking ?? false }
+    private var canSend: Bool { (!text.isEmpty || !photos.isEmpty) && !sending && client.link == .connected }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            BangSuggestions(text: $draft, bangs: client.home?.bangs ?? [])
+            HStack(alignment: .bottom, spacing: 8) {
+                PhotosPicker(selection: $picks, maxSelectionCount: 6, matching: .images) {
+                    Image(systemName: "plus")
+                        .font(.body.weight(.semibold))
+                        .frame(width: 44, height: 44)
+                        .background(.regularMaterial, in: Circle())
+                }
+                .accessibilityLabel("Attach photos")
+
+                VStack(alignment: .leading, spacing: 0) {
+                    PhotoStrip(photos: $photos)
+                    HStack(alignment: .bottom, spacing: 8) {
+                        TextField(
+                            "Message \(EngineName.display(summary?.engine ?? "the agent"))",
+                            text: $draft,
+                            axis: .vertical
+                        )
+                        .lineLimit(1...7)
+                        .focused($focused)
+                        .padding(.vertical, 7)
+
+                        if working && text.isEmpty && photos.isEmpty {
+                            Button {
+                                stop()
+                            } label: {
+                                Image(systemName: "stop.fill")
+                                    .font(.subheadline)
+                                    .foregroundStyle(Color(uiColor: .systemBackground))
+                                    .frame(width: 36, height: 36)
+                                    .background(Color.primary, in: Circle())
+                            }
+                            .accessibilityLabel("Stop the agent")
+                        } else {
+                            Button {
+                                send()
+                            } label: {
+                                Image(systemName: "arrow.up")
+                                    .font(.body.weight(.bold))
+                                    .foregroundStyle(canSend ? Color.white : theme.secondary)
+                                    .frame(width: 36, height: 36)
+                                    .background(canSend ? AnyShapeStyle(theme.fill) : AnyShapeStyle(.quaternary), in: Circle())
+                            }
+                            .disabled(!canSend)
+                            .accessibilityLabel("Send")
+                        }
+                    }
+                }
+                .padding(.leading, 16)
+                .padding(.trailing, 6)
+                .padding(.vertical, 4)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 6)
+        .padding(.bottom, 8)
+        .onChange(of: picks) { _, items in
+            guard !items.isEmpty else { return }
+            Task {
+                var loaded = photos
+                for item in items {
+                    if let photo = await ComposerPhoto.load(item, index: loaded.count) { loaded.append(photo) }
+                }
+                photos = loaded
+                picks = []
+            }
+        }
+        .alert("Couldn’t send", isPresented: .constant(failure != nil), presenting: failure) { _ in
+            Button("OK") { failure = nil }
+        } message: { Text($0) }
+    }
+
+    private func send() {
+        guard canSend else { return }
+        let message = text
+        let attachments = photos
+        sending = true
+        draft = ""
+        photos = []
+        Task {
+            do {
+                try await store.send(text: message, attachments: attachments.map(\.attachment))
+                onSent()
+            } catch {
+                // Nothing was sent: the words go back in the field.
+                draft = message
+                photos = attachments
+                failure = error.localizedDescription
+            }
+            sending = false
+        }
+    }
+
+    private func stop() {
+        Task {
+            do {
+                try await client.stop(threadId: store.threadId)
+            } catch {
+                failure = error.localizedDescription
+            }
+        }
+    }
+}

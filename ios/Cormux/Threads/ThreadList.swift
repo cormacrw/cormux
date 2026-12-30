@@ -1,0 +1,214 @@
+import Foundation
+
+/// One thread as the list shows it.
+struct ThreadSummary: Identifiable, Equatable {
+    /// What a thread is waiting on, or `nil` while its agent works.
+    enum Need: Equatable {
+        case approval(ApprovalRow)
+        case question(ApprovalRow)
+        case setupFailed
+        case paused
+        case finished
+    }
+
+    var id: String
+    var workspaceId: String
+    var title: String
+    var repoId: String
+    var repoName: String
+    var branch: String
+    var engine: String
+    var status: ThreadStatus
+    var worktreePath: String?
+    var need: Need?
+    /// When the thread last moved, which is when it started waiting.
+    var lastActivityMs: Double?
+    var pendingApprovals: [ApprovalRow]
+
+    var isWaiting: Bool { need != nil }
+
+    var stateText: String {
+        switch need {
+        case .approval: return "Wants your approval"
+        case .question: return "Asked you a question"
+        case .setupFailed: return "Setup failed"
+        case .paused: return "Paused"
+        case .finished: return "Finished its turn"
+        case nil:
+            switch status {
+            case .provisioning: return "Setting up"
+            case .running: return "Working"
+            case .paused: return "Paused"
+            default: return "Idle"
+            }
+        }
+    }
+
+    /// The first approval waiting, which the list can answer without opening the thread.
+    var firstPending: ApprovalRow? { pendingApprovals.first }
+}
+
+/// Everything the screens read of a snapshot, worked out once, off the main actor.
+struct HomeModel: Equatable {
+    var version: Int
+    /// Waiting on the user, longest wait first.
+    var waiting: [ThreadSummary]
+    /// Working, most recently active first.
+    var working: [ThreadSummary]
+    var repos: [RepoRecord]
+    var defaultRepoId: String?
+    var defaultEngine: String
+    var bangs: [Bang]
+    var remoteState: RemoteState
+    var power: PowerStatus
+    var keepAwake: Bool
+    var batteryFloor: Int
+    /// Every approval a live thread has, pending or answered, by thread.
+    var approvalsByThread: [String: [ApprovalRow]]
+
+    var all: [ThreadSummary] { waiting + working }
+
+    func thread(_ id: String) -> ThreadSummary? {
+        all.first { $0.id == id }
+    }
+
+    /// Which threads wait on the user is the Mac's call: a workspace is in
+    /// `workspacesNeedingAttention` or it isn't. A workspace can hold more than one thread, so
+    /// within one that needs attention, a thread waits when it has an approval pending or its
+    /// agent isn't working. Nothing else is decided here.
+    init(snapshot: Snapshot) {
+        version = snapshot.version
+        let persisted = snapshot.persisted
+        let live = Dictionary(snapshot.workspaces.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let repoNames = Dictionary(persisted.repos.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        let needing = Set(snapshot.workspacesNeedingAttention)
+        let ownThread = Dictionary(
+            snapshot.workspaceOwnThreads.map { ($0.workspaceId, $0.threadId) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        let activity = Dictionary(
+            persisted.threadActivity.map { ($0.threadId, $0.atMs) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        let created = Dictionary(
+            persisted.workspaces.compactMap { row in row.createdAtMs.map { (row.id, $0) } },
+            uniquingKeysWith: { first, _ in first }
+        )
+        var approvals: [String: [ApprovalRow]] = [:]
+        for row in persisted.approvals { approvals[row.threadId, default: []].append(row) }
+
+        var waiting: [ThreadSummary] = []
+        var working: [ThreadSummary] = []
+        for thread in persisted.threads where thread.retired != true {
+            guard let workspace = live[thread.workspaceId], workspace.status != .tearingDown else { continue }
+            let pending = (approvals[thread.id] ?? []).filter { $0.status == .pending }
+            let waits = needing.contains(workspace.id) && (!pending.isEmpty || !thread.status.isWorking)
+            var need: ThreadSummary.Need?
+            if waits {
+                if let first = pending.first {
+                    need = (first.payload?.questions.isEmpty ?? true) ? .approval(first) : .question(first)
+                } else if workspace.status == .provisioningFailed {
+                    need = .setupFailed
+                } else if thread.status == .paused {
+                    need = .paused
+                } else {
+                    need = .finished
+                }
+            }
+            // A workspace's own thread is titled by its role; the workspace's name says what it is.
+            let isOwn = ownThread[workspace.id] == thread.id
+            let title = isOwn || thread.title.isEmpty ? workspace.name : thread.title
+            let summary = ThreadSummary(
+                id: thread.id,
+                workspaceId: workspace.id,
+                title: title,
+                repoId: workspace.repoId,
+                repoName: repoNames[workspace.repoId] ?? workspace.repoId,
+                branch: workspace.branch,
+                engine: thread.engine,
+                status: thread.status,
+                worktreePath: workspace.worktreePath,
+                need: need,
+                lastActivityMs: activity[thread.id] ?? created[workspace.id],
+                pendingApprovals: pending
+            )
+            if waits { waiting.append(summary) } else { working.append(summary) }
+        }
+        self.waiting = Self.longestWaitFirst(waiting)
+        self.working = working.sorted {
+            ($0.lastActivityMs ?? 0, $0.id) > ($1.lastActivityMs ?? 0, $1.id)
+        }
+        repos = persisted.repos
+        defaultRepoId = persisted.repos.contains { $0.id == snapshot.settings.defaultRepo }
+            ? snapshot.settings.defaultRepo
+            : persisted.repos.first?.id
+        defaultEngine = snapshot.settings.defaultEngine
+        bangs = snapshot.settings.bangs
+        remoteState = snapshot.remote.state
+        power = snapshot.remote.power
+        keepAwake = snapshot.settings.remoteKeepAwake
+        batteryFloor = snapshot.settings.remoteBatteryFloor
+        let shown = Set((waiting + working).map(\.id))
+        approvalsByThread = approvals.filter { shown.contains($0.key) }
+    }
+
+    /// Threads stopped on an answer come before ones that only finished, since an agent is
+    /// held up on those. Within each, oldest activity first; a thread that has never moved
+    /// waits from when it was made.
+    static func longestWaitFirst(_ threads: [ThreadSummary]) -> [ThreadSummary] {
+        func rank(_ thread: ThreadSummary) -> Int {
+            switch thread.need {
+            case .approval, .question: return 0
+            default: return 1
+            }
+        }
+        return threads.sorted {
+            (rank($0), $0.lastActivityMs ?? 0, $0.id) < (rank($1), $1.lastActivityMs ?? 0, $1.id)
+        }
+    }
+
+    func matching(_ query: String) -> HomeModel {
+        let needle = query.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !needle.isEmpty else { return self }
+        func matches(_ thread: ThreadSummary) -> Bool {
+            "\(thread.title) \(thread.repoName) \(thread.branch)".lowercased().contains(needle)
+        }
+        var copy = self
+        copy.waiting = waiting.filter(matches)
+        copy.working = working.filter(matches)
+        return copy
+    }
+}
+
+enum EngineName {
+    /// `ENGINE_OPTIONS` on the desktop; a kind this build doesn't know is shown as it is.
+    static func display(_ kind: String) -> String {
+        switch kind {
+        case "claude": return "Claude Code"
+        case "codex": return "Codex"
+        case "antigravity": return "Antigravity"
+        default: return kind
+        }
+    }
+
+    static func asset(_ kind: String) -> String? {
+        switch kind {
+        case "claude": return "EngineClaude"
+        case "codex": return "EngineCodex"
+        case "antigravity": return "EngineAntigravity"
+        default: return nil
+        }
+    }
+}
+
+enum WaitLabel {
+    /// How long ago, as the list says it: `now`, `24 min`, `3 hr`, `2 d`.
+    static func since(_ atMs: Double?, now: Date) -> String {
+        guard let atMs else { return "" }
+        let seconds = max(0, now.timeIntervalSince1970 - atMs / 1000)
+        if seconds < 60 { return "now" }
+        if seconds < 3600 { return "\(Int(seconds / 60)) min" }
+        if seconds < 86400 { return "\(Int(seconds / 3600)) hr" }
+        return "\(Int(seconds / 86400)) d"
+    }
+}

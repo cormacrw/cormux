@@ -1,0 +1,148 @@
+import XCTest
+@testable import Cormux
+
+final class ThreadListTests: XCTestCase {
+    /// A snapshot in the Mac's shape with only what the list reads, built from a few facts.
+    private func snapshot(
+        threads: [(id: String, workspace: String, status: String, at: Double?)],
+        needing: [String],
+        pending: [(id: String, thread: String, question: Bool)] = [],
+        lifecycles: [String: String] = [:]
+    ) throws -> Snapshot {
+        let workspaces = Set(threads.map(\.workspace)).sorted()
+        func json(_ value: Any) -> String {
+            String(decoding: try! JSONSerialization.data(withJSONObject: value), as: UTF8.self)
+        }
+        let body: [String: Any] = [
+            "version": 7,
+            "settings": ["defaultRepo": "r1"],
+            "remote": ["state": "listening", "port": 47600, "power": ["onAc": false, "keepingAwake": true, "batteryPercent": 64]],
+            "workspaces": workspaces.map { ["id": $0, "repoId": "r1", "name": "Name \($0)", "branch": "b/\($0)", "status": lifecycles[$0] ?? "idle"] },
+            "workspaceOwnThreads": workspaces.compactMap { ws in
+                threads.first { $0.workspace == ws }.map { ["workspaceId": ws, "threadId": $0.id] }
+            },
+            "workspacesNeedingAttention": needing,
+            "workspacePendingApprovals": [],
+            "persisted": [
+                "repos": [["id": "r1", "name": "atlas-web", "defaultBranch": "main"]],
+                "workspaces": workspaces.map { ["id": $0, "repoId": "r1", "name": "Name \($0)", "branch": "b/\($0)", "createdAtMs": 1] },
+                "threads": threads.map { ["id": $0.id, "workspaceId": $0.workspace, "title": "Lead", "engine": "claude", "status": $0.status, "retired": false] },
+                "threadActivity": threads.compactMap { thread in thread.at.map { ["threadId": thread.id, "atMs": $0] } },
+                "approvals": pending.map { [
+                    "id": $0.id, "threadId": $0.thread, "status": "pending", "tool": "execute",
+                    "payload": [
+                        "title": "Use Bash", "what": "ls", "okLabel": "Approve", "noLabel": "Deny",
+                        "questions": $0.question ? [["question": "Which?", "options": [["label": "A"]]]] : [],
+                    ] as [String: Any],
+                ] as [String: Any] },
+            ] as [String: Any],
+        ]
+        return try Fixture.parse(Snapshot.self, json(body))
+    }
+
+    func testWaitingComesFirstLongestWaitFirst() throws {
+        let home = HomeModel(snapshot: try snapshot(
+            threads: [
+                ("recent", "w1", "idle", 3000),
+                ("working", "w2", "running", 2500),
+                ("oldest", "w3", "idle", 1000),
+                ("middle", "w4", "idle", 2000),
+            ],
+            needing: ["w1", "w3", "w4"]
+        ))
+        XCTAssertEqual(home.waiting.map(\.id), ["oldest", "middle", "recent"])
+        XCTAssertEqual(home.working.map(\.id), ["working"])
+        XCTAssertEqual(home.waiting.first?.need, .finished)
+        XCTAssertNil(home.working.first?.need)
+    }
+
+    func testAThreadStoppedOnAnAnswerComesBeforeOnesThatOnlyFinished() throws {
+        let home = HomeModel(snapshot: try snapshot(
+            threads: [
+                ("old", "w1", "idle", 1000),
+                ("asking", "w2", "running", 5000),
+                ("approving", "w3", "running", 4000),
+            ],
+            needing: ["w1", "w2", "w3"],
+            pending: [("a1", "approving", false), ("q1", "asking", true)]
+        ))
+        XCTAssertEqual(home.waiting.map(\.id), ["approving", "asking", "old"])
+    }
+
+    func testTheMacDecidesWhichWorkspacesNeedTheUser() throws {
+        // Idle, but the Mac doesn't list its workspace: it isn't put with the waiting ones.
+        let home = HomeModel(snapshot: try snapshot(
+            threads: [("a", "w1", "idle", 1), ("b", "w2", "idle", 2)],
+            needing: ["w2"]
+        ))
+        XCTAssertEqual(home.waiting.map(\.id), ["b"])
+        XCTAssertEqual(home.working.map(\.id), ["a"])
+    }
+
+    func testAnApprovalMakesAWorkingThreadWait() throws {
+        let home = HomeModel(snapshot: try snapshot(
+            threads: [("t1", "w1", "running", 10), ("t2", "w2", "running", 5)],
+            needing: ["w1", "w2"],
+            pending: [("a1", "t1", false), ("q1", "t2", true)]
+        ))
+        XCTAssertEqual(home.waiting.map(\.id), ["t2", "t1"])
+        guard case .question(let question)? = home.waiting[0].need,
+              case .approval(let approval)? = home.waiting[1].need
+        else { return XCTFail("expected a question then an approval") }
+        XCTAssertEqual(question.id, "q1")
+        XCTAssertEqual(approval.id, "a1")
+        XCTAssertEqual(home.waiting[1].stateText, "Wants your approval")
+        XCTAssertEqual(home.approvalsByThread["t1"]?.map(\.id), ["a1"])
+    }
+
+    func testInAWorkspaceWithTwoThreadsOnlyTheOneThatStoppedWaits() throws {
+        let home = HomeModel(snapshot: try snapshot(
+            threads: [("lead", "w1", "running", 10), ("helper", "w1", "idle", 5)],
+            needing: ["w1"]
+        ))
+        XCTAssertEqual(home.waiting.map(\.id), ["helper"])
+        XCTAssertEqual(home.working.map(\.id), ["lead"])
+        // The workspace's own thread goes by the workspace's name; another by its own title.
+        XCTAssertEqual(home.working.first?.title, "Name w1")
+        XCTAssertEqual(home.waiting.first?.title, "Lead")
+    }
+
+    func testAFailedSetupAndAPauseAreNamed() throws {
+        let home = HomeModel(snapshot: try snapshot(
+            threads: [("f", "w1", "idle", 1), ("p", "w2", "paused", 2)],
+            needing: ["w1", "w2"],
+            lifecycles: ["w1": "provisioningFailed", "w2": "paused"]
+        ))
+        XCTAssertEqual(home.waiting.map(\.need), [.setupFailed, .paused])
+    }
+
+    func testSearchFiltersBothSections() throws {
+        let home = HomeModel(snapshot: try snapshot(
+            threads: [("a", "alpha", "idle", 1), ("b", "beta", "running", 2)],
+            needing: ["alpha"]
+        ))
+        XCTAssertEqual(home.matching("ALPHA").all.map(\.id), ["a"])
+        XCTAssertEqual(home.matching("atlas").all.count, 2)
+        XCTAssertEqual(home.matching("  ").all.count, 2)
+    }
+
+    func testTheRealSnapshotListsEveryLiveThreadOnce() throws {
+        let snapshot = try Fixture.decode(Snapshot.self, "snapshot")
+        let home = HomeModel(snapshot: snapshot)
+        let live = Set(snapshot.workspaces.map(\.id))
+        let expected = snapshot.persisted.threads.filter { live.contains($0.workspaceId) && $0.retired != true }
+        XCTAssertEqual(Set(home.all.map(\.id)), Set(expected.map(\.id)))
+        XCTAssertEqual(home.all.count, expected.count)
+        XCTAssertEqual(home.waiting.map(\.lastActivityMs), home.waiting.map(\.lastActivityMs).sorted { ($0 ?? 0) < ($1 ?? 0) })
+        XCTAssertTrue(home.all.allSatisfy { $0.repoName == "todo-example" && !$0.branch.isEmpty })
+        XCTAssertEqual(home.power.batteryPercent != nil, true)
+    }
+
+    func testWaitLabels() {
+        let now = Date(timeIntervalSince1970: 100_000)
+        XCTAssertEqual(WaitLabel.since(100_000_000 - 20_000, now: now), "now")
+        XCTAssertEqual(WaitLabel.since(100_000_000 - 24 * 60_000, now: now), "24 min")
+        XCTAssertEqual(WaitLabel.since(100_000_000 - 3 * 3_600_000, now: now), "3 hr")
+        XCTAssertEqual(WaitLabel.since(nil, now: now), "")
+    }
+}

@@ -1,0 +1,18 @@
+{"type":"hello","version":23}
+{"type":"stateChanged","version":24,"change":{"repoGit":true}}
+{"type":"stateChanged","version":25,"change":{"repoGit":false}}
+{"type":"stateChanged","version":26,"change":{"repoGit":false}}
+{"type":"stateChanged","version":27,"change":{"repoGit":false}}
+{"type":"threadEvent","threadId":"cfc65cac-46f9-465a-9780-2a147ed9ab55","event":{"seq":2,"conversation":"first","event":{"type":"step","id":"step-cb919084-70ee-4960-920f-2741b861e1e7","title":"Created worktree","detail":"chore/print-system-date ← main","step":{"kind":"worktreeCreated","branch":"chore/print-system-date","base":"main"}}}}
+{"type":"stateChanged","version":28,"change":{"repoGit":false}}
+{"type":"stateChanged","version":29,"change":{"repoGit":false}}
+{"type":"threadEvent","threadId":"cfc65cac-46f9-465a-9780-2a147ed9ab55","event":{"seq":3,"conversation":"first","event":{"type":"step","id":"step-cf0348a4-44f8-4386-9216-845c2c21942e","title":"Ran worktree setup","detail":"1 commands from todo-example settings, see the Output tab","step":{"kind":"worktreeReady","repo":"todo-example","setup_commands":1}}}}
+{"type":"threadEvent","threadId":"cfc65cac-46f9-465a-9780-2a147ed9ab55","event":{"seq":4,"conversation":"first","event":{"type":"sessionStarted","session_id":"d852b9cc-fde5-4235-b892-7b22c7fe20dd"}}}
+{"type":"stateChanged","version":30,"change":{"repoGit":false}}
+{"type":"threadEvent","threadId":"cfc65cac-46f9-465a-9780-2a147ed9ab55","event":{"seq":5,"conversation":"first","event":{"type":"toolCall","id":"toolu_01SrBsdUjUW8UizhtnrtBqbv","title":"date","role":{"kind":"command","command":"date","description":"Print current system date"},"status":"inProgress","locations":[],"detail":"Print current system date","hidden":false,"parent_id":null}}}
+{"type":"threadEvent","threadId":"cfc65cac-46f9-465a-9780-2a147ed9ab55","event":{"seq":6,"conversation":"first","event":{"type":"toolCallUpdate","id":"toolu_01SrBsdUjUW8UizhtnrtBqbv","title":null,"status":"completed","locations":[],"output":"Tue Dec 29 23:05:36 EST 2026"}}}
+{"type":"threadEvent","threadId":"cfc65cac-46f9-465a-9780-2a147ed9ab55","event":{"seq":7,"conversation":"first","event":{"type":"messageChunk","role":"agent","text":"`date` printed: **Tue Dec 29 23:05:36 EST 2026**"}}}
+{"type":"threadEvent","threadId":"cfc65cac-46f9-465a-9780-2a147ed9ab55","event":{"seq":8,"conversation":"first","event":{"type":"usage","used_tokens":62634,"context_size":1000000,"cost_usd":0.007173380000000001}}}
+{"type":"threadEvent","threadId":"cfc65cac-46f9-465a-9780-2a147ed9ab55","event":{"seq":9,"conversation":"first","event":{"type":"turnEnd","stop_reason":"end_turn","error":null}}}
+{"type":"stateChanged","version":31,"change":{"repoGit":false}}
+{"type":"stateChanged","version":32,"change":{"repoGit":false}}
