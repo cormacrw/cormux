@@ -276,7 +276,7 @@ async fn a_session_starts_with_the_threads_choices_and_the_host_tools_its_settin
     let launched = fake.launches().remove(0);
     assert_eq!(launched.resume.as_deref(), Some("sess-9"));
     // Saved before models were named by version.
-    assert_eq!(launched.model.as_deref(), Some("claude-opus-5-5"));
+    assert_eq!(launched.model.as_deref(), Some("claude-opus-5-6"));
     assert_eq!(launched.instructions, "w1 resuming=true");
     let tools = launched.host_tools.unwrap();
     assert_eq!(tools.server_name, "host");
