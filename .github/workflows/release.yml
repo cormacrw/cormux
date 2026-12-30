@@ -287,15 +287,22 @@ jobs:
           ' ios/Cormux.xcodeproj/project.pbxproj
           git diff --stat
 
-      # The build number is the UTC time, so each upload is higher than the last.
+      # The build number counts uploads: one more than the highest build App
+      # Store Connect already has, so TestFlight shows 0.1.34 (5), 0.1.35 (6)...
       - name: Archive
+        env:
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
         run: |
           set -euo pipefail
+          build=$(node scripts/next-ios-build.mjs)
+          echo "Building Cormux ${{ needs.plan.outputs.version }} ($build)."
+          echo "build=$build" >> "$GITHUB_ENV"
           xcodebuild -project ios/Cormux.xcodeproj -scheme Cormux -configuration Release \
             -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/Cormux.xcarchive" \
             MARKETING_VERSION="${{ needs.plan.outputs.version }}" \
-            CURRENT_PROJECT_VERSION="$(date -u +%Y%m%d%H%M)" \
+            CURRENT_PROJECT_VERSION="$build" \
             archive
 
       - name: Upload to TestFlight
@@ -329,7 +336,7 @@ jobs:
             -authenticationKeyPath "$APPLE_API_KEY_PATH" \
             -authenticationKeyID "$APPLE_API_KEY" \
             -authenticationKeyIssuerID "$APPLE_API_ISSUER"
-          echo "Uploaded Cormux ${{ needs.plan.outputs.version }} to TestFlight." >> "$GITHUB_STEP_SUMMARY"
+          echo "Uploaded Cormux ${{ needs.plan.outputs.version }} ($build) to TestFlight." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Remove signing credentials
         if: always()

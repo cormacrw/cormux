@@ -63,7 +63,7 @@ Agents can show their work visually: a local image or recording referenced in a 
 Releases are nightly. At 08:00 UTC (3am Eastern in winter, 4am in summer), `.github/workflows/nightly.yml` checks whether `develop` has changed since the last `v*` tag. If it has, it bumps the patch version with `scripts/bump-version.sh`, commits that to `develop` and fast-forwards `main` to it. The push to `main` runs `.github/workflows/release.yml`, which:
 
 - publishes the signed, notarized Mac app as a GitHub Release, with notes GitHub generates from the merged pull requests;
-- uploads the iPhone app to TestFlight with the same version, but only if `ios/` changed since the previous release.
+- uploads the iPhone app to TestFlight with the same version, but only if `ios/` changed since the previous release. Its build number counts uploads: `scripts/next-ios-build.mjs` asks App Store Connect for the highest one so far and adds one.
 
 You can also start either workflow by hand from the Actions tab. A manual Release run can upload to TestFlight even when `ios/` hasn't changed.
 
