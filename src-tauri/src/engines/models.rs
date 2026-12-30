@@ -52,7 +52,7 @@ impl EngineOptions {
 /// so the label's version is the one that runs. Bump both when a family gets a new version.
 const CLAUDE_MODELS: [(&str, &str, &str); 4] = [
     ("fable", "claude-fable-5-2", "Fable 5.2"),
-    ("opus", "claude-opus-5-5", "Opus 5.5"),
+    ("opus", "claude-opus-5-6", "Opus 5.6"),
     ("sonnet", "claude-sonnet-5-5", "Sonnet 5.5"),
     ("haiku", "claude-haiku-5-5", "Haiku 5.5"),
 ];
@@ -167,8 +167,8 @@ mod tests {
         let claude = EngineOptions::claude();
         assert_eq!(claude.model(None).as_deref(), Some("claude-fable-5-2"));
         assert_eq!(
-            claude.model(Some("claude-opus-5-5")).as_deref(),
-            Some("claude-opus-5-5")
+            claude.model(Some("claude-opus-5-6")).as_deref(),
+            Some("claude-opus-5-6")
         );
         assert_eq!(
             claude.model(Some("claude-opus-4")).as_deref(),
@@ -179,7 +179,7 @@ mod tests {
 
     #[test]
     fn a_family_alias_reads_as_the_version_it_is_listed_under() {
-        assert_eq!(named("opus"), "claude-opus-5-5");
+        assert_eq!(named("opus"), "claude-opus-5-6");
         assert_eq!(named("gpt-6.3-astra"), "gpt-6.3-astra");
     }
 }

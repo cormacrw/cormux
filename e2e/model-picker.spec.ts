@@ -15,7 +15,7 @@ test('the composer picks a model per thread', async ({ page }) => {
   const menu = page.getByRole('menu')
   await expect(menu.getByRole('menuitemradio')).toHaveText([
     'Fable 5.2',
-    'Opus 5.5',
+    'Opus 5.6',
     'Sonnet 5.5',
     'Haiku 5.5',
   ])
