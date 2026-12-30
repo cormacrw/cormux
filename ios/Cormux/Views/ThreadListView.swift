@@ -21,6 +21,15 @@ struct ThreadListView: View {
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $query, prompt: "Search")
             .toolbar {
+                // The head from the app icon stands in for the title; the title still names the screen.
+                ToolbarItem(placement: .principal) {
+                    Image("HeadMark")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(height: 34)
+                        .accessibilityLabel("Threads")
+                        .accessibilityAddTraits(.isHeader)
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         router.path.append(.settings)
