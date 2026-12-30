@@ -7,9 +7,9 @@ pub mod subscriptions;
 use tauri_specta::Builder;
 
 use crate::{
-    app, approvals, attachments, changes, clickup, create_pr, environment, findings, menu, remote,
-    repos, review, scratch, settings, skills, snapshot, stack, teardown, terminal, thread_media,
-    transcript, turn, workspace_git, workspace_start,
+    app, approvals, attachments, changes, clickup, create_pr, environment, findings, menu,
+    merge_cleanup, remote, repos, review, scratch, settings, skills, snapshot, stack, teardown,
+    terminal, thread_media, transcript, turn, workspace_git, workspace_start,
 };
 
 /// The one list of commands: registers them with Tauri and names them for the allowlist test.
@@ -86,6 +86,7 @@ commands![
     stack::commands::sync_stack,
     teardown::commands::get_teardown_preview,
     teardown::commands::teardown_workspace,
+    merge_cleanup::commands::set_delete_when_merged,
     terminal::open_workspace_terminal,
     terminal::open_workspace_editor,
     app::commands::control_workspace_app,

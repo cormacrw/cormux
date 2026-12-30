@@ -61,6 +61,10 @@ export type Workspace = {
   reviewStatus: ReviewStatus | null
   /** The review was posted to GitHub. */
   reviewSubmitted: boolean
+  /** Its own thread, if it has one. */
+  ownThreadId: string | null
+  /** Its own thread is deleted once its branch's pull request is merged. */
+  deleteWhenMerged: boolean
   runtime: WorkspaceRuntime
 }
 
@@ -107,6 +111,10 @@ export function workspacesFromSnapshot(snapshot: Snapshot): Workspace[] {
       block.reason,
     ]),
   )
+  const ownThreads = new Map(
+    snapshot.workspaceOwnThreads.map((row) => [row.workspaceId, row.threadId]),
+  )
+  const deletingWhenMerged = new Set(persisted.deleteWhenMerged)
   const pending = new Map(
     snapshot.workspacePendingApprovals.map((row) => [
       row.workspaceId,
@@ -119,6 +127,7 @@ export function workspacesFromSnapshot(snapshot: Snapshot): Workspace[] {
     const review = reviews.get(record.id)
     const gitRow = git.get(record.id)
     const app = apps.get(record.id)
+    const ownThreadId = ownThreads.get(record.id) ?? null
     const runtime = { ...IDLE_RUNTIME }
     if (gitRow) {
       runtime.behind = gitRow.behind
@@ -161,6 +170,9 @@ export function workspacesFromSnapshot(snapshot: Snapshot): Workspace[] {
       run: runs.get(record.id) ?? null,
       reviewStatus: review?.status ?? null,
       reviewSubmitted: review?.submitted ?? false,
+      ownThreadId,
+      deleteWhenMerged:
+        ownThreadId != null && deletingWhenMerged.has(ownThreadId),
       runtime,
     }
   })

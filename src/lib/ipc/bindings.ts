@@ -536,6 +536,14 @@ async teardownWorkspace(input: TeardownInput) : Promise<Result<null, Error>> {
     else return { status: "error", error: e  as any };
 }
 },
+async setDeleteWhenMerged(threadId: string, on: boolean) : Promise<Result<null, Error>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("set_delete_when_merged", { threadId, on }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async openWorkspaceTerminal(workspaceId: string) : Promise<Result<null, Error>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("open_workspace_terminal", { workspaceId }) };
@@ -1094,7 +1102,11 @@ threadActivity: ThreadActivityRow[]; approvals: ApprovalRow[]; findings: Finding
 /**
  * The open threads' attached entities, oldest first.
  */
-entities: EntityRow[]; pullRequests: PrRow[] }
+entities: EntityRow[]; pullRequests: PrRow[]; 
+/**
+ * The threads to delete once their branch's pull request is merged.
+ */
+deleteWhenMerged: string[] }
 export type PlanStep = { content: string; status: PlanStepStatus }
 /**
  * Where a plan step stands. Rows saved before this was typed hold `in_progress`; a word this

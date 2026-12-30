@@ -47,6 +47,16 @@ Parallel work creates clutter: worktrees on disk, stale branches, idle agents ho
 - If it was a review workspace, the PR's button on Homebase returns to **Review in workspace**.
 - Removing its repo in Settings becomes possible if it was the last workspace on that repo.
 
+## Delete once merged
+
+A checkbox in the same ⋯ menu, **Delete once merged** (hidden for review workspaces), asks Cormux to tear the thread down by itself once its branch's pull request is merged on GitHub, deleting the branch too.
+
+- While the app is open it checks every two minutes, and at once when the box is ticked.
+- A pull request counts only when GitHub merged it with the branch's last commit as its head, or with that commit in its history. A squash merge counts. An old pull request from a reused branch name doesn't, and neither does one if commits were made after the merge.
+- Uncommitted changes, or other threads in the workspace, keep the thread: a toast says so once, and the box stays ticked, so the next check deletes it once the changes are gone.
+- A thread that is working waits for its turn to end.
+- Once deleted, a toast says which pull request merged.
+
 ## Copy
 
 | Element | Text |
@@ -86,5 +96,5 @@ A real build must, in order:
 - Should branch deletion default to off when the branch has an open PR? Deleting the local branch is harmless then, but deleting the remote would close the PR.
 - No undo, and no archive option (keep the transcript and summary after the worktree is gone).
 - The thread transcripts are lost on teardown. Decide whether to keep them.
-- **Teardown after merge** exists in Settings but no merge flow triggers it any more (see [21](21-settings.md)).
+- **Teardown after merge** exists in Settings but no merge flow triggers it any more (see [21](21-settings.md)). Per thread, **Delete once merged** does this instead (see below).
 - Teardown is only available from inside the workspace. Consider adding it to Homebase cards or the palette.

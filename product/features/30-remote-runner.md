@@ -78,6 +78,7 @@ Bodies and replies are JSON in the same shapes the window's commands use (`src/l
 | `GET /v1/threads/{id}/models` | The model the thread is on (`current`) and the ones its engine offers. |
 | `GET /v1/threads/{id}/teardown` | The `TeardownPreview` for the thread's workspace: what deleting it loses, and whether the branch would go too. |
 | `POST /v1/threads/{id}/teardown` | `{ deleteBranch }`. Deletes the thread as the window's teardown does: its workspace and worktree, and the branch if asked. |
+| `POST /v1/threads/{id}/delete-when-merged` | `{ on }`. Ticks or unticks Delete once merged, as the window's ⋯ menu does; which threads are ticked is the snapshot's `persisted.deleteWhenMerged`. |
 | `POST /v1/approvals/{id}` | `{ approved, denyReason }`. |
 | `POST /v1/questions/{id}` | `{ answers }`. |
 | `POST /v1/media/resolve` | `{ source, workdir }` → `{ kind, name, url, previewUrl }`, or `null`. `source` is the reference as the agent wrote it. |

@@ -464,6 +464,20 @@ struct ThreadActionsSheet: View {
     @State private var copied = false
     @State private var failure: String?
     @State private var deleting: ThreadSummary?
+    /// What the toggle shows until the Mac's next snapshot says.
+    @State private var deleteWhenMerged: Bool?
+
+    private func setDeleteWhenMerged(_ on: Bool) {
+        deleteWhenMerged = on
+        Task {
+            do {
+                try await client.setDeleteWhenMerged(threadId: thread.id, on: on)
+            } catch {
+                deleteWhenMerged = nil
+                failure = error.localizedDescription
+            }
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -499,6 +513,19 @@ struct ThreadActionsSheet: View {
                 } footer: {
                     if let failure { Text(failure).foregroundStyle(.red) }
                 }
+                if thread.canDeleteWhenMerged {
+                    Section {
+                        Toggle(isOn: Binding(
+                            get: { deleteWhenMerged ?? thread.deleteWhenMerged },
+                            set: { on in setDeleteWhenMerged(on) }
+                        )) {
+                            Label("Delete once merged", systemImage: "arrow.triangle.merge")
+                        }
+                        .tint(theme.fill)
+                    } footer: {
+                        Text("Deletes the worktree and branch once the PR merges, unless there are uncommitted changes.")
+                    }
+                }
                 Section {
                     Button(role: .destructive) {
                         deleting = thread
@@ -518,7 +545,8 @@ struct ThreadActionsSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium])
+        // Room for Delete once merged and its note without pushing Delete thread out of sight.
+        .presentationDetents(thread.canDeleteWhenMerged ? [.fraction(0.72), .large] : [.medium])
         .presentationBackground(theme.backgroundTop)
     }
 }

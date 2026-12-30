@@ -7,7 +7,9 @@ final class ThreadListTests: XCTestCase {
         threads: [(id: String, workspace: String, status: String, at: Double?)],
         needing: [String],
         pending: [(id: String, thread: String, question: Bool)] = [],
-        lifecycles: [String: String] = [:]
+        lifecycles: [String: String] = [:],
+        kinds: [String: String] = [:],
+        deleteWhenMerged: [String]? = nil
     ) throws -> Snapshot {
         let workspaces = Set(threads.map(\.workspace)).sorted()
         func json(_ value: Any) -> String {
@@ -17,7 +19,7 @@ final class ThreadListTests: XCTestCase {
             "version": 7,
             "settings": ["defaultRepo": "r1"],
             "remote": ["state": "listening", "port": 47600, "power": ["onAc": false, "keepingAwake": true, "batteryPercent": 64]],
-            "workspaces": workspaces.map { ["id": $0, "repoId": "r1", "name": "Name \($0)", "branch": "b/\($0)", "status": lifecycles[$0] ?? "idle"] },
+            "workspaces": workspaces.map { ["id": $0, "repoId": "r1", "name": "Name \($0)", "branch": "b/\($0)", "status": lifecycles[$0] ?? "idle", "kind": kinds[$0] ?? "lead"] },
             "workspaceOwnThreads": workspaces.compactMap { ws in
                 threads.first { $0.workspace == ws }.map { ["workspaceId": ws, "threadId": $0.id] }
             },
@@ -35,9 +37,26 @@ final class ThreadListTests: XCTestCase {
                         "questions": $0.question ? [["question": "Which?", "options": [["label": "A"]]]] : [],
                     ] as [String: Any],
                 ] as [String: Any] },
-            ] as [String: Any],
+            ].merging(deleteWhenMerged.map { ["deleteWhenMerged": $0] } ?? [:]) { first, _ in first } as [String: Any],
         ]
         return try Fixture.parse(Snapshot.self, json(body))
+    }
+
+    func testDeleteOnceMergedIsReadFromTheMacAndOffersOnlyWhereItApplies() throws {
+        let home = HomeModel(snapshot: try snapshot(
+            threads: [("ticked", "w1", "idle", 1), ("unticked", "w2", "idle", 2), ("review", "w3", "idle", 3)],
+            needing: [],
+            kinds: ["w3": "review"],
+            deleteWhenMerged: ["ticked"]
+        ))
+        XCTAssertEqual(home.thread("ticked")?.deleteWhenMerged, true)
+        XCTAssertEqual(home.thread("unticked")?.deleteWhenMerged, false)
+        XCTAssertEqual(home.thread("ticked")?.canDeleteWhenMerged, true)
+        XCTAssertEqual(home.thread("review")?.canDeleteWhenMerged, false)
+
+        // A Mac from before the feature sends no list: nothing reads as ticked.
+        let older = HomeModel(snapshot: try snapshot(threads: [("t", "w1", "idle", 1)], needing: []))
+        XCTAssertEqual(older.thread("t")?.deleteWhenMerged, false)
     }
 
     func testWaitingComesFirstMostRecentFirst() throws {

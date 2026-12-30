@@ -836,6 +836,16 @@ impl Git {
         }
     }
 
+    /// The commit `rev` names, as a full hash.
+    pub async fn commit_of(&self, worktree: &Path, rev: &str) -> Result<String> {
+        let commit = format!("{rev}^{{commit}}");
+        let output = self
+            .run(worktree, &["rev-parse", "--verify", "--quiet", &commit])
+            .await?;
+        Self::require_success(&output, "rev-parse --verify")?;
+        Ok(Self::stdout(&output).trim().to_string())
+    }
+
     pub async fn is_ancestor(
         &self,
         worktree: &Path,
