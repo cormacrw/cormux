@@ -89,6 +89,16 @@ final class DecodingTests: XCTestCase {
 
     // MARK: Leniency: the Mac app will add to these.
 
+    func testDeleteAsksFirstOnlyWhenTheMacSaysSo() throws {
+        func asksFirst(_ json: String) throws -> Bool? {
+            try Fixture.parse(TeardownPreview.self, json).dataLoss?.askFirst
+        }
+        XCTAssertEqual(try asksFirst(#"{"branch":"b","deleteBranchDefault":true,"dataLoss":{"askFirst":false,"warning":null}}"#), false)
+        XCTAssertEqual(try asksFirst(#"{"branch":"b","deleteBranchDefault":false,"dataLoss":{"askFirst":true,"warning":"2 uncommitted"}}"#), true)
+        // A Mac that doesn't say asks, as before.
+        XCTAssertEqual(try asksFirst(#"{"branch":"b","deleteBranchDefault":true,"dataLoss":{}}"#), true)
+    }
+
     func testUnknownFieldsAndEnumCasesAreTolerated() throws {
         let thread = try Fixture.parse(ThreadRow.self, """
         {"id":"t","workspaceId":"w","title":"T","role":"architect","engine":"gemini",

@@ -5,6 +5,9 @@ struct ThreadDeletion: Equatable {
     var thread: ThreadSummary
     var preview: TeardownPreview
 
+    /// Whether to confirm first: the Mac says so when the worktree has uncommitted changes.
+    var asksFirst: Bool { preview.dataLoss?.askFirst ?? true }
+
     var message: String {
         var parts = [
             preview.deleteBranchDefault
@@ -31,7 +34,13 @@ private struct ThreadDeleter: ViewModifier {
                 Task {
                     do {
                         let preview = try await client.deletePreview(threadId: thread.id)
-                        asking = ThreadDeletion(thread: thread, preview: preview)
+                        let deletion = ThreadDeletion(thread: thread, preview: preview)
+                        // Only uncommitted work is lost for good; anything else goes without asking.
+                        if deletion.asksFirst {
+                            asking = deletion
+                        } else {
+                            delete(deletion)
+                        }
                     } catch {
                         failure = error.localizedDescription
                     }
@@ -75,7 +84,7 @@ private struct ThreadDeleter: ViewModifier {
 }
 
 extension View {
-    /// Deletes the thread put in `target`, after saying what that loses and asking.
+    /// Deletes the thread put in `target`, asking first only when it has uncommitted work.
     func deletesThread(
         _ target: Binding<ThreadSummary?>,
         onDeleted: @escaping (ThreadSummary) -> Void = { _ in }

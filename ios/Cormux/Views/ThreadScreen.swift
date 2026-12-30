@@ -503,7 +503,7 @@ struct ThreadActionsSheet: View {
                     Button(role: .destructive) {
                         deleting = thread
                     } label: {
-                        Label("Delete thread…", systemImage: "trash")
+                        Label("Delete thread", systemImage: "trash")
                             .foregroundStyle(.red)
                     }
                 }

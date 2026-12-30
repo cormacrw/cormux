@@ -358,7 +358,18 @@ struct CreatedThread: Decodable {
 /// What deleting a thread takes with it, as the Mac worked it out.
 struct TeardownPreview: Decodable, Equatable {
     struct DataLoss: Decodable, Equatable {
+        /// The worktree has uncommitted changes, or git couldn't say, so the user confirms first.
+        var askFirst: Bool
         var warning: String?
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            // A Mac too old to say asks, as it always did.
+            askFirst = try c.decodeIfPresent(Bool.self, forKey: .askFirst) ?? true
+            warning = try c.decodeIfPresent(String.self, forKey: .warning)
+        }
+
+        private enum CodingKeys: String, CodingKey { case askFirst, warning }
     }
 
     var branch: String
