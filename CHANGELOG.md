@@ -2,6 +2,11 @@
 
 Each GitHub release shows the bullets under its version's heading, such as `## 0.1.10`, newest first. Add a section when you bump the version; the release workflow fails before building if the section is missing or empty.
 
+## 0.1.32
+
+- iPhone app: a conversation no longer goes blank on iOS 26 when you open a thread, tap the message field or type onto a second line.
+- iPhone app: the message field reliably empties after you send, including when the keyboard was mid-correction or dictation was still finishing.
+
 ## 0.1.31
 
 - The remote runner can now delete a thread for a paired phone, after telling it what would be lost, and can tell it which model a thread is on.
