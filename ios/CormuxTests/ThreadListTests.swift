@@ -87,6 +87,15 @@ final class ThreadListTests: XCTestCase {
         XCTAssertTrue(Composer.isEcho("Please check the test's", of: "Please check the tests"))
         XCTAssertFalse(Composer.isEcho("A", of: "Please check the tests"))
         XCTAssertFalse(Composer.isEcho("And then", of: "Please check the tests"))
+        // A short message back with a capital the keyboard added.
+        XCTAssertTrue(Composer.isEcho("Ok", of: "ok"))
+        XCTAssertTrue(Composer.isEcho("ok.", of: "ok"))
+        // Only the last word back, as typed or as corrected.
+        XCTAssertTrue(Composer.isEcho("tests", of: "Please check the tests"))
+        XCTAssertTrue(Composer.isEcho("Tests", of: "Please check the tets"))
+        XCTAssertTrue(Composer.isEcho("line", of: "wrap onto a second line"))
+        XCTAssertFalse(Composer.isEcho("thanks", of: "Please check the tests"))
+        XCTAssertFalse(Composer.isEcho("t", of: "Please check the tests"))
     }
 
     func testSnoozedThreadsLeaveTheListUntilTheirTimeIsUp() throws {

@@ -97,7 +97,11 @@ private struct ConversationView: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 14) {
+                // Not lazy: a lazy stack guesses the height of rows it hasn't laid out, and on
+                // iOS 26 holding the bottom edge through a size change (the keyboard, the field
+                // growing a line, the first page landing) then lands past the end, leaving the
+                // screen blank. A page is at most `ThreadStore.page` events, folded into rows.
+                VStack(alignment: .leading, spacing: 14) {
                     if store.hasOlder {
                         ProgressView()
                             .frame(maxWidth: .infinity)

@@ -223,7 +223,8 @@ struct Composer: View {
         let message = text
         let attachments = photos
         sending = true
-        justSent = (message, Date().addingTimeInterval(0.6))
+        // Dictation can finish well after the tap, so the window is generous.
+        justSent = (message, Date().addingTimeInterval(1.5))
         draft = ""
         photos = []
         Task {
@@ -231,7 +232,8 @@ struct Composer: View {
                 try await store.send(text: message, attachments: attachments.map(\.attachment))
                 onSent()
             } catch {
-                // Nothing was sent: the words go back in the field.
+                // Nothing was sent: the words go back in the field, and aren't an echo.
+                justSent = nil
                 draft = message
                 photos = attachments
                 failure = error.localizedDescription
@@ -243,10 +245,39 @@ struct Composer: View {
     /// Whether text that turned up in the field right after a send is the sent message coming
     /// back, perhaps with its last word corrected, and not something newly typed.
     static func isEcho(_ text: String, of sent: String) -> Bool {
-        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let sent = sent.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !text.isEmpty, !sent.isEmpty else { return false }
         if text == sent { return true }
+        // The whole message back, perhaps with a word corrected.
         let shared = text.commonPrefix(with: sent).count
-        return text.count > 3 && shared >= min(sent.count, text.count) / 2
+        if text.count > 3 && shared >= min(sent.count, text.count) / 2 { return true }
+        // Only the last word back: the keyboard committing the autocorrection it had pending.
+        guard !text.contains(where: \.isWhitespace),
+              let last = sent.split(whereSeparator: \.isWhitespace).last
+        else { return false }
+        let word = last.trimmingCharacters(in: .punctuationCharacters)
+        let bare = text.trimmingCharacters(in: .punctuationCharacters)
+        guard !bare.isEmpty, !word.isEmpty else { return false }
+        return bare == word || (bare.count > 1 && editDistance(bare, word) <= max(1, word.count / 3))
+    }
+
+    /// How many letters must be added, removed or changed to turn one word into the other.
+    static func editDistance(_ a: String, _ b: String) -> Int {
+        let a = Array(a), b = Array(b)
+        guard !a.isEmpty else { return b.count }
+        guard !b.isEmpty else { return a.count }
+        var row = Array(0...b.count)
+        for i in 1...a.count {
+            var diagonal = row[0]
+            row[0] = i
+            for j in 1...b.count {
+                let above = row[j]
+                row[j] = min(above + 1, row[j - 1] + 1, diagonal + (a[i - 1] == b[j - 1] ? 0 : 1))
+                diagonal = above
+            }
+        }
+        return row[b.count]
     }
 
     private func stop() {
