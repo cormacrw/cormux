@@ -29,7 +29,7 @@ jobs:
     env:
       # Signs as the Developer ID Application certificate in the APPLE_CERTIFICATE
       # secret. Only CI release builds are signed; local builds stay unsigned.
-      APPLE_SIGNING_IDENTITY: "Developer ID Application: Cormac Williamson (VBQS4JYU7Y)"
+      APPLE_SIGNING_IDENTITY: 'Developer ID Application: Cormac Williamson (VBQS4JYU7Y)'
     steps:
       - uses: actions/checkout@v4
 
