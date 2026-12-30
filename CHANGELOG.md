@@ -2,6 +2,13 @@
 
 Each GitHub release shows the bullets under its version's heading, such as `## 0.1.10`, newest first. Add a section when you bump the version; the release workflow fails before building if the section is missing or empty.
 
+## 0.1.30
+
+- New: a remote runner, for supervising agents from a phone. Settings → Remote turns on a small server inside Cormux that is reachable only over your Tailscale network. It is off by default, and the phone app that uses it isn't out yet.
+- Phones pair by scanning a QR code in Settings. Each paired phone is listed there and can be removed, which disconnects it at once.
+- While the runner is on, Cormux keeps the Mac from going to sleep on its own, on mains power or above a battery level you set. Closing the lid still puts it to sleep.
+- While the runner is on, closing the window leaves Cormux running, with an item in the menu bar to open it again or quit. Agents keep working.
+
 ## 0.1.29
 
 - Cormux can run threads on OpenAI's Codex and Google's Antigravity as well as Claude Code. Each needs its own CLI installed and signed in (`codex`, `agy`); Settings → Agents shows which are on your Mac and lets you pick the default.
