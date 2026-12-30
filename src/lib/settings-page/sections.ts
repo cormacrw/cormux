@@ -9,6 +9,7 @@ import GeneralSettings from '$lib/settings/components/GeneralSettings.svelte'
 import GithubSettings from '$lib/settings/components/GithubSettings.svelte'
 import NotificationsSettings from '$lib/settings/components/NotificationsSettings.svelte'
 import PromptsSettings from '$lib/settings/components/PromptsSettings.svelte'
+import RemoteSettings from '$lib/remote/RemoteSettings.svelte'
 import ReposSettings from '$lib/settings/components/ReposSettings.svelte'
 import ShortcutsSettings from '$lib/settings/components/ShortcutsSettings.svelte'
 
@@ -85,6 +86,14 @@ export const SETTINGS_SECTIONS = [
     description: 'Desktop alerts while Cormux is in the background.',
     component: NotificationsSettings,
     odId: 'settings-notifications-section',
+  },
+  {
+    id: 'remote',
+    label: 'Remote',
+    description:
+      'Reach this Mac from the Cormux phone app, over your Tailscale network.',
+    component: RemoteSettings,
+    odId: 'settings-remote-section',
   },
   {
     id: 'shortcuts',

@@ -1,5 +1,6 @@
 import { clickupHandlers } from './harness/handlers/clickup'
 import { coreHandlers } from './harness/handlers/core'
+import { remoteHandlers } from './harness/handlers/remote'
 import { diffHandlers } from './harness/handlers/diffs'
 import { gitHandlers, gitUnsupported } from './harness/handlers/git'
 import { repoHandlers, repoUnsupported } from './harness/handlers/repos'
@@ -39,6 +40,7 @@ function commandHandlers(runtime: HarnessRuntime) {
     ...coreHandlers(runtime),
     ...diffHandlers(runtime),
     ...gitHandlers(runtime),
+    ...remoteHandlers(runtime),
     ...repoHandlers(runtime),
     ...threadHandlers(runtime),
     ...workspaceHandlers(runtime),

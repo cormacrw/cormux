@@ -482,7 +482,7 @@ impl Transcript {
     }
 
     /// What a subscriber that fell `missed` events behind is sent instead of them.
-    pub fn lagged(&self, thread_id: &str, missed: u64) -> StreamedEvent {
+    fn lagged(&self, thread_id: &str, missed: u64) -> StreamedEvent {
         StreamedEvent {
             seq: None,
             conversation: self.current_conversation(thread_id),
@@ -496,6 +496,23 @@ impl Transcript {
 
     pub fn record_user_message(&self, thread_id: &str, text: &str) -> Result<i64> {
         self.append(thread_id, TranscriptEvent::user_message(text))
+    }
+
+    /// The next thing to send a subscriber of `thread_id`: what arrived, or, when it fell
+    /// behind, word that it did. What was saved can be read back; the signals in between are
+    /// gone. `None` once the stream is over.
+    pub async fn next(
+        &self,
+        thread_id: &str,
+        stream: &mut broadcast::Receiver<StreamedEvent>,
+    ) -> Option<StreamedEvent> {
+        match stream.recv().await {
+            Ok(event) => Some(event),
+            Err(broadcast::error::RecvError::Lagged(missed)) => {
+                Some(self.lagged(thread_id, missed))
+            }
+            Err(broadcast::error::RecvError::Closed) => None,
+        }
     }
 
     /// Everything appended or signalled to the thread from now on.

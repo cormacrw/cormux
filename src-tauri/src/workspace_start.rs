@@ -39,6 +39,18 @@ pub struct CreateWorkspaceInput {
     pub attachments: Vec<crate::attachments::PromptAttachment>,
 }
 
+/// Starts the workspace the user asked for, from the new thread page or a paired phone.
+pub async fn create(state: &AppState, input: CreateWorkspaceInput) -> Result<StartedWorkspace> {
+    // What the user picks here is what their next thread on the engine starts on.
+    if let Some(model) = &input.model {
+        let engine = input
+            .engine
+            .unwrap_or_else(|| crate::settings::Settings::load(&state.store).default_engine());
+        state.engines.picked_model(engine, model)?;
+    }
+    start_workspace(state, input, None).await
+}
+
 pub struct StartedWorkspace {
     pub workspace_id: String,
     pub thread_id: String,
@@ -333,14 +345,7 @@ pub mod commands {
         input: CreateWorkspaceInput,
         state: State<'_, AppState>,
     ) -> Result<CreateWorkspaceResult> {
-        // What the user picks here is what their next thread on the engine starts on.
-        if let Some(model) = &input.model {
-            let engine = input
-                .engine
-                .unwrap_or_else(|| crate::settings::Settings::load(&state.store).default_engine());
-            state.engines.picked_model(engine, model)?;
-        }
-        let started = super::start_workspace(&state, input, None).await?;
+        let started = super::create(&state, input).await?;
         Ok(CreateWorkspaceResult {
             workspace_id: started.workspace_id,
         })

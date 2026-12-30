@@ -10,6 +10,7 @@ use super::{Settings, SettingsPatch};
 #[specta::specta]
 pub async fn update_settings(patch: SettingsPatch, state: State<'_, AppState>) -> Result<Settings> {
     Settings::update(&state.store, patch)?;
+    state.remote.settings_changed();
     state.out.changed();
     Settings::read(&state.store)
 }

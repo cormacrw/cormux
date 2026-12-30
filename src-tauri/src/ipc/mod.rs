@@ -7,8 +7,8 @@ pub mod subscriptions;
 use tauri_specta::Builder;
 
 use crate::{
-    app, approvals, attachments, changes, clickup, create_pr, environment, findings, menu, repos,
-    review, scratch, settings, skills, snapshot, stack, teardown, terminal, thread_media,
+    app, approvals, attachments, changes, clickup, create_pr, environment, findings, menu, remote,
+    repos, review, scratch, settings, skills, snapshot, stack, teardown, terminal, thread_media,
     transcript, turn, workspace_git, workspace_start,
 };
 
@@ -104,6 +104,8 @@ commands![
     attachments::image_preview,
     thread_media::resolve_thread_media,
     scratch::end_scratch,
+    remote::commands::remote_begin_pairing,
+    remote::commands::remote_revoke_device,
 ];
 
 pub fn builder() -> Builder {

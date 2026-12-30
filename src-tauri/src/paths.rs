@@ -85,6 +85,11 @@ impl DataDir {
         self.0.join("attachments")
     }
 
+    /// The phones paired with the remote runner, and their tokens.
+    pub fn remote_devices(&self) -> PathBuf {
+        self.0.join("remote-devices.json")
+    }
+
     /// Copies of media agents referenced, which the webview may load.
     pub fn media(&self) -> PathBuf {
         self.0.join("media")

@@ -4,7 +4,7 @@ import {
   workspacesNeedingAttention,
 } from '../attention'
 import { threadActivity } from '../db'
-import { fixtureEngines } from '../fixtures'
+import { fixtureEngines, runnerOff } from '../fixtures'
 import { CHANGE, type HarnessRuntime } from '../runtime'
 import type { HandlerSlice } from '../types'
 
@@ -35,6 +35,10 @@ export function coreHandlers({
       snapshot.persisted.threadActivity = threadActivity(db)
       snapshot.workspacePendingApprovals = workspacePendingApprovals(snapshot)
       snapshot.workspacesNeedingAttention = workspacesNeedingAttention(snapshot)
+      const runner = { ...db.runner, port: snapshot.settings.remotePort }
+      snapshot.remote = snapshot.settings.remoteEnabled
+        ? runner
+        : runnerOff(runner)
       // A copy, as the real IPC deserialises one: the stores keep rows whose contents didn't
       // change, so handing them the harness's own objects would hide its edits.
       return structuredClone(snapshot)

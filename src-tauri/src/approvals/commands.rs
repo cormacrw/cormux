@@ -36,7 +36,7 @@ pub async fn answer_question(
 }
 
 /// A refused answer still changes the card (it stops asking), so the webview hears either way.
-fn answer_and_notify(state: &AppState, id: &str, answer: Answer) -> Result<()> {
+pub fn answer_and_notify(state: &AppState, id: &str, answer: Answer) -> Result<()> {
     let resolved = state.approvals.resolve(id, answer);
     state.out.changed();
     resolved

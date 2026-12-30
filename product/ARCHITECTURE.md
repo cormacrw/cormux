@@ -114,8 +114,8 @@ Modules under `src-tauri/src/`, one concern each. A feature keeps its commands (
 | Leaves | `error`, `model` (shared wire enums), `time`, `paths`, `shell_env`, `bus`, `media`, `timeline` (the core's step vocabulary) |
 | Infrastructure | `store` (connections, migrations, repo/workspace/thread rows; imports only `model`, `error` and `time`), `git`, `process`, `llm`, `credentials`, `engines` (imports `shell_env`, `model`, `error` only), `workspaces` (the live workspace records over their rows; no commands of its own) |
 | Thread core | `transcript` (event log), `approvals` (broker), `thread_runtime` (live engines), `settings` (typed preferences) |
-| Features | `turn`, `attachments`, `naming`, `workspace_start`, `provisioning`, `workspace_git`, `changes`, `teardown`, `repos`, `harness_config`, `review`, `findings`, `orchestration`, `host_tools`, `github`, `create_pr`, `pr_draft`, `stack`, `app`, `environment`, `terminal`, `thread_media`, `clickup`, `skills`, `scratch`, `entities`, `metrics`, `window_activity`, `feedback` |
-| Shell | `state` (also `RUST_MIGRATIONS`), `snapshot` (reads every feature's part of the webview's mirror), `ipc`, `menu`, `lib` (startup order) |
+| Features | `turn`, `attachments`, `naming`, `workspace_start`, `provisioning`, `workspace_git`, `changes`, `teardown`, `repos`, `harness_config`, `review`, `findings`, `orchestration`, `host_tools`, `github`, `create_pr`, `pr_draft`, `stack`, `app`, `environment`, `terminal`, `thread_media`, `clickup`, `skills`, `scratch`, `entities`, `metrics`, `window_activity`, `feedback`, `power`, `remote` |
+| Shell | `state` (also `RUST_MIGRATIONS`), `snapshot` (reads every feature's part of the webview's mirror), `ipc`, `menu`, `menu_bar`, `lib` (startup order) |
 
 Features don't call each other to react to something: they publish on the **bus** (`bus::DomainEvent`) and the features that care subscribe from their own `start`. `turn` publishes `TurnEnded` once a turn has settled (with its transcript span and whether it was stopped or its session replaced) and `PromptsDropped` when Stop, New session or Resume session drops messages held for a paused thread; `approvals` publishes `ApprovalRequested` and `ApprovalsCancelled` (cards an engine's end denied); `provisioning` publishes `ProvisioningFailed`. One task hands each event to every listener in turn, in the order `bus::Listener` declares (feedback, review, findings, orchestration) whatever order they start in, so listeners never race on one event: review has read a Lead's reply before orchestration can send it reports. `lib.rs` starts them all in `start_listeners`, and a test runs that wiring. Tests wait for the listeners with `Bus::settled` rather than sleeping.
 
@@ -286,6 +286,17 @@ Repo config can also be read from a committed file (`.cormux/config.json`) so a 
 
 **Snapshot** (`snapshot`): what the webview loads in one go — every feature's rows read in one read transaction, plus the state only memory holds (live workspace records, git counts, running apps, memory), and what the core works out from them (each workspace's pending approvals, `workspacePendingApprovals`, which the needs-attention rule reads too). Every state change the core announces (`feedback::Notifier::changed`) bumps a version the snapshot carries; the webview refetches on each, and `repoGit` marks a change that also moved `origin`.
 
+### Remote runner (`remote`, `power`, `menu_bar`)
+
+A second way into the core, for a paired phone ([30](features/30-remote-runner.md)): an `axum` server inside the app, on loopback and the Mac's Tailscale address only, while Settings has it on. `remote::start` runs a supervisor that binds and rebinds the listeners as the setting, the port and the Tailscale address change, and `power::start` holds an idle-sleep assertion (`caffeinate`) while the battery is above the user's floor.
+
+- **Same functions as the webview.** Each route in `remote/server.rs` calls what the matching command calls (`turn::submit`, `snapshot::build`, `workspace_start::create`, `approvals::commands::answer_and_notify`), so a rule can't differ between the phone and the window. The list of routes is short on purpose: no settings, repos, git or teardown.
+- **Same feed as the webview.** `Remote::tee` wraps the app's `UserOutput`, so every state change, toast and notification the webview is sent also goes to connected phones, with the same version numbers. A thread's stream is read with `Transcript::next`, which the webview's channel uses too.
+- **Paired devices.** Each phone has its own token (`remote/devices.rs`), handed over once in exchange for a one-time code Settings shows as a QR code, and kept in an owner-only file in the data folder.
+- **Staying running.** With the runner on, `menu_bar` hides the main window when it is closed instead of letting the app quit, shows a menu-bar item with the runner's status, and brings the window back on a dock click.
+
+The runner's status (state, address, paired devices, power) is `Snapshot::remote`.
+
 ### Metrics (`metrics`)
 
 `sysinfo` sums resident memory for the Cormux process and every process it started (engines, setup, apps), sampled every 4 seconds (every minute while the window is in the background). The webview's content process is an XPC service, not a child, so it isn't counted. The meter shows the total.
@@ -365,6 +376,7 @@ Agent output is untrusted and the webview can call backend commands, so an injec
 - **Capabilities** grant the webview only Cormux's own commands and the dialog, opener and notification plugins.
 - **All agent text is sanitised** before rendering; `{@html}` is only used on sanitised output.
 - **Secrets** stay in Rust: GitHub through the `gh` login, the ClickUp key in `~/.cormux/credentials.json`.
+- **The remote runner is the one way in from outside the app**, and is off by default. It listens only on loopback and the Tailscale address, and every route but pairing and a health check needs a paired device's token, which also keeps out other programs and web pages on the Mac itself. Anything that holds a token can prompt an agent, so with **Run everything** on it can run commands; that is the feature, and why tokens are per device and revocable. A phone can't change settings, and can't attach a file by path. Traffic isn't TLS: it relies on Tailscale's encryption.
 
 ## Performance budget
 

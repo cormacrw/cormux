@@ -70,6 +70,7 @@ pub struct Core {
     pub pr_sync: PrSyncScheduler,
     pub stacks: RemoteStackCache,
     pub orchestration: Orchestration,
+    pub remote: crate::remote::Remote,
 }
 
 impl AppState {
@@ -120,9 +121,11 @@ impl AppState {
             transcript.clone(),
             bus.clone(),
         ));
+        let remote =
+            crate::remote::Remote::new(crate::remote::Devices::open(data_dir.remote_devices()));
         let out = {
             let approvals = approvals.clone();
-            Notifier::new(output, move || approvals.pending_count())
+            Notifier::new(remote.tee(output), move || approvals.pending_count())
         };
         let apps = WorkspaceAppService::new(
             process.clone(),
@@ -175,6 +178,7 @@ impl AppState {
             pr_sync: PrSyncScheduler::default(),
             stacks: RemoteStackCache::default(),
             orchestration: Orchestration::default(),
+            remote,
         }))
     }
 

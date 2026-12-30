@@ -20,15 +20,18 @@ mod ipc;
 mod llm;
 mod media;
 mod menu;
+mod menu_bar;
 mod metrics;
 mod model;
 mod naming;
 mod orchestration;
 mod paths;
+mod power;
 mod pr_draft;
 mod process;
 mod process_tree;
 mod provisioning;
+mod remote;
 mod repos;
 mod review;
 mod scratch;
@@ -104,6 +107,7 @@ pub fn run() {
             if let WindowEvent::Focused(focused) = event {
                 window_activity::focus_changed(window.app_handle(), *focused);
             }
+            menu_bar::window_event(window, event);
         })
         .setup(move |app| {
             let log_level = if cfg!(debug_assertions) {
@@ -135,6 +139,8 @@ pub fn run() {
             app.manage(state.clone());
 
             host_tools::start(&state);
+            remote::start(&state);
+            menu_bar::start(app.handle(), &state)?;
             turn::start_settling(&state);
             start_listeners(&state);
             let focus = app.handle().clone();
@@ -175,12 +181,20 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("error while building Cormux")
-        .run(|app, event| {
-            if let RunEvent::ExitRequested { .. } = event {
+        .run(|app, event| match event {
+            RunEvent::ExitRequested { .. } => {
                 let state = app.state::<AppState>();
                 state.engines.kill_all();
                 state.process.stop_all();
             }
+            // A click on the dock icon, which is how the window comes back after closing it
+            // with the runner on.
+            #[cfg(target_os = "macos")]
+            RunEvent::Reopen {
+                has_visible_windows: false,
+                ..
+            } => menu_bar::show_window(app),
+            _ => {}
         });
 }
 

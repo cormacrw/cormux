@@ -698,6 +698,28 @@ async endScratch(scratchId: string) : Promise<Result<null, Error>> {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
+},
+/**
+ * A fresh pairing code for a phone to scan, replacing any shown before.
+ */
+async remoteBeginPairing() : Promise<Result<RemotePairing, Error>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("remote_begin_pairing") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Turns a paired phone away for good; it has to pair again to come back.
+ */
+async remoteRevokeDevice(deviceId: string) : Promise<Result<null, Error>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("remote_revoke_device", { deviceId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
 }
 }
 
@@ -722,7 +744,7 @@ toastRaised: "toast-raised"
 
 export const ATTACHED_LINE_PREFIX = "Attached: " as const;
 export const CONVERSATION_STEP_KINDS = ["sessionStarted","sessionResumed"] as const;
-export const DEFAULT_SETTINGS = {"bangs":[],"clickupFolderId":"","clickupHiddenStatuses":[],"clickupSpaceId":"","clickupWorkspaceId":"","defaultEngine":"claude","defaultRepo":"","editorApp":"","experimentalReferences":false,"notifyApprovals":true,"notifyReviewFinished":true,"prPrompt":"","reduceMotion":false,"runEverything":false,"sendAndNext":"newestUnread","terminalApp":"","worktreeRoot":"~/.harness/worktrees"} as const;
+export const DEFAULT_SETTINGS = {"bangs":[],"clickupFolderId":"","clickupHiddenStatuses":[],"clickupSpaceId":"","clickupWorkspaceId":"","defaultEngine":"claude","defaultRepo":"","editorApp":"","experimentalReferences":false,"notifyApprovals":true,"notifyReviewFinished":true,"prPrompt":"","reduceMotion":false,"remoteBatteryFloor":30,"remoteEnabled":false,"remoteKeepAwake":true,"remotePort":47600,"runEverything":false,"sendAndNext":"newestUnread","terminalApp":"","worktreeRoot":"~/.harness/worktrees"} as const;
 export const ENGINE_EFFORTS = [{"id":"low","label":"Low"},{"id":"medium","label":"Medium"},{"id":"high","label":"High"},{"id":"xhigh","label":"Extra high"},{"id":"max","label":"Max"}] as const;
 export const ENGINE_MODELS = [{"id":"claude-fable-5-2","label":"Fable 5.2"},{"id":"claude-opus-5-5","label":"Opus 5.5"},{"id":"claude-sonnet-5-5","label":"Sonnet 5.5"},{"id":"claude-haiku-5-5","label":"Haiku 5.5"}] as const;
 export const FINDINGS_BLOCK_TAG = "cormux-findings" as const;
@@ -875,6 +897,18 @@ attachments?: PromptAttachment[] }
 export type CreateWorkspacePullRequestInput = { workspaceId: string; body: string; title: string | null }
 export type CreateWorkspacePullRequestResult = { workspaceId: string; number: number; htmlUrl: string; title: string }
 export type CreateWorkspaceResult = { workspaceId: string }
+/**
+ * A paired phone, as Settings lists it.
+ */
+export type Device = { id: string; name: string; 
+/**
+ * Unix milliseconds.
+ */
+pairedAt: number; 
+/**
+ * When it last asked for anything, since the app started.
+ */
+lastSeenAt: number | null }
 export type DiffFile = { path: string; 
 /**
  * Where a renamed or moved file came from.
@@ -1067,6 +1101,14 @@ export type PlanStep = { content: string; status: PlanStepStatus }
  * build doesn't know reads as not started.
  */
 export type PlanStepStatus = "inProgress" | "completed" | "pending"
+/**
+ * What the user sees of it, in the snapshot.
+ */
+export type PowerStatus = { keepingAwake: boolean; onAc: boolean; 
+/**
+ * `None` on a Mac with no battery, and until the first reading.
+ */
+batteryPercent: number | null }
 export type PrChecksState = "pass" | "fail" | "running" | 
 /**
  * The PR has no status checks or check runs at all.
@@ -1090,6 +1132,39 @@ export type PullRequestPayload = { num: number; title: string;
  */
 author: string; head: string; base: string; updatedAt: string; checks: PrChecksState; review: PrReviewState; files: number; isDraft: boolean; htmlUrl: string; repoFullName: string; repoId: string | null }
 export type QuestionOption = { label: string; description?: string }
+/**
+ * What Settings shows for a phone to scan.
+ */
+export type RemotePairing = { 
+/**
+ * `cormux://pair?host=…&port=…&code=…&name=…`, which the QR code holds.
+ */
+uri: string; 
+/**
+ * The QR code, a row at a time; `true` is a dark module.
+ */
+qr: boolean[][]; 
+/**
+ * Unix milliseconds.
+ */
+expiresAt: number }
+export type RemoteState = "off" | 
+/**
+ * On, but Tailscale isn't connected, so no phone can reach it yet.
+ */
+"waitingForTailscale" | "listening" | 
+/**
+ * On, but it couldn't listen; `error` says why.
+ */
+"failed"
+/**
+ * What Settings and a paired phone see of the runner.
+ */
+export type RemoteStatus = { state: RemoteState; port: number; 
+/**
+ * The Mac's Tailscale address, which a phone connects to; `None` while Tailscale is down.
+ */
+address: string | null; error: string | null; devices: Device[]; power: PowerStatus }
 export type RemoveRepoInput = { repoId: string }
 export type RenameWorkspaceInput = { workspaceId: string; name: string }
 /**
@@ -1251,7 +1326,23 @@ clickupFolderId: string;
 /**
  * Board lanes the user folded away, by status name.
  */
-clickupHiddenStatuses: string[] }
+clickupHiddenStatuses: string[]; 
+/**
+ * The runner a phone connects to over Tailscale.
+ */
+remoteEnabled: boolean; 
+/**
+ * The port the runner listens on.
+ */
+remotePort: number; 
+/**
+ * Keep the Mac from idle-sleeping while the runner is on.
+ */
+remoteKeepAwake: boolean; 
+/**
+ * On battery, the percentage below which the Mac is no longer kept awake.
+ */
+remoteBatteryFloor: number }
 export type SettingsPatch = { reduceMotion?: boolean | null; 
 /**
  * Approve every tool request without asking. Questions still wait for the user.
@@ -1297,7 +1388,23 @@ clickupFolderId?: string | null;
 /**
  * Board lanes the user folded away, by status name.
  */
-clickupHiddenStatuses?: string[] | null }
+clickupHiddenStatuses?: string[] | null; 
+/**
+ * The runner a phone connects to over Tailscale.
+ */
+remoteEnabled?: boolean | null; 
+/**
+ * The port the runner listens on.
+ */
+remotePort?: number | null; 
+/**
+ * Keep the Mac from idle-sleeping while the runner is on.
+ */
+remoteKeepAwake?: boolean | null; 
+/**
+ * On battery, the percentage below which the Mac is no longer kept awake.
+ */
+remoteBatteryFloor?: number | null }
 export type Skill = { name: string; description: string; source: SkillSource }
 /**
  * Where a skill comes from.
@@ -1333,6 +1440,10 @@ githubAuthConfigured: boolean;
  * True when a ClickUp API key is saved. Every ClickUp surface hides without one.
  */
 clickupConfigured: boolean; workspaceApps: WorkspaceAppRuntime[]; 
+/**
+ * The runner a phone connects to: whether it is listening, where, and who is paired.
+ */
+remote: RemoteStatus; 
 /**
  * Each repo's run command (its own, else its committed config's), for repos with one.
  */

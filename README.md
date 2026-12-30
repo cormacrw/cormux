@@ -18,6 +18,10 @@ xattr -dr com.apple.quarantine /Applications/Cormux.app
 
 Cormux drives the agent CLIs you already have installed and signed in to: [Claude Code](https://claude.com/claude-code) (`claude`), OpenAI's Codex (`codex`) and Google's Antigravity (`agy`). Settings › Agents shows which it found and sets the default; the new thread page picks one per thread when more than one is installed. A thread stays on the engine it started on. Whichever it is, it asks before running commands or changing files unless **Run everything** is on.
 
+## Remote runner
+
+Settings › Remote turns on a small server inside Cormux that a phone can reach over your [Tailscale](https://tailscale.com) network, to supervise agents away from the desk. It listens only on the Mac's Tailscale address, and only phones paired by scanning the QR code in Settings can connect. While it's on, Cormux keeps the Mac from sleeping on its own (above a battery level you set) and stays running in the menu bar when its window is closed. It is off by default, and the phone app that uses it isn't built yet; [`product/features/30-remote-runner.md`](product/features/30-remote-runner.md) describes the runner and its API.
+
 ## Stack
 
 Tauri 2 (Rust) shell and core in `src-tauri/`, with a Svelte 5 + Vite + TypeScript single page app in `src/`.

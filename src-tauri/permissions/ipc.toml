@@ -3,6 +3,8 @@ identifier = "allow-ipc"
 description = "Allow the webview to call Cormux core commands"
 commands.allow = [
   "get_snapshot",
+  "remote_begin_pairing",
+  "remote_revoke_device",
   "reload_environment",
   "get_thread_events",
   "get_thread_conversations",
