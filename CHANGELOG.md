@@ -2,6 +2,11 @@
 
 Each GitHub release shows the bullets under its version's heading, such as `## 0.1.10`, newest first. Add a section when you bump the version; the release workflow fails before building if the section is missing or empty.
 
+## 0.1.31
+
+- The remote runner can now delete a thread for a paired phone, after telling it what would be lost, and can tell it which model a thread is on.
+- The iPhone app's source is in the repository (`ios/`), to build with Xcode. It lists threads most recent first with Unread and Snoozed sections, and swiping a thread snoozes or deletes it.
+
 ## 0.1.30
 
 - New: a remote runner, for supervising agents from a phone. Settings → Remote turns on a small server inside Cormux that is reachable only over your Tailscale network. It is off by default, and the phone app that uses it isn't out yet.
