@@ -3,6 +3,12 @@ name: Release
 # Every push to main publishes a GitHub Release for the version in
 # src-tauri/tauri.conf.json, unless a release for that version already exists.
 # Bump the version (tauri.conf.json and Cargo.toml) to cut a new one.
+#
+# Signing and notarization need these repository secrets: APPLE_CERTIFICATE
+# (base64 .p12 of the Developer ID Application certificate),
+# APPLE_CERTIFICATE_PASSWORD, KEYCHAIN_PASSWORD, and the App Store Connect API
+# key as APPLE_API_KEY (key ID), APPLE_API_ISSUER and APPLE_API_PRIVATE_KEY
+# (the .p8 contents).
 on:
   push:
     branches: [main]
@@ -20,6 +26,10 @@ jobs:
     # Manual runs are allowed, but only from main.
     if: github.ref == 'refs/heads/main'
     runs-on: macos-latest
+    env:
+      # Signs as the Developer ID Application certificate in the APPLE_CERTIFICATE
+      # secret. Only CI release builds are signed; local builds stay unsigned.
+      APPLE_SIGNING_IDENTITY: "Developer ID Application: Cormac Williamson (VBQS4JYU7Y)"
     steps:
       - uses: actions/checkout@v4
 
@@ -82,30 +92,104 @@ jobs:
         if: steps.existing.outputs.released != 'true'
         run: pnpm install --frozen-lockfile
 
-      # One universal .dmg that runs on Apple Silicon and Intel Macs. The app isn't
-      # signed with an Apple Developer ID yet, so the notes explain how to open it.
-      - uses: tauri-apps/tauri-action@v1
+      # Puts the Developer ID Application certificate in a throwaway keychain so
+      # codesign can find it, and writes the App Store Connect API key that
+      # notarization logs in with. Both are removed at the end of the job.
+      - name: Set up signing and notarization credentials
         if: steps.existing.outputs.released != 'true'
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+          APPLE_API_PRIVATE_KEY: ${{ secrets.APPLE_API_PRIVATE_KEY }}
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          certificate="$RUNNER_TEMP/certificate.p12"
+          echo "$APPLE_CERTIFICATE" | base64 --decode > "$certificate"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$keychain"
+          security import "$certificate" -k "$keychain" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          rm "$certificate"
+          if ! security find-identity -v -p codesigning "$keychain" | grep -qF "$APPLE_SIGNING_IDENTITY"; then
+            echo "::error::'$APPLE_SIGNING_IDENTITY' isn't in the APPLE_CERTIFICATE secret."
+            security find-identity -v -p codesigning "$keychain"
+            exit 1
+          fi
+
+          key="$RUNNER_TEMP/AuthKey.p8"
+          printf '%s\n' "$APPLE_API_PRIVATE_KEY" > "$key"
+          echo "APPLE_API_KEY_PATH=$key" >> "$GITHUB_ENV"
+
+      # One universal app that runs on Apple Silicon and Intel Macs. Tauri signs it
+      # with the hardened runtime, notarizes it and staples the ticket.
+      - name: Build, sign and notarize
+        uses: tauri-apps/tauri-action@v1
+        if: steps.existing.outputs.released != 'true'
+        env:
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
         with:
-          tagName: v__VERSION__
-          releaseName: Cormux v__VERSION__
-          releaseCommitish: ${{ github.sha }}
-          releaseDraft: false
-          prerelease: false
           args: --target universal-apple-darwin
-          releaseBody: |
-            ## Changes
 
-            ${{ steps.changes.outputs.notes }}
+      # Notarizes the .dmg as well, so opening the download doesn't trip Gatekeeper,
+      # then checks that macOS would accept both before anything is published.
+      - name: Notarize the disk image and verify
+        id: bundle
+        if: steps.existing.outputs.released != 'true'
+        env:
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+        run: |
+          version="${{ steps.version.outputs.version }}"
+          bundle=src-tauri/target/universal-apple-darwin/release/bundle
+          app="$bundle/macos/Cormux.app"
+          dmg="$bundle/dmg/Cormux_${version}_universal.dmg"
 
-            ## Install
+          codesign --force --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$dmg"
+          xcrun notarytool submit "$dmg" --wait \
+            --key "$APPLE_API_KEY_PATH" --key-id "$APPLE_API_KEY" --issuer "$APPLE_API_ISSUER"
+          xcrun stapler staple "$dmg"
 
-            Download the `.dmg`, open it, and drag Cormux to Applications. It needs macOS 13 or later and runs on Apple Silicon and Intel Macs.
+          codesign --verify --deep --strict --verbose=2 "$app"
+          xcrun stapler validate "$app"
+          xcrun stapler validate "$dmg"
+          spctl --assess --type execute --verbose=4 "$app"
+          spctl --assess --type open --context context:primary-signature --verbose=4 "$dmg"
 
-            This build isn't signed with an Apple Developer ID, so macOS will say it's damaged or can't be opened. After installing, run this once in Terminal:
+          tarball="$bundle/macos/Cormux_${version}_universal.app.tar.gz"
+          tar -czf "$tarball" -C "$bundle/macos" Cormux.app
+          echo "dmg=$dmg" >> "$GITHUB_OUTPUT"
+          echo "tarball=$tarball" >> "$GITHUB_OUTPUT"
 
-            ```sh
-            xattr -dr com.apple.quarantine /Applications/Cormux.app
-            ```
+      - name: Publish the release
+        if: steps.existing.outputs.released != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTES: ${{ steps.changes.outputs.notes }}
+        run: |
+          version="${{ steps.version.outputs.version }}"
+          notes="$RUNNER_TEMP/release-notes.md"
+          {
+            echo "## Changes"
+            echo
+            echo "$NOTES"
+            echo
+            echo "## Install"
+            echo
+            echo "Download the \`.dmg\`, open it, and drag Cormux to Applications. It needs macOS 13 or later and runs on Apple Silicon and Intel Macs."
+          } > "$notes"
+          gh release create "v$version" \
+            --title "Cormux v$version" \
+            --target "${{ github.sha }}" \
+            --notes-file "$notes" \
+            "${{ steps.bundle.outputs.dmg }}" \
+            "${{ steps.bundle.outputs.tarball }}"
+
+      - name: Remove signing credentials
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/AuthKey.p8"
