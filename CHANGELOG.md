@@ -8,6 +8,7 @@ Each GitHub release shows the bullets under its version's heading, such as `## 0
 - Phones pair by scanning a QR code in Settings. Each paired phone is listed there and can be removed, which disconnects it at once.
 - While the runner is on, Cormux keeps the Mac from going to sleep on its own, on mains power or above a battery level you set. Closing the lid still puts it to sleep.
 - While the runner is on, closing the window leaves Cormux running, with an item in the menu bar to open it again or quit. Agents keep working.
+- Cormux has a new app icon, and a matching one in the menu bar.
 
 ## 0.1.29
 
