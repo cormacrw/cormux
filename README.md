@@ -58,9 +58,13 @@ Agents can show their work visually: a local image or recording referenced in a 
 
 ## Releasing
 
-Every push to `main` runs `.github/workflows/release.yml`, but it only publishes a release when the version is new: if `v<version>` is already released, the run passes in seconds and builds nothing. So bump the version before merging `develop` into `main`, in all four places:
+`develop` and `main` are protected: changes land through pull requests, and CI's `check` job has to pass before one merges. Open PRs against `develop`.
 
-- `src-tauri/tauri.conf.json` (the version the workflow reads)
-- `src-tauri/Cargo.toml`
-- `src-tauri/Cargo.lock` (the `cormux` package entry)
-- `package.json`
+Releases are nightly. At 08:00 UTC (3am Eastern in winter, 4am in summer), `.github/workflows/nightly.yml` checks whether `develop` has changed since the last `v*` tag. If it has, it bumps the patch version with `scripts/bump-version.sh`, commits that to `develop` and fast-forwards `main` to it. The push to `main` runs `.github/workflows/release.yml`, which:
+
+- publishes the signed, notarized Mac app as a GitHub Release, with notes GitHub generates from the merged pull requests;
+- uploads the iPhone app to TestFlight with the same version, but only if `ios/` changed since the previous release.
+
+You can also start either workflow by hand from the Actions tab. A manual Release run can upload to TestFlight even when `ios/` hasn't changed.
+
+The version lives in four files, which `scripts/bump-version.sh` keeps in sync: `src-tauri/tauri.conf.json` (the one the workflows read), `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock` (the `cormux` package entry) and `package.json`. For a minor or major release, run `scripts/bump-version.sh 0.2.0` and merge that through a PR; the next nightly releases that version as it is instead of bumping the patch number.
