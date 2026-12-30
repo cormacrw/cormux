@@ -1,6 +1,6 @@
 # Changelog
 
-Each GitHub release shows the bullets under its version's heading, such as `## 0.1.10`, newest first. Add a section when you bump the version; the release workflow fails before building if the section is missing or empty.
+This file stops at 0.1.33. Releases are now published nightly, and their notes are generated from the merged pull requests; see the [GitHub releases](https://github.com/cormacrw/cormux/releases).
 
 ## 0.1.33
 

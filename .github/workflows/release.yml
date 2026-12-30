@@ -1,18 +1,29 @@
 name: Release
 
-# Every push to main publishes a GitHub Release for the version in
+# Every push to main (normally the Nightly workflow fast-forwarding it to
+# develop) publishes a GitHub Release for the version in
 # src-tauri/tauri.conf.json, unless a release for that version already exists.
-# Bump the version (tauri.conf.json and Cargo.toml) to cut a new one.
+# The iPhone app is uploaded to TestFlight with the same version, but only when
+# ios/ changed since the previous release.
 #
-# Signing and notarization need these repository secrets: APPLE_CERTIFICATE
+# Mac signing and notarization need these repository secrets: APPLE_CERTIFICATE
 # (base64 .p12 of the Developer ID Application certificate),
 # APPLE_CERTIFICATE_PASSWORD, KEYCHAIN_PASSWORD, and the App Store Connect API
 # key as APPLE_API_KEY (key ID), APPLE_API_ISSUER and APPLE_API_PRIVATE_KEY
-# (the .p8 contents).
+# (the .p8 contents). The iPhone app uses the same API key to upload (it needs
+# the App Manager role or higher) and KEYCHAIN_PASSWORD, plus
+# IOS_DISTRIBUTION_CERTIFICATE (base64 .p12 of the Apple Distribution
+# certificate), IOS_DISTRIBUTION_CERTIFICATE_PASSWORD and IOS_PROVISIONING_PROFILE
+# (base64 App Store provisioning profile for com.cormacrw.cormux.ios).
 on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      ios:
+        description: Upload the iPhone app to TestFlight even if ios/ hasn't changed
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -22,9 +33,51 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release:
+  plan:
     # Manual runs are allowed, but only from main.
     if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      desktop: ${{ steps.plan.outputs.desktop }}
+      ios: ${{ steps.plan.outputs.ios }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Decide what to release
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE_IOS: ${{ inputs.ios }}
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+          desktop=true
+          ios=false
+          if gh release view "v$version" >/dev/null 2>&1; then
+            echo "::notice::v$version is already released; bump the version to publish a new one."
+            desktop=false
+          else
+            previous=$(git describe --tags --abbrev=0 --match 'v*' HEAD 2>/dev/null || true)
+            if [ -z "$previous" ] || ! git diff --quiet "$previous" HEAD -- ios; then
+              ios=true
+            else
+              echo "ios/ hasn't changed since $previous, so TestFlight gets no new build."
+            fi
+          fi
+          if [ "$FORCE_IOS" = true ]; then
+            ios=true
+          fi
+          echo "desktop=$desktop" >> "$GITHUB_OUTPUT"
+          echo "ios=$ios" >> "$GITHUB_OUTPUT"
+
+  release:
+    needs: plan
+    if: needs.plan.outputs.desktop == 'true'
     runs-on: macos-latest
     env:
       # Signs as the Developer ID Application certificate in the APPLE_CERTIFICATE
@@ -33,70 +86,29 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Read version
-        id: version
-        run: echo "version=$(node -p "require('./src-tauri/tauri.conf.json').version")" >> "$GITHUB_OUTPUT"
-
-      - name: Skip if v${{ steps.version.outputs.version }} is already released
-        id: existing
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if gh release view "v${{ steps.version.outputs.version }}" >/dev/null 2>&1; then
-            echo "v${{ steps.version.outputs.version }} is already released; bump the version to publish a new one."
-            echo "released=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      # The release notes are the bullets under this version's heading in CHANGELOG.md.
-      - name: Read release notes from CHANGELOG.md
-        id: changes
-        if: steps.existing.outputs.released != 'true'
-        run: |
-          version="${{ steps.version.outputs.version }}"
-          notes=$(awk -v heading="## $version" '
-            $0 == heading { found = 1; next }
-            found && /^## / { exit }
-            found { print }
-          ' CHANGELOG.md | sed -e '/./,$!d')
-          if [ -z "$notes" ]; then
-            echo "::error::CHANGELOG.md has no notes under '## $version'. Add them before releasing."
-            exit 1
-          fi
-          {
-            echo "notes<<CHANGES_EOF"
-            echo "$notes"
-            echo "CHANGES_EOF"
-          } >> "$GITHUB_OUTPUT"
-
       - uses: pnpm/action-setup@v4
-        if: steps.existing.outputs.released != 'true'
 
       - uses: actions/setup-node@v4
-        if: steps.existing.outputs.released != 'true'
         with:
           node-version: 22
           cache: pnpm
 
       - uses: dtolnay/rust-toolchain@master
-        if: steps.existing.outputs.released != 'true'
         with:
           toolchain: 1.98.1
           targets: aarch64-apple-darwin,x86_64-apple-darwin
 
       - uses: swatinem/rust-cache@v2
-        if: steps.existing.outputs.released != 'true'
         with:
           workspaces: src-tauri -> target
 
       - name: Install frontend dependencies
-        if: steps.existing.outputs.released != 'true'
         run: pnpm install --frozen-lockfile
 
       # Puts the Developer ID Application certificate in a throwaway keychain so
       # codesign can find it, and writes the App Store Connect API key that
       # notarization logs in with. Both are removed at the end of the job.
       - name: Set up signing and notarization credentials
-        if: steps.existing.outputs.released != 'true'
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
@@ -127,7 +139,6 @@ jobs:
       # with the hardened runtime, notarizes it and staples the ticket.
       - name: Build, sign and notarize
         uses: tauri-apps/tauri-action@v1
-        if: steps.existing.outputs.released != 'true'
         env:
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
@@ -138,12 +149,11 @@ jobs:
       # then checks that macOS would accept both before anything is published.
       - name: Notarize the disk image and verify
         id: bundle
-        if: steps.existing.outputs.released != 'true'
         env:
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
         run: |
-          version="${{ steps.version.outputs.version }}"
+          version="${{ needs.plan.outputs.version }}"
           bundle=src-tauri/target/universal-apple-darwin/release/bundle
           app="$bundle/macos/Cormux.app"
           dmg="$bundle/dmg/Cormux_${version}_universal.dmg"
@@ -164,19 +174,15 @@ jobs:
           echo "dmg=$dmg" >> "$GITHUB_OUTPUT"
           echo "tarball=$tarball" >> "$GITHUB_OUTPUT"
 
+      # GitHub appends notes generated from the pull requests merged since the
+      # previous release after the install line.
       - name: Publish the release
-        if: steps.existing.outputs.released != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          NOTES: ${{ steps.changes.outputs.notes }}
         run: |
-          version="${{ steps.version.outputs.version }}"
+          version="${{ needs.plan.outputs.version }}"
           notes="$RUNNER_TEMP/release-notes.md"
           {
-            echo "## Changes"
-            echo
-            echo "$NOTES"
-            echo
             echo "## Install"
             echo
             echo "Download the \`.dmg\`, open it, and drag Cormux to Applications. It needs macOS 13 or later and runs on Apple Silicon and Intel Macs."
@@ -185,6 +191,7 @@ jobs:
             --title "Cormux v$version" \
             --target "${{ github.sha }}" \
             --notes-file "$notes" \
+            --generate-notes \
             "${{ steps.bundle.outputs.dmg }}" \
             "${{ steps.bundle.outputs.tarball }}"
 
@@ -193,3 +200,141 @@ jobs:
         run: |
           security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
           rm -f "$RUNNER_TEMP/AuthKey.p8"
+
+  ios:
+    needs: plan
+    if: needs.plan.outputs.ios == 'true'
+    runs-on: macos-latest
+    env:
+      TEAM_ID: VBQS4JYU7Y
+      BUNDLE_ID: com.cormacrw.cormux.ios
+    steps:
+      - uses: actions/checkout@v4
+
+      # The project needs Xcode 26 or later; use the newest release Xcode on the runner.
+      - name: Select Xcode
+        run: |
+          xcode=$(ls -d /Applications/Xcode_*.app | grep -vi beta | sort -V | tail -n1)
+          sudo xcode-select -s "$xcode"
+          xcodebuild -version
+
+      # Puts the Apple Distribution certificate in a throwaway keychain, installs
+      # the App Store provisioning profile, and writes the App Store Connect API
+      # key that the upload logs in with. All are removed at the end of the job.
+      - name: Set up signing and upload credentials
+        id: signing
+        env:
+          IOS_DISTRIBUTION_CERTIFICATE: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE }}
+          IOS_DISTRIBUTION_CERTIFICATE_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_PASSWORD }}
+          IOS_PROVISIONING_PROFILE: ${{ secrets.IOS_PROVISIONING_PROFILE }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+          APPLE_API_PRIVATE_KEY: ${{ secrets.APPLE_API_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          keychain="$RUNNER_TEMP/ios-signing.keychain-db"
+          certificate="$RUNNER_TEMP/distribution.p12"
+          echo "$IOS_DISTRIBUTION_CERTIFICATE" | base64 --decode > "$certificate"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$keychain"
+          security import "$certificate" -k "$keychain" -P "$IOS_DISTRIBUTION_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          rm "$certificate"
+          if ! security find-identity -v -p codesigning "$keychain" | grep -qF "Apple Distribution"; then
+            echo "::error::There's no Apple Distribution certificate in the IOS_DISTRIBUTION_CERTIFICATE secret."
+            security find-identity -v -p codesigning "$keychain"
+            exit 1
+          fi
+
+          profile="$RUNNER_TEMP/profile.mobileprovision"
+          echo "$IOS_PROVISIONING_PROFILE" | base64 --decode > "$profile"
+          security cms -D -i "$profile" > "$RUNNER_TEMP/profile.plist"
+          uuid=$(/usr/libexec/PlistBuddy -c 'Print :UUID' "$RUNNER_TEMP/profile.plist")
+          app_id=$(/usr/libexec/PlistBuddy -c 'Print :Entitlements:application-identifier' "$RUNNER_TEMP/profile.plist")
+          if [ "$app_id" != "$TEAM_ID.$BUNDLE_ID" ]; then
+            echo "::error::IOS_PROVISIONING_PROFILE is for $app_id, not $TEAM_ID.$BUNDLE_ID."
+            exit 1
+          fi
+          # Xcode 16 and later read profiles from the first folder, older ones from the second.
+          for dir in "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles" "$HOME/Library/MobileDevice/Provisioning Profiles"; do
+            mkdir -p "$dir"
+            cp "$profile" "$dir/$uuid.mobileprovision"
+          done
+          echo "profile=$uuid" >> "$GITHUB_OUTPUT"
+
+          key="$RUNNER_TEMP/AuthKey.p8"
+          printf '%s\n' "$APPLE_API_PRIVATE_KEY" > "$key"
+          echo "APPLE_API_KEY_PATH=$key" >> "$GITHUB_ENV"
+
+      # The project signs automatically with a development certificate for local
+      # runs. Switch only the app target's Release configuration to the
+      # distribution certificate and profile; overriding these on the xcodebuild
+      # command line would apply them to the Swift package targets too and fail.
+      - name: Sign the release build for distribution
+        env:
+          PROFILE: ${{ steps.signing.outputs.profile }}
+        run: |
+          set -euo pipefail
+          perl -0777 -pi -e '
+            s{(C00000000000000000000083 /\* Release \*/ = \{.*?\n\t\t\};)}{
+              my $block = $1;
+              $block =~ s/CODE_SIGN_IDENTITY = "Apple Development";/CODE_SIGN_IDENTITY = "Apple Distribution";/ or die "no CODE_SIGN_IDENTITY\n";
+              $block =~ s/CODE_SIGN_STYLE = Automatic;/CODE_SIGN_STYLE = Manual;/ or die "no CODE_SIGN_STYLE\n";
+              $block =~ s/PROVISIONING_PROFILE_SPECIFIER = "";/PROVISIONING_PROFILE_SPECIFIER = "$ENV{PROFILE}";/ or die "no PROVISIONING_PROFILE_SPECIFIER\n";
+              $block
+            }se or die "The app target'"'"'s Release configuration (C00000000000000000000083) is missing from project.pbxproj.\n";
+          ' ios/Cormux.xcodeproj/project.pbxproj
+          git diff --stat
+
+      # The build number is the UTC time, so each upload is higher than the last.
+      - name: Archive
+        run: |
+          set -euo pipefail
+          xcodebuild -project ios/Cormux.xcodeproj -scheme Cormux -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/Cormux.xcarchive" \
+            MARKETING_VERSION="${{ needs.plan.outputs.version }}" \
+            CURRENT_PROJECT_VERSION="$(date -u +%Y%m%d%H%M)" \
+            archive
+
+      - name: Upload to TestFlight
+        env:
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          PROFILE: ${{ steps.signing.outputs.profile }}
+        run: |
+          set -euo pipefail
+          options="$RUNNER_TEMP/export.plist"
+          cat > "$options" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>$TEAM_ID</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>signingCertificate</key><string>Apple Distribution</string>
+            <key>provisioningProfiles</key>
+            <dict><key>$BUNDLE_ID</key><string>$PROFILE</string></dict>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict>
+          </plist>
+          PLIST
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/Cormux.xcarchive" \
+            -exportOptionsPlist "$options" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -authenticationKeyPath "$APPLE_API_KEY_PATH" \
+            -authenticationKeyID "$APPLE_API_KEY" \
+            -authenticationKeyIssuerID "$APPLE_API_ISSUER"
+          echo "Uploaded Cormux ${{ needs.plan.outputs.version }} to TestFlight." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove signing credentials
+        if: always()
+        run: |
+          security delete-keychain "$RUNNER_TEMP/ios-signing.keychain-db" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/AuthKey.p8" "$RUNNER_TEMP/profile.mobileprovision" "$RUNNER_TEMP/profile.plist"
+          rm -f "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/${{ steps.signing.outputs.profile }}.mobileprovision" \
+            "$HOME/Library/MobileDevice/Provisioning Profiles/${{ steps.signing.outputs.profile }}.mobileprovision"

@@ -1,0 +1,67 @@
+name: Nightly
+
+# Every night that develop has changed since the last release, bumps the patch
+# version on develop and fast-forwards main to it. That push to main starts the
+# Release workflow, which publishes the Mac app and, when ios/ changed, uploads
+# the iPhone app to TestFlight.
+#
+# Pushes over SSH with the RELEASE_DEPLOY_KEY secret, the private half of the
+# repository's "Nightly release" deploy key (write access). That key is the only
+# thing allowed to bypass the branch rules on develop and main, and unlike
+# GITHUB_TOKEN, a push made with a deploy key starts other workflows.
+on:
+  schedule:
+    # GitHub's cron runs on UTC: 3am Eastern in winter, 4am in summer.
+    - cron: '0 8 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: develop
+          fetch-depth: 0
+          ssh-key: ${{ secrets.RELEASE_DEPLOY_KEY }}
+
+      - name: Release develop if it changed
+        run: |
+          set -euo pipefail
+          last=$(git tag --list 'v*' --sort=-v:refname | head -n1)
+          if [ -n "$last" ] && git diff --quiet "$last" HEAD; then
+            echo "Nothing has changed since $last."
+            exit 0
+          fi
+
+          read_version() { node -p "require('./src-tauri/tauri.conf.json').version"; }
+          version=$(read_version)
+          # A version bumped by hand and not yet released ships as is.
+          if git rev-parse --quiet --verify "refs/tags/v$version" >/dev/null; then
+            scripts/bump-version.sh
+            version=$(read_version)
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit --quiet --all --message "Bump version to $version."
+            # A PR merged since the checkout rejects the push; replay the bump on top of it.
+            for attempt in 1 2 3; do
+              git push origin HEAD:develop && break
+              [ "$attempt" = 3 ] && exit 1
+              git pull --rebase origin develop
+            done
+          fi
+
+          if [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ]; then
+            echo "::error::main is already at develop but v$version isn't released. Check the last Release run on main and re-run it."
+            exit 1
+          fi
+          # Fast-forward only: this fails if main has commits that develop doesn't.
+          git push origin HEAD:main
+          echo "Pushed $(git rev-parse --short HEAD) to main; the Release workflow publishes v$version." >> "$GITHUB_STEP_SUMMARY"
