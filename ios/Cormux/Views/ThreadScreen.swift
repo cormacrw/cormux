@@ -3,8 +3,10 @@ import SwiftUI
 struct ThreadScreen: View {
     let threadId: String
     @Environment(RunnerClient.self) private var client
+    @Environment(Router.self) private var router
     @Environment(\.theme) private var theme
     @State private var actionsOpen = false
+    @State private var model: String?
 
     private var summary: ThreadSummary? { client.home?.thread(threadId) }
 
@@ -20,7 +22,10 @@ struct ThreadScreen: View {
                             .font(.headline)
                             .lineLimit(1)
                         if let summary {
-                            Text("\(summary.repoName), \(EngineName.display(summary.engine))")
+                            Text(
+                                ([summary.repoName, EngineName.display(summary.engine)] + (model.map { [$0] } ?? []))
+                                    .joined(separator: " · ")
+                            )
                                 .font(.caption)
                                 .foregroundStyle(theme.secondary)
                                 .lineLimit(1)
@@ -39,12 +44,25 @@ struct ThreadScreen: View {
             }
             .toolbar(.hidden, for: .bottomBar)
             .sheet(isPresented: $actionsOpen) {
-                if let summary { ThreadActionsSheet(thread: summary) }
+                if let summary {
+                    ThreadActionsSheet(thread: summary) {
+                        actionsOpen = false
+                        router.path.removeAll { $0 == .thread(threadId) }
+                    }
+                }
             }
             .task(id: threadId) {
+                client.markSeen(threadId)
                 await store.open()
             }
-            .onDisappear { store.close() }
+            .task(id: threadId) {
+                model = await client.modelName(threadId: threadId)
+            }
+            .onDisappear {
+                // What arrived while it was open has been read too.
+                client.markSeen(threadId)
+                store.close()
+            }
     }
 }
 
@@ -58,6 +76,9 @@ private struct ConversationView: View {
     private var working: Bool { (summary?.status.isWorking ?? false) && summary?.need == nil }
 
     private static let bottom = "bottom"
+    /// The thread is being put at its end, and then has been. Until it has, the top of what's
+    /// loaded is on screen only because nothing is laid out yet, and no earlier page is read.
+    @State private var placing = false
     @State private var placed = false
     @State private var endTick = 0
 
@@ -80,7 +101,10 @@ private struct ConversationView: View {
                     if store.hasOlder {
                         ProgressView()
                             .frame(maxWidth: .infinity)
-                            .onAppear { loadOlder(proxy) }
+                            // Named for the page above it, so each page gets a marker of its own
+                            // to appear; one marker kept across pages only ever appears once.
+                            .id("older-\(store.items.first?.id ?? "")")
+                            .onAppear { reachedTop(proxy) }
                     }
                     ForEach(store.items) { item in
                         TimelineRow(
@@ -110,6 +134,7 @@ private struct ConversationView: View {
             }
             .conversationAnchors()
             .scrollsToEnd(on: endTick)
+            .loadsOlderNearTop(enabled: placed && store.hasOlder, loading: store.loadingOlder) { loadOlder(proxy) }
             .scrollDismissesKeyboard(.interactively)
             .overlay { emptyState }
             // The keyboard takes half the screen; keep the end of the conversation above it.
@@ -119,8 +144,8 @@ private struct ConversationView: View {
             // The anchors above don't always hold when the first page lands after the view is
             // laid out, so a thread is put at its end once, by hand.
             .onChange(of: store.items.isEmpty, initial: true) { _, empty in
-                guard !empty, !placed else { return }
-                placed = true
+                guard !empty, !placing else { return }
+                placing = true
                 Task { @MainActor in
                     // Rows are laid out as they come on screen, so the first jump lands on a
                     // guess; the later ones land on the real end.
@@ -128,6 +153,9 @@ private struct ConversationView: View {
                         try? await Task.sleep(nanoseconds: UInt64(pause) * 1_000_000)
                         toEnd(proxy, animated: false)
                     }
+                    // Only now is the top of what's loaded somewhere the reader scrolled to.
+                    try? await Task.sleep(nanoseconds: 300_000_000)
+                    placed = true
                 }
             }
             .onChange(of: store.sending) { _, sending in
@@ -144,8 +172,27 @@ private struct ConversationView: View {
                         toEnd(proxy)
                     }
                 }
+                .background(alignment: .bottom) { composerFade }
             }
         }
+    }
+
+    /// Quietens the conversation as it passes behind the composer: it fades into the page from
+    /// a little above the field, so the glass has something calm under it.
+    private var composerFade: some View {
+        let page = theme.pageEnd
+        return LinearGradient(
+            stops: [
+                .init(color: page.opacity(0), location: 0),
+                .init(color: page.opacity(0.8), location: 0.4),
+                .init(color: page, location: 1),
+            ],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+        .padding(.top, -36)
+        .ignoresSafeArea(edges: .bottom)
+        .allowsHitTesting(false)
     }
 
     private func sentIsShown(_ text: String) -> Bool {
@@ -181,12 +228,23 @@ private struct ConversationView: View {
         }
     }
 
-    /// Reads a page back and keeps the row that was on top where it was.
+    /// The marker above the oldest row came on screen. From iOS 18 the scroll view says when
+    /// the reader nears the top, which doesn't wait for the marker.
+    private func reachedTop(_ proxy: ScrollViewProxy) {
+        if #available(iOS 18.0, *) { return }
+        guard placed else { return }
+        loadOlder(proxy)
+    }
+
+    /// Reads a page back and keeps the reader where they were. From iOS 18 the scroll view
+    /// holds its distance from the end as rows arrive above; before that, the row that was on
+    /// top is put back there.
     private func loadOlder(_ proxy: ScrollViewProxy) {
         guard !store.loadingOlder else { return }
         let top = store.items.first?.id
         Task {
             await store.loadOlder()
+            if #available(iOS 18.0, *) { return }
             if let top { proxy.scrollTo(top, anchor: .top) }
         }
     }
@@ -205,7 +263,7 @@ private struct TimelineRow: View {
         case .reply(let text):
             ReplyView(text: text, streaming: streaming, workdir: workdir)
         case .thought(let text):
-            DisclosureGroup {
+            Expandable {
                 Text(text)
                     .font(.subheadline)
                     .foregroundStyle(theme.secondary)
@@ -216,7 +274,6 @@ private struct TimelineRow: View {
                     .font(.subheadline)
                     .foregroundStyle(theme.secondary)
             }
-            .tint(theme.secondary)
         case .toolRun(let steps):
             ToolRunRow(steps: steps, active: streaming)
         case .worked(let startedAtMs):
@@ -273,12 +330,11 @@ private struct ToolRunRow: View {
     let steps: [RunStep]
     let active: Bool
     @Environment(\.theme) private var theme
-    @State private var open = false
 
     private var failed: Bool { steps.contains { $0.status == .failed } }
 
     var body: some View {
-        DisclosureGroup(isExpanded: $open) {
+        Expandable {
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(steps) { step in
                     StepLine(step: step, depth: 0)
@@ -300,7 +356,29 @@ private struct ToolRunRow: View {
                     .multilineTextAlignment(.leading)
             }
         }
-        .tint(theme.secondary)
+    }
+}
+
+/// A line that opens to show more when tapped, with no chevron to say so.
+private struct Expandable<Label: View, Content: View>: View {
+    @ViewBuilder var content: () -> Content
+    @ViewBuilder var label: () -> Label
+    @State private var open = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                withAnimation(.snappy) { open.toggle() }
+            } label: {
+                label()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(open ? "Expanded" : "Collapsed")
+            .accessibilityHint(open ? "Collapses" : "Expands")
+            if open { content() }
+        }
     }
 }
 
@@ -372,14 +450,16 @@ private struct PlanCard: View {
 }
 
 /// What the design's thread sheet shows that the runner can do: the thread's facts, copying
-/// its branch, and stopping the agent.
+/// its branch, stopping the agent, and deleting the thread.
 struct ThreadActionsSheet: View {
     let thread: ThreadSummary
+    var onDeleted: () -> Void
     @Environment(RunnerClient.self) private var client
     @Environment(\.dismiss) private var dismiss
     @Environment(\.theme) private var theme
     @State private var copied = false
     @State private var failure: String?
+    @State private var deleting: ThreadSummary?
 
     var body: some View {
         NavigationStack {
@@ -415,8 +495,17 @@ struct ThreadActionsSheet: View {
                 } footer: {
                     if let failure { Text(failure).foregroundStyle(.red) }
                 }
+                Section {
+                    Button(role: .destructive) {
+                        deleting = thread
+                    } label: {
+                        Label("Delete thread…", systemImage: "trash")
+                            .foregroundStyle(.red)
+                    }
+                }
             }
             .tint(.primary)
+            .deletesThread($deleting) { _ in onDeleted() }
             .navigationTitle("Thread")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

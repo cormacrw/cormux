@@ -5,13 +5,16 @@ struct ThreadListView: View {
     @Environment(Router.self) private var router
     @Environment(\.theme) private var theme
     @AppStorage(Prefs.workingOpen) private var workingOpen = true
+    @AppStorage(Prefs.snoozedOpen) private var snoozedOpen = false
     @State private var query = ""
     @State private var answering: ApprovalTarget?
     @State private var denying: ApprovalTarget?
     @State private var failure: String?
+    @State private var deleting: ThreadSummary?
 
     var body: some View {
         content
+            .deletesThread($deleting)
             .scrollContentBackground(.hidden)
             .background(theme.grouped.ignoresSafeArea())
             .navigationTitle("Threads")
@@ -66,57 +69,10 @@ struct ThreadListView: View {
     @ViewBuilder
     private var content: some View {
         if let home = client.home?.matching(query) {
-            List {
-                if home.waiting.isEmpty {
-                    Section {
-                        Text(query.isEmpty ? "Nothing needs you right now." : "No waiting threads match.")
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, alignment: .center)
-                            .padding(.vertical, 20)
-                            .listRowBackground(Color.clear)
-                    }
-                } else {
-                    Section {
-                        ForEach(home.waiting) { thread in
-                            row(thread)
-                        }
-                    }
-                }
-                if !home.working.isEmpty {
-                    Section {
-                        if workingOpen {
-                            ForEach(home.working) { thread in
-                                row(thread)
-                            }
-                        }
-                    } header: {
-                        Button {
-                            withAnimation(.snappy) { workingOpen.toggle() }
-                        } label: {
-                            HStack(spacing: 6) {
-                                Text("Working")
-                                    .font(.headline)
-                                    .foregroundStyle(.primary)
-                                Text("\(home.working.count)")
-                                    .font(.body)
-                                    .foregroundStyle(.secondary)
-                                Spacer()
-                                Image(systemName: "chevron.down")
-                                    .font(.subheadline.weight(.bold))
-                                    .rotationEffect(.degrees(workingOpen ? 0 : -90))
-                            }
-                            .textCase(nil)
-                            .contentShape(Rectangle())
-                        }
-                        .accessibilityLabel("Working, \(home.working.count)")
-                        .accessibilityValue(workingOpen ? "Expanded" : "Collapsed")
-                    }
-                }
+            // Ticks so a snooze that runs out while the list is up brings its thread back.
+            TimelineView(.periodic(from: .now, by: 30)) { context in
+                list(home, nowMs: context.date.timeIntervalSince1970 * 1000)
             }
-            .listStyle(.insetGrouped)
-            .contentMargins(.top, 8, for: .scrollContent)
-            .animation(.snappy, value: home.waiting.map(\.id))
-            .animation(.snappy, value: home.working.map(\.id))
         } else if client.link == .connecting || client.link == .connected {
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -132,16 +88,149 @@ struct ThreadListView: View {
         }
     }
 
-    private func row(_ thread: ThreadSummary) -> some View {
+    private func list(_ home: HomeModel, nowMs: Double) -> some View {
+        let until = client.snoozedUntilMs
+        let waiting = Snooze.split(home.waiting, until: until, nowMs: nowMs).awake
+        let working = Snooze.split(home.working, until: until, nowMs: nowMs).awake
+        let snoozed = Snooze.split(home.all, until: until, nowMs: nowMs).snoozed
+        let unread = waiting.filter(client.isUnread)
+        let read = waiting.filter { !client.isUnread($0) }
+        return List {
+            if waiting.isEmpty {
+                Section {
+                    Text(query.isEmpty ? "Nothing needs you right now." : "No waiting threads match.")
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .padding(.vertical, 20)
+                        .listRowBackground(Color.clear)
+                }
+            }
+            if !unread.isEmpty {
+                Section {
+                    ForEach(unread) { thread in
+                        row(thread)
+                    }
+                } header: {
+                    sectionTitle("Unread", count: unread.count)
+                }
+            }
+            if !read.isEmpty {
+                Section {
+                    ForEach(read) { thread in
+                        row(thread)
+                    }
+                } header: {
+                    // Alone, the list needs no name.
+                    if !unread.isEmpty { sectionTitle("Earlier", count: read.count) }
+                }
+            }
+            if !working.isEmpty {
+                Section {
+                    if workingOpen {
+                        ForEach(working) { thread in
+                            row(thread)
+                        }
+                    }
+                } header: {
+                    Button {
+                        withAnimation(.snappy) { workingOpen.toggle() }
+                    } label: {
+                        HStack(spacing: 6) {
+                            sectionTitle("Working", count: working.count)
+                            Spacer()
+                            Image(systemName: "chevron.down")
+                                .font(.subheadline.weight(.bold))
+                                .rotationEffect(.degrees(workingOpen ? 0 : -90))
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Working, \(working.count)")
+                    .accessibilityValue(workingOpen ? "Expanded" : "Collapsed")
+                }
+            }
+            if !snoozed.isEmpty {
+                Section {
+                    if snoozedOpen {
+                        ForEach(snoozed) { thread in
+                            row(thread, snoozedUntilMs: until[thread.id])
+                        }
+                    }
+                } header: {
+                    Button {
+                        withAnimation(.snappy) { snoozedOpen.toggle() }
+                    } label: {
+                        HStack(spacing: 6) {
+                            sectionTitle("Snoozed", count: snoozed.count)
+                            Spacer()
+                            Image(systemName: "chevron.down")
+                                .font(.subheadline.weight(.bold))
+                                .rotationEffect(.degrees(snoozedOpen ? 0 : -90))
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Snoozed, \(snoozed.count)")
+                    .accessibilityValue(snoozedOpen ? "Expanded" : "Collapsed")
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .contentMargins(.top, 8, for: .scrollContent)
+        .animation(.snappy, value: unread.map(\.id))
+        .animation(.snappy, value: read.map(\.id))
+        .animation(.snappy, value: working.map(\.id))
+        .animation(.snappy, value: snoozed.map(\.id))
+    }
+
+    private func sectionTitle(_ title: String, count: Int) -> some View {
+        HStack(spacing: 6) {
+            Text(title)
+                .font(.headline)
+                .foregroundStyle(.primary)
+            Text("\(count)")
+                .font(.body)
+                .foregroundStyle(.secondary)
+        }
+        .textCase(nil)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func row(_ thread: ThreadSummary, snoozedUntilMs: Double? = nil) -> some View {
         Button {
             router.open(thread: thread.id)
         } label: {
-            ThreadRowView(thread: thread)
+            ThreadRowView(thread: thread, snoozedUntilMs: snoozedUntilMs)
         }
         .buttonStyle(.plain)
         .listRowBackground(rowBackground(thread))
-        .swipeActions(edge: .leading, allowsFullSwipe: false) {
-            leadingAction(thread)
+        // A full swipe right puts the thread away, or brings a snoozed one back.
+        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+            if snoozedUntilMs != nil {
+                Button {
+                    withAnimation(.snappy) { client.unsnooze(thread.id) }
+                } label: {
+                    Label("Unsnooze", systemImage: "bell")
+                }
+                .tint(.indigo)
+            } else {
+                Button {
+                    withAnimation(.snappy) { client.snooze(thread.id) }
+                } label: {
+                    Label("Snooze", systemImage: "moon.zzz")
+                }
+                .tint(.indigo)
+                leadingAction(thread)
+            }
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            // No destructive role: that takes the row away before the question is answered.
+            Button {
+                deleting = thread
+            } label: {
+                Label("Delete", systemImage: "trash")
+            }
+            .tint(.red)
         }
     }
 
@@ -208,6 +297,8 @@ struct ThreadListView: View {
 
 struct ThreadRowView: View {
     let thread: ThreadSummary
+    /// When a snoozed thread comes back; its row says that where its age would be.
+    var snoozedUntilMs: Double?
     @Environment(\.theme) private var theme
 
     private var urgent: Bool {
@@ -218,66 +309,60 @@ struct ThreadRowView: View {
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Group {
-                if thread.isWaiting {
-                    Circle()
-                        .fill(Color.orange)
-                        .frame(width: 10, height: 10)
-                        .padding(.top, 6)
-                        .accessibilityHidden(true)
-                } else {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(thread.title)
+                    .font(.headline)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                if let snoozedUntilMs {
+                    Text(Date(timeIntervalSince1970: snoozedUntilMs / 1000), style: .time)
+                        .font(.subheadline)
+                        .foregroundStyle(theme.secondary)
+                } else if thread.isWaiting {
+                    TimelineView(.periodic(from: .now, by: 30)) { context in
+                        Text(WaitLabel.since(thread.lastActivityMs, now: context.date))
+                            .font(.subheadline)
+                            .foregroundStyle(theme.secondary)
+                    }
+                } else if thread.status.isWorking {
                     ProgressView()
                         .controlSize(.small)
-                        .padding(.top, 1)
+                        .accessibilityLabel("Working")
                 }
             }
-            .frame(width: 18)
-
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(thread.title)
-                        .font(.headline)
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
-                    if thread.isWaiting {
-                        TimelineView(.periodic(from: .now, by: 30)) { context in
-                            Text(WaitLabel.since(thread.lastActivityMs, now: context.date))
-                                .font(.subheadline)
-                                .foregroundStyle(theme.secondary)
-                        }
-                    }
-                }
-                Text(thread.stateText)
+            if let note = thread.listNote {
+                Text(note)
                     .font(.subheadline)
                     .foregroundStyle(urgent ? theme.attentionText : theme.secondary)
-                if case .approval(let row) = thread.need, let what = row.payload?.what, !what.isEmpty {
-                    Text(what)
-                        .font(.footnote.monospaced())
-                        .lineLimit(3)
-                }
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Image(systemName: "arrow.triangle.branch")
-                        .font(.caption)
-                        .frame(width: 16)
-                        .accessibilityHidden(true)
-                    Text(thread.branch)
-                        .font(.footnote.monospaced())
-                        .lineLimit(2)
-                }
-                .foregroundStyle(theme.secondary)
-                .padding(.top, 4)
-                HStack(spacing: 6) {
-                    RepoBadge(name: thread.repoName, size: 16)
-                    Text(thread.repoName)
-                    Text("·").accessibilityHidden(true)
-                    EngineMark(engine: thread.engine, size: 14)
-                    Text(EngineName.display(thread.engine))
-                }
-                .font(.footnote)
-                .foregroundStyle(theme.secondary)
-                .lineLimit(1)
             }
+            if case .approval(let row) = thread.need, let what = row.payload?.what, !what.isEmpty {
+                Text(what)
+                    .font(.footnote.monospaced())
+                    .lineLimit(3)
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: "arrow.triangle.branch")
+                    .font(.caption)
+                    .frame(width: 16)
+                    .accessibilityHidden(true)
+                Text(thread.branch)
+                    .font(.footnote.monospaced())
+                    .lineLimit(2)
+            }
+            .foregroundStyle(theme.secondary)
+            .padding(.top, 4)
+            HStack(spacing: 6) {
+                RepoBadge(name: thread.repoName, size: 16)
+                Text(thread.repoName)
+                Text("·").accessibilityHidden(true)
+                EngineMark(engine: thread.engine, size: 14)
+                Text(EngineName.display(thread.engine))
+            }
+            .font(.footnote)
+            .foregroundStyle(theme.secondary)
+            .lineLimit(1)
+            .padding(.top, 4)
         }
         .padding(.vertical, 4)
         .contentShape(Rectangle())

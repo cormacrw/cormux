@@ -20,7 +20,7 @@ Cormux drives the agent CLIs you already have installed and signed in to: [Claud
 
 ## Remote runner
 
-Settings › Remote turns on a small server inside Cormux that a phone can reach over your [Tailscale](https://tailscale.com) network, to supervise agents away from the desk. It listens only on the Mac's Tailscale address, and only phones paired by scanning the QR code in Settings can connect. While it's on, Cormux keeps the Mac from sleeping on its own (above a battery level you set) and stays running in the menu bar when its window is closed. It is off by default, and the phone app that uses it isn't built yet; [`product/features/30-remote-runner.md`](product/features/30-remote-runner.md) describes the runner and its API.
+Settings › Remote turns on a small server inside Cormux that a phone can reach over your [Tailscale](https://tailscale.com) network, to supervise agents away from the desk. It listens only on the Mac's Tailscale address, and only phones paired by scanning the QR code in Settings can connect. While it's on, Cormux keeps the Mac from sleeping on its own (above a battery level you set) and stays running in the menu bar when its window is closed. It is off by default. The iPhone app that uses it is in [`ios/`](ios/README.md), to build with Xcode; [`product/features/30-remote-runner.md`](product/features/30-remote-runner.md) describes the runner and its API.
 
 ## Stack
 

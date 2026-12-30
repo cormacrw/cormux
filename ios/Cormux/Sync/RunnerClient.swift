@@ -44,6 +44,14 @@ final class RunnerClient {
     /// Approvals answered here or found already answered, until the snapshot says so itself.
     private(set) var settled: [String: Settlement] = [:]
 
+    /// When each thread was last open on this phone, in ms.
+    private(set) var seenAtMs: [String: Double] = [:]
+    /// When this phone first read the list: what a thread never opened here is unread since.
+    private(set) var seenBaselineMs: Double = 0
+
+    /// When each snoozed thread comes back, in ms.
+    private(set) var snoozedUntilMs: [String: Double] = [:]
+
     @ObservationIgnored private let tokens: TokenStore
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var sync = SnapshotSync()
@@ -57,6 +65,9 @@ final class RunnerClient {
     @ObservationIgnored let media = MediaResolver()
 
     private static let pairingKey = "pairing"
+    private static let seenKey = "seenThreads"
+    private static let seenBaselineKey = "seenBaseline"
+    private static let snoozedKey = "snoozedThreads"
 
     init(tokens: TokenStore = KeychainTokenStore(), defaults: UserDefaults = .standard) {
         self.tokens = tokens
@@ -70,6 +81,9 @@ final class RunnerClient {
             pairing = saved
             link = .connecting
         }
+        if let saved = defaults.dictionary(forKey: Self.seenKey) as? [String: Double] { seenAtMs = saved }
+        seenBaselineMs = defaults.double(forKey: Self.seenBaselineKey)
+        if let saved = defaults.dictionary(forKey: Self.snoozedKey) as? [String: Double] { snoozedUntilMs = saved }
     }
 
     #if DEBUG
@@ -141,6 +155,12 @@ final class RunnerClient {
 
     private func resetState() {
         home = nil
+        seenAtMs = [:]
+        seenBaselineMs = 0
+        defaults.removeObject(forKey: Self.seenKey)
+        defaults.removeObject(forKey: Self.seenBaselineKey)
+        snoozedUntilMs = [:]
+        defaults.removeObject(forKey: Self.snoozedKey)
         settled = [:]
         sync = SnapshotSync()
         backoff.reset()
@@ -323,6 +343,20 @@ final class RunnerClient {
         }
         guard model != home else { return }
         home = model
+        if seenBaselineMs == 0 {
+            seenBaselineMs = Date().timeIntervalSince1970 * 1000
+            defaults.set(seenBaselineMs, forKey: Self.seenBaselineKey)
+        }
+        // Threads that are gone take their record with them.
+        let live = Set(model.all.map(\.id))
+        if seenAtMs.keys.contains(where: { !live.contains($0) }) {
+            seenAtMs = seenAtMs.filter { live.contains($0.key) }
+            defaults.set(seenAtMs, forKey: Self.seenKey)
+        }
+        // So do snoozes, and ones that have run out.
+        let now = Date().timeIntervalSince1970 * 1000
+        let kept = snoozedUntilMs.filter { live.contains($0.key) && $0.value > now }
+        if kept.count != snoozedUntilMs.count { saveSnoozes(kept) }
         for (threadId, store) in stores {
             store.approvalsChanged(model.approvalsByThread[threadId] ?? [])
         }
@@ -356,6 +390,45 @@ final class RunnerClient {
         }
     }
 
+    /// The thread is open on this phone, or just was: what it holds so far has been read.
+    func markSeen(_ threadId: String) {
+        let now = Date().timeIntervalSince1970 * 1000
+        seenAtMs[threadId] = max(now, home?.thread(threadId)?.lastActivityMs ?? 0)
+        defaults.set(seenAtMs, forKey: Self.seenKey)
+    }
+
+    /// Puts the thread away for `Snooze.durationMs`.
+    func snooze(_ threadId: String) {
+        var next = snoozedUntilMs
+        next[threadId] = Date().timeIntervalSince1970 * 1000 + Snooze.durationMs
+        saveSnoozes(next)
+    }
+
+    /// Brings a snoozed thread back now. Sending it a message does too.
+    func unsnooze(_ threadId: String) {
+        guard snoozedUntilMs[threadId] != nil else { return }
+        var next = snoozedUntilMs
+        next[threadId] = nil
+        saveSnoozes(next)
+    }
+
+    private func saveSnoozes(_ next: [String: Double]) {
+        snoozedUntilMs = next
+        defaults.set(next, forKey: Self.snoozedKey)
+    }
+
+    func isUnread(_ thread: ThreadSummary) -> Bool {
+        thread.isUnread(seenAtMs: seenAtMs[thread.id], baselineMs: seenBaselineMs)
+    }
+
+    /// The name of the model the thread is on, as the Mac's picker shows it.
+    func modelName(threadId: String) async -> String? {
+        guard let api, let models = try? await api.threadModels(threadId: threadId),
+              let current = models.current
+        else { return nil }
+        return models.options.first { $0.id == current }?.label ?? current
+    }
+
     func createThread(_ input: CreateWorkspaceInput) async throws -> CreatedThread {
         guard let api else { throw RunnerError.unauthorized }
         let created = try await api.createThread(input)
@@ -366,6 +439,18 @@ final class RunnerClient {
     func stop(threadId: String) async throws {
         guard let api else { throw RunnerError.unauthorized }
         try await api.stop(threadId: threadId)
+    }
+
+    func deletePreview(threadId: String) async throws -> TeardownPreview {
+        guard let api else { throw RunnerError.unauthorized }
+        return try await api.teardownPreview(threadId: threadId)
+    }
+
+    /// Deletes the thread on the Mac, branch and all if the Mac's preview said so.
+    func delete(threadId: String, deleteBranch: Bool) async throws {
+        guard let api else { throw RunnerError.unauthorized }
+        try await api.teardown(threadId: threadId, deleteBranch: deleteBranch)
+        refresh()
     }
 
     // MARK: Approvals and questions

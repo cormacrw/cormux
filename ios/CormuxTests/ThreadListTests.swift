@@ -40,7 +40,7 @@ final class ThreadListTests: XCTestCase {
         return try Fixture.parse(Snapshot.self, json(body))
     }
 
-    func testWaitingComesFirstLongestWaitFirst() throws {
+    func testWaitingComesFirstMostRecentFirst() throws {
         let home = HomeModel(snapshot: try snapshot(
             threads: [
                 ("recent", "w1", "idle", 3000),
@@ -50,23 +50,56 @@ final class ThreadListTests: XCTestCase {
             ],
             needing: ["w1", "w3", "w4"]
         ))
-        XCTAssertEqual(home.waiting.map(\.id), ["oldest", "middle", "recent"])
+        XCTAssertEqual(home.waiting.map(\.id), ["recent", "middle", "oldest"])
         XCTAssertEqual(home.working.map(\.id), ["working"])
         XCTAssertEqual(home.waiting.first?.need, .finished)
         XCTAssertNil(home.working.first?.need)
     }
 
-    func testAThreadStoppedOnAnAnswerComesBeforeOnesThatOnlyFinished() throws {
+    func testAWaitingThreadIsUnreadUntilItHasBeenOpenedSinceItMoved() throws {
         let home = HomeModel(snapshot: try snapshot(
-            threads: [
-                ("old", "w1", "idle", 1000),
-                ("asking", "w2", "running", 5000),
-                ("approving", "w3", "running", 4000),
-            ],
-            needing: ["w1", "w2", "w3"],
-            pending: [("a1", "approving", false), ("q1", "asking", true)]
+            threads: [("moved", "w1", "idle", 3000), ("busy", "w2", "running", 9000)],
+            needing: ["w1"]
         ))
-        XCTAssertEqual(home.waiting.map(\.id), ["approving", "asking", "old"])
+        let moved = try XCTUnwrap(home.waiting.first)
+        XCTAssertTrue(moved.isUnread(seenAtMs: 2000, baselineMs: 0))
+        XCTAssertFalse(moved.isUnread(seenAtMs: 3000, baselineMs: 0))
+        // Never opened here: unread only if it moved after the phone first read the list.
+        XCTAssertTrue(moved.isUnread(seenAtMs: nil, baselineMs: 2500))
+        XCTAssertFalse(moved.isUnread(seenAtMs: nil, baselineMs: 5000))
+        // A working thread isn't waiting to be read.
+        XCTAssertFalse(try XCTUnwrap(home.working.first).isUnread(seenAtMs: nil, baselineMs: 0))
+    }
+
+    func testTheListOnlyNamesAStateItsSectionsDont() throws {
+        let home = HomeModel(snapshot: try snapshot(
+            threads: [("done", "w1", "idle", 1), ("busy", "w2", "running", 2), ("asking", "w3", "running", 3)],
+            needing: ["w1", "w3"],
+            pending: [("a1", "asking", false)]
+        ))
+        XCTAssertNil(home.thread("done")?.listNote)
+        XCTAssertNil(home.thread("busy")?.listNote)
+        XCTAssertEqual(home.thread("asking")?.listNote, "Wants your approval")
+    }
+
+    func testTextComingBackAfterASendIsToldFromNewTyping() {
+        XCTAssertTrue(Composer.isEcho("Please check the tests", of: "Please check the tests"))
+        XCTAssertTrue(Composer.isEcho("Please check the test's", of: "Please check the tests"))
+        XCTAssertFalse(Composer.isEcho("A", of: "Please check the tests"))
+        XCTAssertFalse(Composer.isEcho("And then", of: "Please check the tests"))
+    }
+
+    func testSnoozedThreadsLeaveTheListUntilTheirTimeIsUp() throws {
+        let home = HomeModel(snapshot: try snapshot(
+            threads: [("a", "w1", "idle", 3), ("b", "w2", "idle", 2), ("c", "w3", "idle", 1)],
+            needing: ["w1", "w2", "w3"]
+        ))
+        let until: [String: Double] = ["a": 9000, "c": 5000, "b": 1000]
+        let split = Snooze.split(home.waiting, until: until, nowMs: 2000)
+        // b's snooze ran out; the others come back soonest first.
+        XCTAssertEqual(split.awake.map(\.id), ["b"])
+        XCTAssertEqual(split.snoozed.map(\.id), ["c", "a"])
+        XCTAssertEqual(Snooze.durationMs, 3 * 60 * 60 * 1000)
     }
 
     func testTheMacDecidesWhichWorkspacesNeedTheUser() throws {
@@ -85,13 +118,13 @@ final class ThreadListTests: XCTestCase {
             needing: ["w1", "w2"],
             pending: [("a1", "t1", false), ("q1", "t2", true)]
         ))
-        XCTAssertEqual(home.waiting.map(\.id), ["t2", "t1"])
-        guard case .question(let question)? = home.waiting[0].need,
-              case .approval(let approval)? = home.waiting[1].need
-        else { return XCTFail("expected a question then an approval") }
+        XCTAssertEqual(home.waiting.map(\.id), ["t1", "t2"])
+        guard case .approval(let approval)? = home.waiting[0].need,
+              case .question(let question)? = home.waiting[1].need
+        else { return XCTFail("expected an approval then a question") }
         XCTAssertEqual(question.id, "q1")
         XCTAssertEqual(approval.id, "a1")
-        XCTAssertEqual(home.waiting[1].stateText, "Wants your approval")
+        XCTAssertEqual(home.waiting[0].stateText, "Wants your approval")
         XCTAssertEqual(home.approvalsByThread["t1"]?.map(\.id), ["a1"])
     }
 
@@ -113,7 +146,7 @@ final class ThreadListTests: XCTestCase {
             needing: ["w1", "w2"],
             lifecycles: ["w1": "provisioningFailed", "w2": "paused"]
         ))
-        XCTAssertEqual(home.waiting.map(\.need), [.setupFailed, .paused])
+        XCTAssertEqual(home.waiting.map(\.need), [.paused, .setupFailed])
     }
 
     func testSearchFiltersBothSections() throws {
@@ -133,7 +166,7 @@ final class ThreadListTests: XCTestCase {
         let expected = snapshot.persisted.threads.filter { live.contains($0.workspaceId) && $0.retired != true }
         XCTAssertEqual(Set(home.all.map(\.id)), Set(expected.map(\.id)))
         XCTAssertEqual(home.all.count, expected.count)
-        XCTAssertEqual(home.waiting.map(\.lastActivityMs), home.waiting.map(\.lastActivityMs).sorted { ($0 ?? 0) < ($1 ?? 0) })
+        XCTAssertEqual(home.waiting.map(\.lastActivityMs), home.waiting.map(\.lastActivityMs).sorted { ($0 ?? 0) > ($1 ?? 0) })
         XCTAssertTrue(home.all.allSatisfy { $0.repoName == "todo-example" && !$0.branch.isEmpty })
         XCTAssertEqual(home.power.batteryPercent != nil, true)
     }

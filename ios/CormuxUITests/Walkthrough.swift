@@ -135,7 +135,10 @@ final class Walkthrough: XCTestCase {
     }
 
     func testSendAMessageAndStop() throws {
-        let name = ProcessInfo.processInfo.environment["THREAD"] ?? "Finished its turn"
+        // The list no longer says which rows finished, so the thread is named.
+        guard let name = ProcessInfo.processInfo.environment["THREAD"] else {
+            throw XCTSkip("THREAD isn't set: the title of a thread that isn't working")
+        }
         let thread = row(containing: name)
         XCTAssertTrue(thread.waitForExistence(timeout: 15))
         thread.tap()

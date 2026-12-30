@@ -1,7 +1,7 @@
 # Cormux for iPhone
 
 A remote control for Cormux on your Mac: see which threads need you, answer approvals and
-questions, read replies, send messages and start threads. It talks to the remote runner
+questions, read replies, send messages, and start and delete threads. It talks to the remote runner
 (`product/features/30-remote-runner.md`) over Tailscale and holds no state of its own.
 
 ## Build and run
@@ -25,7 +25,7 @@ From the command line:
 | `Cormux/Models` | The runner's JSON as `Codable` types. They decode leniently: unknown fields, enum cases and event types are kept out of the way, never an error. |
 | `Cormux/Networking` | `RunnerAPI` (HTTP), `RunnerSocket` (WebSocket), the pairing link, the Keychain. |
 | `Cormux/Sync` | `RunnerClient`, the one object the views read, and the pure rules it runs on: `SnapshotSync` (when to refetch), `Backoff`, `LinkDiagnosis` (unreachable or unpaired). |
-| `Cormux/Threads` | The thread list's ordering, the timeline fold and the reply parser, ported from `src/lib/thread`, and the per-thread store. |
+| `Cormux/Threads` | The thread list's ordering, unread and snooze rules, the timeline fold and the reply parser, ported from `src/lib/thread`, and the per-thread store. |
 | `Cormux/Views` | SwiftUI only. No networking here. |
 
 Push notifications aren't built. `RunnerClient.present(_:)` is where a `notification` from the

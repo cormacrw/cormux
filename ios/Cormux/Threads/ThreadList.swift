@@ -44,6 +44,22 @@ struct ThreadSummary: Identifiable, Equatable {
         }
     }
 
+    /// What the list says under the title. The sections already say which threads finished and
+    /// which are working, so only what they don't say is spelled out.
+    var listNote: String? {
+        switch need {
+        case .approval, .question, .setupFailed, .paused: return stateText
+        case .finished: return nil
+        case nil: return status == .provisioning ? stateText : nil
+        }
+    }
+
+    /// Waiting on the user, and moved since they last had it open on this phone. A thread never
+    /// opened here counts from `baselineMs`, when the phone first read the list.
+    func isUnread(seenAtMs: Double?, baselineMs: Double) -> Bool {
+        isWaiting && (lastActivityMs ?? 0) > (seenAtMs ?? baselineMs)
+    }
+
     /// The first approval waiting, which the list can answer without opening the thread.
     var firstPending: ApprovalRow? { pendingApprovals.first }
 }
@@ -51,7 +67,7 @@ struct ThreadSummary: Identifiable, Equatable {
 /// Everything the screens read of a snapshot, worked out once, off the main actor.
 struct HomeModel: Equatable {
     var version: Int
-    /// Waiting on the user, longest wait first.
+    /// Waiting on the user, most recently active first.
     var waiting: [ThreadSummary]
     /// Working, most recently active first.
     var working: [ThreadSummary]
@@ -134,10 +150,8 @@ struct HomeModel: Equatable {
             )
             if waits { waiting.append(summary) } else { working.append(summary) }
         }
-        self.waiting = Self.longestWaitFirst(waiting)
-        self.working = working.sorted {
-            ($0.lastActivityMs ?? 0, $0.id) > ($1.lastActivityMs ?? 0, $1.id)
-        }
+        self.waiting = Self.mostRecentFirst(waiting)
+        self.working = Self.mostRecentFirst(working)
         repos = persisted.repos
         defaultRepoId = persisted.repos.contains { $0.id == snapshot.settings.defaultRepo }
             ? snapshot.settings.defaultRepo
@@ -152,18 +166,10 @@ struct HomeModel: Equatable {
         approvalsByThread = approvals.filter { shown.contains($0.key) }
     }
 
-    /// Threads stopped on an answer come before ones that only finished, since an agent is
-    /// held up on those. Within each, oldest activity first; a thread that has never moved
-    /// waits from when it was made.
-    static func longestWaitFirst(_ threads: [ThreadSummary]) -> [ThreadSummary] {
-        func rank(_ thread: ThreadSummary) -> Int {
-            switch thread.need {
-            case .approval, .question: return 0
-            default: return 1
-            }
-        }
-        return threads.sorted {
-            (rank($0), $0.lastActivityMs ?? 0, $0.id) < (rank($1), $1.lastActivityMs ?? 0, $1.id)
+    /// Whatever moved last is on top; a thread that has never moved counts from when it was made.
+    static func mostRecentFirst(_ threads: [ThreadSummary]) -> [ThreadSummary] {
+        threads.sorted {
+            ($0.lastActivityMs ?? 0, $0.id) > ($1.lastActivityMs ?? 0, $1.id)
         }
     }
 
@@ -180,11 +186,30 @@ struct HomeModel: Equatable {
     }
 }
 
+/// Putting a thread away for a while. Kept on this phone, as the Mac keeps its own per machine.
+enum Snooze {
+    /// How long a swipe snoozes for.
+    static let durationMs: Double = 3 * 60 * 60 * 1000
+
+    /// Snoozed threads leave their sections for one of their own, soonest back first.
+    static func split(
+        _ threads: [ThreadSummary],
+        until: [String: Double],
+        nowMs: Double
+    ) -> (awake: [ThreadSummary], snoozed: [ThreadSummary]) {
+        func snoozed(_ thread: ThreadSummary) -> Bool { (until[thread.id] ?? 0) > nowMs }
+        return (
+            threads.filter { !snoozed($0) },
+            threads.filter(snoozed).sorted { (until[$0.id] ?? 0, $0.id) < (until[$1.id] ?? 0, $1.id) }
+        )
+    }
+}
+
 enum EngineName {
     /// `ENGINE_OPTIONS` on the desktop; a kind this build doesn't know is shown as it is.
     static func display(_ kind: String) -> String {
         switch kind {
-        case "claude": return "Claude Code"
+        case "claude": return "Claude"
         case "codex": return "Codex"
         case "antigravity": return "Antigravity"
         default: return kind

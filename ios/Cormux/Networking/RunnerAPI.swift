@@ -173,6 +173,24 @@ struct RunnerAPI: Sendable {
         let _: Ignored = try await post("/v1/threads/\(Self.segment(threadId))/stop", json: [:])
     }
 
+    /// The model the thread is on, with the ones its engine offers.
+    func threadModels(threadId: String) async throws -> ThreadModels {
+        try await get("/v1/threads/\(Self.segment(threadId))/models")
+    }
+
+    func teardownPreview(threadId: String) async throws -> TeardownPreview {
+        try await get("/v1/threads/\(Self.segment(threadId))/teardown", timeout: 30)
+    }
+
+    /// Deletes the thread, its workspace and its worktree on the Mac.
+    func teardown(threadId: String, deleteBranch: Bool) async throws {
+        let _: Ignored = try await post(
+            "/v1/threads/\(Self.segment(threadId))/teardown",
+            json: ["deleteBranch": deleteBranch],
+            timeout: 120
+        )
+    }
+
     func resolveApproval(id: String, approved: Bool, denyReason: String?) async throws {
         let _: Ignored = try await post(
             "/v1/approvals/\(Self.segment(id))",

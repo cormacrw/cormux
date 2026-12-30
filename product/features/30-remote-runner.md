@@ -75,13 +75,16 @@ Bodies and replies are JSON in the same shapes the window's commands use (`src/l
 | `GET /v1/threads/{id}/conversations` | The thread's conversations. |
 | `POST /v1/threads/{id}/prompt` | `{ text, attachments }` → the sent message. Attachments are `{ name, dataBase64 }`; a `path` is refused. |
 | `POST /v1/threads/{id}/stop` | Stops the turn. |
+| `GET /v1/threads/{id}/models` | The model the thread is on (`current`) and the ones its engine offers. |
+| `GET /v1/threads/{id}/teardown` | The `TeardownPreview` for the thread's workspace: what deleting it loses, and whether the branch would go too. |
+| `POST /v1/threads/{id}/teardown` | `{ deleteBranch }`. Deletes the thread as the window's teardown does: its workspace and worktree, and the branch if asked. |
 | `POST /v1/approvals/{id}` | `{ approved, denyReason }`. |
 | `POST /v1/questions/{id}` | `{ answers }`. |
 | `POST /v1/media/resolve` | `{ source, workdir }` → `{ kind, name, url, previewUrl }`, or `null`. `source` is the reference as the agent wrote it. |
 | `GET /v1/media/{name}` | A file from the media folder, the only folder served. Honours `Range`. |
 | `GET /v1/ws` | The live connection, below. |
 
-Deliberately absent: settings, repos, git, pull requests, teardown, terminals and diffs. Those stay on the Mac.
+Deliberately absent: settings, repos, git, pull requests, terminals and diffs. Those stay on the Mac.
 
 ### The live connection
 

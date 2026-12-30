@@ -246,6 +246,46 @@ async fn a_prompt_from_a_phone_reaches_the_threads_agent() {
     assert_eq!(prompt, "Run the tests");
 }
 
+#[tokio::test]
+async fn a_phone_reads_the_model_a_thread_is_on() {
+    let runner = Runner::start().await;
+    let models = runner.get(&format!("/v1/threads/{T}/models")).await;
+    assert_eq!(models.status(), 200);
+    let models = models.json::<Value>().await.unwrap();
+    assert!(models["options"].is_array());
+    assert_eq!(runner.get("/v1/threads/nope/models").await.status(), 400);
+}
+
+#[tokio::test]
+async fn a_phone_deletes_a_thread_after_reading_what_that_loses() {
+    let runner = Runner::start().await;
+
+    let preview = runner.get(&format!("/v1/threads/{T}/teardown")).await;
+    assert_eq!(preview.status(), 200);
+    let preview = preview.json::<Value>().await.unwrap();
+    assert_eq!(preview["workspaceId"], W);
+    assert!(preview["dataLoss"]["askFirst"].is_boolean());
+
+    let deleted = runner
+        .post(
+            &format!("/v1/threads/{T}/teardown"),
+            json!({ "deleteBranch": false }),
+        )
+        .await;
+    assert_eq!(deleted.status(), 200);
+    let snapshot = runner.get("/v1/snapshot").await.json::<Value>().await;
+    let live = snapshot.unwrap()["workspaces"].as_array().unwrap().clone();
+    assert!(live.iter().all(|workspace| workspace["id"] != W));
+
+    let unknown = runner
+        .post(
+            "/v1/threads/nope/teardown",
+            json!({ "deleteBranch": false }),
+        )
+        .await;
+    assert_eq!(unknown.status(), 400);
+}
+
 /// A path names a file on the Mac for the agent to open, which a phone has no business doing.
 #[tokio::test]
 async fn an_attachment_from_a_phone_cant_name_a_file_on_the_mac() {

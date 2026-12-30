@@ -2,8 +2,8 @@
 //! function the webview's command calls, so the phone and the window can't disagree on a rule.
 //!
 //! The list is deliberately short: read the snapshot and a thread, talk to a thread, answer what
-//! it asks, start a thread, and load the media it shared. Settings, repos, git and teardown stay
-//! on the Mac.
+//! it asks, start a thread, delete one, and load the media it shared. Settings, repos and git
+//! stay on the Mac.
 
 use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
@@ -29,6 +29,7 @@ use crate::error::Error;
 use crate::feedback::{Change, NotificationPayload, ToastRaisedPayload};
 use crate::media::MediaKind;
 use crate::state::AppState;
+use crate::teardown::{TeardownInput, TeardownPreview};
 use crate::transcript::{StreamedEvent, ThreadConversations, TranscriptPage};
 use crate::turn::SentMessage;
 use crate::workspace_start::CreateWorkspaceInput;
@@ -280,6 +281,47 @@ async fn send_prompt(
 
 async fn stop_turn(State(state): State<AppState>, Path(thread_id): Path<String>) -> Api<()> {
     crate::turn::stop(&state, &thread_id).await?;
+    Ok(Json(()))
+}
+
+/// The model the thread is on, with the ones it could be on.
+async fn thread_models(
+    State(state): State<AppState>,
+    Path(thread_id): Path<String>,
+) -> Api<ThreadModels> {
+    crate::turn::thread_row(&state, &thread_id)?;
+    Ok(Json(state.engines.thread_models(&thread_id).await?))
+}
+
+/// What deleting the thread would lose, for the phone to say before it asks.
+async fn teardown_preview(
+    State(state): State<AppState>,
+    Path(thread_id): Path<String>,
+) -> Api<TeardownPreview> {
+    let thread = crate::turn::thread_row(&state, &thread_id)?;
+    Ok(Json(
+        crate::teardown::preview(&state, &thread.workspace_id).await?,
+    ))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TeardownRequest {
+    delete_branch: bool,
+}
+
+/// Deletes the thread as the window's teardown does: its workspace and worktree go with it.
+async fn teardown(
+    State(state): State<AppState>,
+    Path(thread_id): Path<String>,
+    Json(request): Json<TeardownRequest>,
+) -> Api<()> {
+    let thread = crate::turn::thread_row(&state, &thread_id)?;
+    let input = TeardownInput {
+        workspace_id: thread.workspace_id,
+        delete_branch: request.delete_branch,
+    };
+    crate::teardown::execute(&state, &input).await?;
     Ok(Json(()))
 }
 
@@ -646,8 +688,13 @@ pub fn router(state: AppState) -> Router {
             "/v1/threads/{thread_id}/conversations",
             get(thread_conversations),
         )
+        .route("/v1/threads/{thread_id}/models", get(thread_models))
         .route("/v1/threads/{thread_id}/prompt", post(send_prompt))
         .route("/v1/threads/{thread_id}/stop", post(stop_turn))
+        .route(
+            "/v1/threads/{thread_id}/teardown",
+            get(teardown_preview).post(teardown),
+        )
         .route("/v1/approvals/{id}", post(resolve_approval))
         .route("/v1/questions/{id}", post(answer_question))
         .route("/v1/media/resolve", post(resolve_media))

@@ -67,6 +67,11 @@ enum AppTheme: String, CaseIterable, Identifiable {
             : grouped
     }
 
+    /// The colour a conversation's background ends on, which text fades into behind the composer.
+    var pageEnd: Color {
+        self == .neutral ? Color(uiColor: .systemBackground) : backgroundBottom
+    }
+
     private func gradient(top: Color, bottom: Color) -> LinearGradient {
         LinearGradient(colors: [top, bottom], startPoint: .top, endPoint: .bottom)
     }
@@ -149,6 +154,7 @@ extension EnvironmentValues {
 enum Prefs {
     static let theme = "theme"
     static let workingOpen = "workingOpen"
+    static let snoozedOpen = "snoozedOpen"
     static let faceIDToApprove = "faceIDToApprove"
     static let showBanners = "showBanners"
 
@@ -195,5 +201,57 @@ extension View {
         } else {
             self
         }
+    }
+
+    /// Reads an earlier page when the reader comes within a couple of screens of the top.
+    @ViewBuilder
+    func loadsOlderNearTop(enabled: Bool, loading: Bool, load: @escaping () -> Void) -> some View {
+        if #available(iOS 18.0, *) {
+            modifier(OlderLoader(enabled: enabled, loading: loading, load: load))
+        } else {
+            self
+        }
+    }
+}
+
+extension View {
+    /// Liquid Glass where the system has it, and a thin blur before that.
+    @ViewBuilder
+    func glass<S: Shape>(in shape: S, interactive: Bool = false) -> some View {
+        if #available(iOS 26.0, *) {
+            glassEffect(interactive ? .regular.interactive() : .regular, in: shape)
+        } else {
+            background(.ultraThinMaterial, in: shape)
+        }
+    }
+}
+
+@available(iOS 18.0, *)
+private struct OlderLoader: ViewModifier {
+    let enabled: Bool
+    let loading: Bool
+    let load: () -> Void
+    @State private var nearTop = false
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollGeometryChange(for: Bool.self) { geometry in
+                geometry.contentOffset.y + geometry.contentInsets.top < 1200
+            } action: { _, near in
+                nearTop = near
+                if near, enabled { load() }
+            }
+            .onChange(of: enabled) { _, enabled in
+                if enabled, nearTop { load() }
+            }
+            // A short page can leave the reader still near the top, with nothing to scroll past
+            // to ask again. Checked once the new rows are laid out.
+            .onChange(of: loading) { _, loading in
+                guard !loading else { return }
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 300_000_000)
+                    if enabled, nearTop { load() }
+                }
+            }
     }
 }

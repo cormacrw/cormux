@@ -127,6 +127,9 @@ struct Composer: View {
     @State private var sending = false
     @State private var failure: String?
     @FocusState private var focused: Bool
+    /// The message just sent, for the moment after: the keyboard can commit an autocorrection
+    /// after the field is cleared, which writes the sent words back into it.
+    @State private var justSent: (text: String, until: Date)?
 
     private var text: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var working: Bool { summary?.status.isWorking ?? false }
@@ -140,7 +143,7 @@ struct Composer: View {
                     Image(systemName: "plus")
                         .font(.body.weight(.semibold))
                         .frame(width: 44, height: 44)
-                        .background(.regularMaterial, in: Circle())
+                        .glass(in: Circle(), interactive: true)
                 }
                 .accessibilityLabel("Attach photos")
 
@@ -185,12 +188,20 @@ struct Composer: View {
                 .padding(.leading, 16)
                 .padding(.trailing, 6)
                 .padding(.vertical, 4)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .glass(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
             }
         }
         .padding(.horizontal, 12)
         .padding(.top, 6)
         .padding(.bottom, 8)
+        .onChange(of: draft) { _, now in
+            guard let justSent, !now.isEmpty else { return }
+            if Date() > justSent.until {
+                self.justSent = nil
+            } else if Self.isEcho(now, of: justSent.text) {
+                draft = ""
+            }
+        }
         .onChange(of: picks) { _, items in
             guard !items.isEmpty else { return }
             Task {
@@ -212,6 +223,7 @@ struct Composer: View {
         let message = text
         let attachments = photos
         sending = true
+        justSent = (message, Date().addingTimeInterval(0.6))
         draft = ""
         photos = []
         Task {
@@ -226,6 +238,15 @@ struct Composer: View {
             }
             sending = false
         }
+    }
+
+    /// Whether text that turned up in the field right after a send is the sent message coming
+    /// back, perhaps with its last word corrected, and not something newly typed.
+    static func isEcho(_ text: String, of sent: String) -> Bool {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text == sent { return true }
+        let shared = text.commonPrefix(with: sent).count
+        return text.count > 3 && shared >= min(sent.count, text.count) / 2
     }
 
     private func stop() {

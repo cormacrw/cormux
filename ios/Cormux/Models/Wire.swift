@@ -355,6 +355,18 @@ struct CreatedThread: Decodable {
     var threadId: String
 }
 
+/// What deleting a thread takes with it, as the Mac worked it out.
+struct TeardownPreview: Decodable, Equatable {
+    struct DataLoss: Decodable, Equatable {
+        var warning: String?
+    }
+
+    var branch: String
+    /// Whether the Mac would delete the branch too; it keeps one holding work found nowhere else.
+    var deleteBranchDefault: Bool
+    var dataLoss: DataLoss?
+}
+
 struct SentMessage: Decodable {
     var seq: Int
     var text: String

@@ -207,6 +207,8 @@ final class ThreadStore {
         sending = text
         do {
             try await api.sendPrompt(threadId: threadId, text: text, attachments: attachments)
+            // Talking to a thread you put away brings it back.
+            client?.unsnooze(threadId)
             // The message comes back on the stream; if the stream is down, read it.
             if client?.link != .connected { await catchUp() }
             Task { [weak self] in
