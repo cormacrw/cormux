@@ -72,9 +72,11 @@ struct PersistedSnapshot: Decodable {
     var approvals: [ApprovalRow]
     /// The threads the Mac deletes once their branch's pull request is merged.
     var deleteWhenMerged: [String]
+    /// The PRs the Mac has synced from GitHub.
+    var pullRequests: [PrRow]
 
     enum CodingKeys: String, CodingKey {
-        case repos, workspaces, threads, threadActivity, approvals, deleteWhenMerged
+        case repos, workspaces, threads, threadActivity, approvals, deleteWhenMerged, pullRequests
     }
 
     init(from decoder: Decoder) throws {
@@ -85,6 +87,36 @@ struct PersistedSnapshot: Decodable {
         threadActivity = c.lossy(ThreadActivityRow.self, .threadActivity)
         approvals = c.lossy(ApprovalRow.self, .approvals)
         deleteWhenMerged = c.lossy(String.self, .deleteWhenMerged)
+        pullRequests = c.lossy(PrRow.self, .pullRequests)
+    }
+}
+
+/// A synced pull request. Only what the PR icon and its link read.
+struct PrRow: Decodable {
+    var repoId: String?
+    var payload: PrPayload
+}
+
+struct PrPayload: Decodable {
+    var num: Int
+    var head: String
+    var review: String
+    var isDraft: Bool
+    var htmlUrl: String
+    var repoId: String?
+
+    enum CodingKeys: String, CodingKey {
+        case num, head, review, isDraft, htmlUrl, repoId
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        num = try c.decode(Int.self, forKey: .num)
+        head = c.value(.head, or: "")
+        review = c.value(.review, or: "")
+        isDraft = c.value(.isDraft, or: false)
+        htmlUrl = c.value(.htmlUrl, or: "")
+        repoId = c.optional(String.self, .repoId)
     }
 }
 
@@ -102,6 +134,9 @@ struct WorkspaceRow: Decodable, Identifiable {
     var worktreePath: String?
     var createdAtMs: Double?
     var archivedAt: String?
+    /// The PR the workspace opened from its branch, if it opened one.
+    var prNumber: Int?
+    var prHtmlUrl: String?
 }
 
 enum WorkspaceLifecycle: String, LenientEnum {

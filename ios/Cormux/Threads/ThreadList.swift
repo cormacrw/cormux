@@ -28,6 +28,8 @@ struct ThreadSummary: Identifiable, Equatable {
     var canDeleteWhenMerged = false
     /// The Mac deletes it once its branch's pull request is merged.
     var deleteWhenMerged = false
+    /// The pull request for the thread's branch, the one the Mac's sidebar shows.
+    var pr: ThreadPr? = nil
 
     var isWaiting: Bool { need != nil }
 
@@ -66,6 +68,53 @@ struct ThreadSummary: Identifiable, Equatable {
 
     /// The first approval waiting, which the list can answer without opening the thread.
     var firstPending: ApprovalRow? { pendingApprovals.first }
+}
+
+/// A branch's pull request, as `branchPullRequest` in `src/lib/changes/branch-pr.ts` finds it.
+/// Merged and queued come from gh-stack, which the snapshot doesn't carry, so the phone tells
+/// apart only the open states.
+struct ThreadPr: Equatable {
+    enum State: String, Equatable {
+        case open, draft, approved
+    }
+
+    var number: Int
+    var url: URL?
+    var state: State
+
+    var label: String {
+        switch state {
+        case .open: return "PR #\(number) open"
+        case .draft: return "Draft PR #\(number)"
+        case .approved: return "PR #\(number) approved"
+        }
+    }
+
+    /// The PR the workspace opened from this branch, or else a synced one with it as its head.
+    static func find(
+        repoId: String,
+        branch: String,
+        opened: (number: Int, url: String?)?,
+        synced: [PrRow]
+    ) -> ThreadPr? {
+        let inRepo = synced.filter { ($0.payload.repoId ?? $0.repoId) == repoId }
+        let match: PrPayload?
+        let number: Int
+        let url: String?
+        if let opened {
+            match = inRepo.first { $0.payload.num == opened.number }?.payload
+            number = opened.number
+            url = match?.htmlUrl ?? opened.url
+        } else if let found = inRepo.first(where: { $0.payload.head == branch })?.payload {
+            match = found
+            number = found.num
+            url = found.htmlUrl
+        } else {
+            return nil
+        }
+        let state: State = match?.isDraft == true ? .draft : match?.review == "approved" ? .approved : .open
+        return ThreadPr(number: number, url: url.flatMap { $0.isEmpty ? nil : URL(string: $0) }, state: state)
+    }
 }
 
 /// Everything the screens read of a snapshot, worked out once, off the main actor.
@@ -115,6 +164,10 @@ struct HomeModel: Equatable {
             uniquingKeysWith: { first, _ in first }
         )
         let deletingWhenMerged = Set(persisted.deleteWhenMerged)
+        let opened = Dictionary(
+            persisted.workspaces.compactMap { row in row.prNumber.map { (row.id, (number: $0, url: row.prHtmlUrl)) } },
+            uniquingKeysWith: { first, _ in first }
+        )
         var approvals: [String: [ApprovalRow]] = [:]
         for row in persisted.approvals { approvals[row.threadId, default: []].append(row) }
 
@@ -154,7 +207,13 @@ struct HomeModel: Equatable {
                 pendingApprovals: pending,
                 // A review workspace's branch is the Mac's copy of someone's PR; it never merges.
                 canDeleteWhenMerged: isOwn && workspace.kind != "review",
-                deleteWhenMerged: deletingWhenMerged.contains(thread.id)
+                deleteWhenMerged: deletingWhenMerged.contains(thread.id),
+                pr: ThreadPr.find(
+                    repoId: workspace.repoId,
+                    branch: workspace.branch,
+                    opened: opened[workspace.id],
+                    synced: persisted.pullRequests
+                )
             )
             if waits { waiting.append(summary) } else { working.append(summary) }
         }

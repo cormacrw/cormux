@@ -495,6 +495,17 @@ struct ThreadActionsSheet: View {
                     } label: {
                         Label(copied ? "Copied" : "Copy branch name", systemImage: copied ? "checkmark" : "doc.on.doc")
                     }
+                    if let pr = thread.pr, let url = pr.url {
+                        Button {
+                            GitHubLink.open(url)
+                        } label: {
+                            Label {
+                                Text("View PR #\(pr.number)")
+                            } icon: {
+                                PrMark(pr: pr, size: 18)
+                            }
+                        }
+                    }
                     if thread.status.isWorking {
                         Button {
                             Task {
