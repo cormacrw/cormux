@@ -10,11 +10,9 @@ struct ThreadListView: View {
     @State private var answering: ApprovalTarget?
     @State private var denying: ApprovalTarget?
     @State private var failure: String?
-    @State private var deleting: ThreadSummary?
 
     var body: some View {
         content
-            .deletesThread($deleting)
             .scrollContentBackground(.hidden)
             .background(theme.grouped.ignoresSafeArea())
             .navigationTitle("Threads")
@@ -77,7 +75,7 @@ struct ThreadListView: View {
 
     @ViewBuilder
     private var content: some View {
-        if let home = client.home?.matching(query) {
+        if let home = client.home?.excluding(client.deleting).matching(query) {
             // Ticks so a snooze that runs out while the list is up brings its thread back.
             TimelineView(.periodic(from: .now, by: 30)) { context in
                 list(home, nowMs: context.date.timeIntervalSince1970 * 1000)
@@ -235,7 +233,7 @@ struct ThreadListView: View {
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             // No destructive role: that takes the row away before the question is answered.
             Button {
-                deleting = thread
+                withAnimation(.snappy) { client.requestDelete(thread) }
             } label: {
                 Label("Delete", systemImage: "trash")
             }

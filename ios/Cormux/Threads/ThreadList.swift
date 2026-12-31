@@ -181,6 +181,15 @@ struct HomeModel: Equatable {
         }
     }
 
+    /// Without the threads in `ids`, such as ones being deleted.
+    func excluding(_ ids: Set<String>) -> HomeModel {
+        guard !ids.isEmpty else { return self }
+        var copy = self
+        copy.waiting = waiting.filter { !ids.contains($0.id) }
+        copy.working = working.filter { !ids.contains($0.id) }
+        return copy
+    }
+
     func matching(_ query: String) -> HomeModel {
         let needle = query.trimmingCharacters(in: .whitespaces).lowercased()
         guard !needle.isEmpty else { return self }
