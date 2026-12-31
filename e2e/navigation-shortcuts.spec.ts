@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { setScenario } from './harness'
 
 test.describe('navigation shortcuts', () => {
   test('⌘1 opens the first thread and ⌘N goes to a new one', async ({
@@ -29,6 +30,32 @@ test.describe('navigation shortcuts', () => {
     await expect(homebase).toHaveAttribute('aria-current', 'page')
 
     expect(errors).toEqual([])
+  })
+
+  test('⌘U opens the latest thread, then the one before it', async ({
+    page,
+  }) => {
+    await setScenario(page, { secondWorkspace: true })
+    await page.goto('/')
+    const current = (name: string) =>
+      expect(
+        page.getByRole('button', { name: new RegExp(`^${name},`) }),
+      ).toHaveAttribute('aria-current', 'page')
+    await expect(page.locator('[data-od-id="nav-new-thread"]')).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
+    await expect(
+      page.getByRole('button', { name: /^Billing fix,/ }),
+    ).toBeVisible()
+
+    // Billing fix moved last; once you're on it, the one before.
+    await page.keyboard.press('ControlOrMeta+u')
+    await current('Billing fix')
+    await page.keyboard.press('ControlOrMeta+u')
+    await current('OAuth login')
+    await page.keyboard.press('ControlOrMeta+u')
+    await current('Billing fix')
   })
 
   test('⌘G shows and hides Git in a workspace', async ({ page }) => {

@@ -151,6 +151,12 @@ export function gitHandlers({
       setFixtureBranch(input.workspaceId, input.branch)
       return null
     },
+    rename_workspace_branch: ({ input }: Input<'rename_workspace_branch'>) => {
+      const refused = scenario.refusedBranches?.[input.branch.trim()]
+      if (refused) throw { kind: 'Invalid', message: refused }
+      setFixtureBranch(input.workspaceId, input.branch.trim())
+      return null
+    },
     add_stack_branch: ({ input }: Input<'add_stack_branch'>) => {
       const refused = scenario.refusedBranches?.[input.branch.trim()]
       if (refused) throw { kind: 'Invalid', message: refused }

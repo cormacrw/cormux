@@ -37,15 +37,6 @@ impl EngineKind {
             Self::Antigravity => "agy",
         }
     }
-
-    /// The engine as the user knows it.
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Claude => "Claude Code",
-            Self::Codex => "Codex",
-            Self::Antigravity => "Antigravity",
-        }
-    }
 }
 
 /// What a tool call does, as an engine understands it, so nothing past the adapter reads meaning

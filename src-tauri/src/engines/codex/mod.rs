@@ -125,20 +125,6 @@ async fn initialize(rpc: &mut Rpc) -> Result<()> {
     rpc.notify("initialized", None).await
 }
 
-/// The models Codex offers, for the composer's picker.
-pub async fn list_models(env: &ShellEnv) -> Result<Vec<ModelOption>> {
-    let cwd = std::env::temp_dir();
-    let mut rpc = connect(env, "models", cwd)?;
-    let listed = timeout(Duration::from_secs(20), async {
-        initialize(&mut rpc).await?;
-        rpc.call("model/list", json!({})).await
-    })
-    .await;
-    rpc.shutdown().await;
-    let listed = listed.map_err(|_| Error::Engine("timed out listing Codex's models".into()))??;
-    Ok(Catalog::from(&listed).options)
-}
-
 /// What `model/list` says: the picker's options, and the defaults a session goes back to.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Catalog {

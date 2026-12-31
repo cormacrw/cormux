@@ -55,6 +55,21 @@ export function sortThreadList<T extends { activityAtMs: number }>(
   return [...items].sort((a, b) => b.activityAtMs - a.activityAtMs)
 }
 
+/**
+ * Where ⌘U goes: the thread that moved last, needing you or working, never the one you're on, so
+ * pressing it again on the latest goes to the one before. `items` are sorted, without snoozed
+ * threads. Read-only scratches don't count. Null when there's nowhere to go.
+ */
+export function latestThread<T extends { id: string; workspace: unknown }>(
+  items: T[],
+  currentId: string | null,
+): T | null {
+  return (
+    items.find((item) => item.workspace != null && item.id !== currentId) ??
+    null
+  )
+}
+
 export type SendAndNextMode = 'newestUnread' | 'oldest'
 
 /**
