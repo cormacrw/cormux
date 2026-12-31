@@ -7,14 +7,22 @@ import {
 } from './thread-list'
 
 describe('thread order', () => {
-  it('puts what needs you first, longest wait on top, then recent activity', () => {
+  it('puts the most recent activity first, whether or not it needs you', () => {
     const sorted = sortThreadList([
       { id: 'old', urgency: 'quiet' as const, activityAtMs: 1 },
       { id: 'new', urgency: 'quiet' as const, activityAtMs: 9 },
       { id: 'late', urgency: 'attention' as const, activityAtMs: 8 },
       { id: 'early', urgency: 'attention' as const, activityAtMs: 3 },
     ])
-    expect(sorted.map((row) => row.id)).toEqual(['early', 'late', 'new', 'old'])
+    expect(sorted.map((row) => row.id)).toEqual(['new', 'late', 'early', 'old'])
+  })
+
+  it('keeps ties in their order', () => {
+    const sorted = sortThreadList([
+      { id: 'a', activityAtMs: 5 },
+      { id: 'b', activityAtMs: 5 },
+    ])
+    expect(sorted.map((row) => row.id)).toEqual(['a', 'b'])
   })
 })
 
