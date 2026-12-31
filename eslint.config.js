@@ -64,6 +64,8 @@ export default ts.config(
       'dist/**',
       'src-tauri/**',
       'src/lib/ipc/bindings.ts',
+      // mermaid and KaTeX, copied in by scripts/vendor-ios-web-blocks.mjs.
+      'ios/Cormux/WebBlocks/Vendor/**',
       'node_modules/**',
       'e2e/output/**',
       'playwright-report/**',
