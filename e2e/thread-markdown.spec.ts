@@ -133,6 +133,11 @@ test('a reply’s rich blocks render as components', async ({ page }) => {
       ),
       '',
       fence(
+        'html-preview',
+        '<style>.pill{padding:6px 14px;border-radius:999px;background:#4f46e5;color:#fff;border:0;font:600 14px system-ui}</style>\n<button class="pill" onclick="this.textContent=\'Clicked\'">Click me</button>',
+      ),
+      '',
+      fence(
         'json',
         JSON.stringify(
           {
@@ -183,6 +188,30 @@ test('a reply’s rich blocks render as components', async ({ page }) => {
   await chart.getByRole('button', { name: 'Table' }).click()
   await expect(chart.getByRole('cell', { name: '338' })).toBeVisible()
   await chart.getByRole('button', { name: 'Chart' }).click()
+
+  // Its scripts run, in a frame that shares no origin with the app and sizes to its content.
+  const preview = reply.locator('[data-od-id="reply-html-preview"]')
+  await expect(preview.locator('iframe')).toHaveAttribute(
+    'sandbox',
+    'allow-scripts',
+  )
+  const pill = preview.frameLocator('iframe').getByRole('button')
+  await pill.click()
+  await expect(pill).toHaveText('Clicked')
+  await expect
+    .poll(() =>
+      preview.locator('iframe').evaluate((frame) => frame.clientHeight),
+    )
+    .toBeLessThan(100)
+  const frameHeight = () =>
+    preview.locator('iframe').evaluate((frame) => frame.clientHeight)
+  const fitted = await frameHeight()
+  expect(fitted).toBeGreaterThan(40)
+  await preview.getByRole('button', { name: 'Code' }).click()
+  await expect(preview.locator('pre')).toContainText('class="pill"')
+  await preview.getByRole('button', { name: 'Preview' }).click()
+  await expect(pill).toHaveText('Clicked')
+  expect(await frameHeight()).toBe(fitted)
 
   // The reply sanitiser still strips app classes from what an agent writes.
   await expect(reply.locator('p .bg-primary')).toHaveCount(0)

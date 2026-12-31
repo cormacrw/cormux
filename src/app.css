@@ -854,6 +854,31 @@ summary.reply-card-head::-webkit-details-marker {
   height: auto;
 }
 
+.reply-html-preview iframe {
+  display: block;
+  width: 100%;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+/* A whole document is drawn as a browser would, on white; a fragment sits on the card. */
+.reply-html-preview iframe.reply-html-preview-page {
+  background: white;
+  color-scheme: light;
+}
+
+.reply-html-preview iframe[hidden] {
+  display: none;
+}
+
+.agent-markdown pre.reply-html-preview-source {
+  max-height: 720px;
+  margin: 0;
+  overflow: auto;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+}
+
 /* Mermaid's styles are scoped by id, so matching the app's tokens takes !important. */
 .reply-mermaid
   svg

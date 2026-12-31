@@ -689,6 +689,12 @@ async resolveThreadMedia(source: string, workdir: string | null) : Promise<Resul
 }
 },
 /**
+ * Keeps a preview document and returns the URL a sandboxed frame loads it from.
+ */
+async htmlPreviewUrl(html: string) : Promise<string> {
+    return await TAURI_INVOKE("html_preview_url", { html });
+},
+/**
  * Discards the scratch's conversation. The repo is not changed.
  */
 async endScratch(scratchId: string) : Promise<Result<null, Error>> {

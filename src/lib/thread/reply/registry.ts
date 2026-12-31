@@ -1,6 +1,7 @@
 import { chartBlock } from './blocks/chart'
 import { diffBlock } from './blocks/diff'
 import { findingsBlock } from './blocks/findings'
+import { htmlPreviewBlock } from './blocks/html-preview'
 import { jsonBlock } from './blocks/json'
 import { mathBlock } from './blocks/math'
 import { mermaidBlock } from './blocks/mermaid'
@@ -15,6 +16,7 @@ export const BLOCKS = [
   diffBlock,
   mermaidBlock,
   chartBlock,
+  htmlPreviewBlock,
   jsonBlock,
   runBlock,
   mathBlock,
