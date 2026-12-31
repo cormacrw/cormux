@@ -218,4 +218,40 @@ final class ThreadListTests: XCTestCase {
         XCTAssertEqual(WaitLabel.since(100_000_000 - 3 * 3_600_000, now: now), "3 hr")
         XCTAssertEqual(WaitLabel.since(nil, now: now), "")
     }
+
+    private func pr(_ num: Int, head: String, repo: String = "r1", draft: Bool = false, review: String = "required") throws -> PrRow {
+        let json = """
+        {"id":"acme/app#\(num)","repoId":"\(repo)","number":\(num),"title":"T","payload":{"num":\(num),"title":"T",
+        "author":"you","head":"\(head)","base":"main","updatedAt":"","checks":"pass","review":"\(review)","files":1,
+        "isDraft":\(draft),"htmlUrl":"https://github.com/acme/app/pull/\(num)","repoFullName":"acme/app","repoId":null}}
+        """
+        return try Fixture.parse(PrRow.self, json)
+    }
+
+    func testAThreadsPrIsTheOneItsBranchHeads() throws {
+        let synced = [try pr(57, head: "feat/x"), try pr(58, head: "feat/x", repo: "r2")]
+        let found = try XCTUnwrap(ThreadPr.find(repoId: "r1", branch: "feat/x", opened: nil, synced: synced))
+        XCTAssertEqual(found.number, 57)
+        XCTAssertEqual(found.state, .open)
+        XCTAssertEqual(found.url?.absoluteString, "https://github.com/acme/app/pull/57")
+        XCTAssertNil(ThreadPr.find(repoId: "r1", branch: "feat/y", opened: nil, synced: synced))
+    }
+
+    func testTheOpenedPrWinsAndKeepsItsLinkBeforeItSyncs() throws {
+        let synced = [try pr(57, head: "feat/x"), try pr(60, head: "other", draft: true)]
+        let draft = try XCTUnwrap(ThreadPr.find(repoId: "r1", branch: "feat/x", opened: (60, nil), synced: synced))
+        XCTAssertEqual(draft.number, 60)
+        XCTAssertEqual(draft.state, .draft)
+        let unsynced = try XCTUnwrap(ThreadPr.find(
+            repoId: "r1", branch: "feat/x", opened: (61, "https://github.com/acme/app/pull/61"), synced: synced
+        ))
+        XCTAssertEqual(unsynced.state, .open)
+        XCTAssertEqual(unsynced.url?.absoluteString, "https://github.com/acme/app/pull/61")
+    }
+
+    func testAnApprovedPrSaysSo() throws {
+        let found = ThreadPr.find(repoId: "r1", branch: "feat/x", opened: nil, synced: [try pr(57, head: "feat/x", review: "approved")])
+        XCTAssertEqual(found?.state, .approved)
+        XCTAssertEqual(found?.label, "PR #57 approved")
+    }
 }
