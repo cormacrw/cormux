@@ -25,6 +25,8 @@ struct ReplyView: View {
                         .textSelection(.enabled)
                 case .media(let reference):
                     MediaView(reference: reference, workdir: workdir)
+                case .block(let block):
+                    ReplyBlockView(block: block)
                 }
             }
         }
@@ -257,9 +259,11 @@ private struct InlineVideo: View {
     }
 }
 
-private struct ImageViewer: View {
+struct ImageViewer: View {
     let image: UIImage
     let title: String
+    /// Black for a photo; a diagram drawn for the page's own colours keeps them.
+    var background = Color.black
     @Environment(\.dismiss) private var dismiss
     @State private var scale: CGFloat = 1
     @GestureState private var pinch: CGFloat = 1
@@ -277,7 +281,7 @@ private struct ImageViewer: View {
                 )
                 .onTapGesture(count: 2) { withAnimation { scale = scale > 1 ? 1 : 2.5 } }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color.black.ignoresSafeArea())
+                .background(background.ignoresSafeArea())
                 .navigationTitle(title)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {

@@ -23,9 +23,31 @@ struct CormuxApp: App {
         #endif
     }()
 
+    /// `CORMUX_DEBUG_GALLERY=all` (or a sample's name) opens the reply block gallery instead.
+    private static let gallery: String? = {
+        #if DEBUG
+        return ProcessInfo.processInfo.environment["CORMUX_DEBUG_GALLERY"]
+        #else
+        return nil
+        #endif
+    }()
+
+    @ViewBuilder
+    private var root: some View {
+        #if DEBUG
+        if let gallery = Self.gallery {
+            BlockGallery(only: gallery)
+        } else {
+            RootView()
+        }
+        #else
+        RootView()
+        #endif
+    }
+
     var body: some Scene {
         WindowGroup {
-            RootView()
+            root
                 .environment(client)
                 .environment(router)
                 .environment(\.theme, theme)
