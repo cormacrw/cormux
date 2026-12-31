@@ -1,6 +1,6 @@
 name: Nightly
 
-# Every night that develop has changed since the last release, bumps the patch
+# Every 8 hours that develop has changed since the last release, bumps the patch
 # version on develop and fast-forwards main to it. That push to main starts the
 # Release workflow, which publishes the Mac app and, when ios/ changed, uploads
 # the iPhone app to TestFlight.
@@ -11,8 +11,11 @@ name: Nightly
 # GITHUB_TOKEN, a push made with a deploy key starts other workflows.
 on:
   schedule:
-    # GitHub's cron runs on UTC: 3am Eastern in winter, 4am in summer.
-    - cron: '0 8 * * *'
+    # GitHub's cron runs on UTC: 00:17, 08:17 and 16:17, which is 7:17pm,
+    # 3:17am and 11:17am Eastern in winter (an hour later in summer). GitHub
+    # drops scheduled runs when it's busy, most often on the hour, hence :17;
+    # a run that gets dropped is picked up by the next one.
+    - cron: '17 0,8,16 * * *'
   workflow_dispatch:
 
 permissions:
