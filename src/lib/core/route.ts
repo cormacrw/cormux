@@ -16,6 +16,7 @@ export type SettingsSectionId =
   | 'bangs'
   | 'notifications'
   | 'remote'
+  | 'usage'
   | 'shortcuts'
   | 'experimental'
 

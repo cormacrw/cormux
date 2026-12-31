@@ -728,6 +728,26 @@ async remoteRevokeDevice(deviceId: string) : Promise<Result<null, Error>> {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
+},
+async usageSummary() : Promise<Result<UsageSummary, Error>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("usage_summary") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Writes the log to `path` as JSON Lines, from `since_ms` on when given. Returns how many events
+ * it wrote.
+ */
+async exportUsage(path: string, sinceMs: number | null) : Promise<Result<number, Error>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("export_usage", { path, sinceMs }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
 }
 }
 
@@ -1715,6 +1735,14 @@ export type TranscriptEvent = StepEvent | UserMessage | Briefing | ThreadReports
  * logged); the seqs bound every row read, so paging carries on past them.
  */
 export type TranscriptPage = { events: SavedEvent[]; oldestSeq: number | null; newestSeq: number | null; hasOlder: boolean; hasNewer: boolean }
+/**
+ * What Settings shows about the log.
+ */
+export type UsageSummary = { events: number; turns: number; threads: number; 
+/**
+ * When the oldest event was recorded, in Unix milliseconds.
+ */
+sinceMs: number | null; deviceId: string }
 export type UserMessage = { type: "messageChunk"; role: UserRole; text: string }
 export type UserRole = "user"
 /**
