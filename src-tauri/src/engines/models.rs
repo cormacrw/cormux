@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
+use super::events::EngineKind;
+
 /// One entry in the composer's model or effort picker.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -28,10 +30,22 @@ pub struct EngineOptions {
 }
 
 impl EngineOptions {
-    pub fn claude() -> Self {
-        Self {
-            models: static_models(),
-            efforts: static_efforts(),
+    /// What a thread on `engine` can pick from. A fixed list, so the pickers open at once
+    /// rather than waiting on the CLI to list its models.
+    pub fn of(engine: EngineKind) -> Self {
+        match engine {
+            EngineKind::Claude => Self {
+                models: static_models(),
+                efforts: static_efforts(),
+            },
+            EngineKind::Codex => Self {
+                models: options(&CODEX_MODELS),
+                efforts: static_efforts(),
+            },
+            EngineKind::Antigravity => Self {
+                models: options(&ANTIGRAVITY_MODELS),
+                efforts: super::antigravity::efforts(),
+            },
         }
     }
 }
@@ -76,36 +90,27 @@ pub fn named(model: &str) -> &str {
         .map_or(model, |(_, id, _)| id)
 }
 
-/// The newest version of each model family, in the order listed: `gpt-6.3-astra` stays and
-/// `gpt-6.2-astra` goes. An id's numbers are its version and the rest is its family.
-pub fn newest_versions(models: Vec<ModelOption>) -> Vec<ModelOption> {
-    fn parts(id: &str) -> (String, Vec<u32>) {
-        let (mut family, mut version) = (Vec::new(), Vec::new());
-        for word in id.split('-') {
-            let numbers: Option<Vec<u32>> = word.split('.').map(|n| n.parse().ok()).collect();
-            match numbers {
-                Some(numbers) => version.extend(numbers),
-                None => family.push(word),
-            }
-        }
-        (family.join("-"), version)
-    }
-    let mut newest: std::collections::HashMap<String, Vec<u32>> = Default::default();
-    for model in &models {
-        let (family, version) = parts(&model.id);
-        let known = newest.entry(family).or_default();
-        if version > *known {
-            *known = version;
-        }
-    }
-    models
-        .into_iter()
-        .filter(|model| {
-            let (family, version) = parts(&model.id);
-            newest.get(&family) == Some(&version)
-        })
-        .collect()
-}
+/// Codex's newest model of each family, its default first, as `model/list` names them. Bump
+/// one when its family gets a new version.
+const CODEX_MODELS: [(&str, &str); 4] = [
+    ("gpt-6.3-astra", "GPT-6.3-Astra"),
+    ("gpt-6.2-sol", "GPT-6.2-Sol"),
+    ("gpt-6.1-terra", "GPT-6.1 Terra"),
+    ("gpt-6-luna", "GPT-6-Luna"),
+];
+
+/// The models `agy models` lists, each once without its thinking level, which is picked
+/// apart. Bump one when Antigravity offers a new version.
+const ANTIGRAVITY_MODELS: [(&str, &str); 8] = [
+    ("gemini-4-neon", "Gemini Neon"),
+    ("gemini-4-carbon", "Gemini Carbon"),
+    ("gemini-helium", "Gemini Helium"),
+    ("gemini-4-hydrogen", "Gemini Hydrogen"),
+    ("gemini-pro-orchestrator-neon", "Orchestrator (Neon)"),
+    ("gemini-pro-orchestrator", "Orchestrator (Carbon)"),
+    ("claude-opus-5-5", "Claude Opus 5.5"),
+    ("claude-sonnet-5-5", "Claude Sonnet 5.5"),
+];
 
 /// Claude Code's `--effort` levels, which Codex takes too. Claude settles a level a model can't
 /// do on the nearest it can.
@@ -133,38 +138,18 @@ pub(super) fn options(pairs: &[(&str, &str)]) -> Vec<ModelOption> {
 mod tests {
     use super::*;
 
-    fn ids(models: &[ModelOption]) -> Vec<&str> {
-        models.iter().map(|model| model.id.as_str()).collect()
-    }
-
     #[test]
-    fn only_the_newest_version_of_each_family_is_offered() {
-        let listed = options(&[
-            ("gpt-6.3-astra", ""),
-            ("gpt-6.2-astra", ""),
-            ("gpt-6.2-sol", ""),
-            ("gpt-6.1-sol", ""),
-            ("gpt-6-luna", ""),
-            ("gpt-5.6-luna", ""),
-            ("gemini-4-neon", ""),
-            ("claude-opus-5-5", ""),
-            ("claude-opus-5-10", ""),
-        ]);
-        assert_eq!(
-            ids(&newest_versions(listed)),
-            [
-                "gpt-6.3-astra",
-                "gpt-6.2-sol",
-                "gpt-6-luna",
-                "gemini-4-neon",
-                "claude-opus-5-10"
-            ]
-        );
+    fn every_engine_offers_models_and_efforts() {
+        for engine in EngineKind::ALL {
+            let options = EngineOptions::of(engine);
+            assert!(!options.models.is_empty(), "{engine:?} offers no models");
+            assert!(!options.efforts.is_empty(), "{engine:?} offers no efforts");
+        }
     }
 
     #[test]
     fn a_thread_starts_on_the_last_model_picked_while_it_is_offered_else_the_newest() {
-        let claude = EngineOptions::claude();
+        let claude = EngineOptions::of(EngineKind::Claude);
         assert_eq!(claude.model(None).as_deref(), Some("claude-fable-5-2"));
         assert_eq!(
             claude.model(Some("claude-opus-5-6")).as_deref(),
