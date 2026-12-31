@@ -80,6 +80,7 @@ commands![
     create_pr::commands::create_workspace_pull_request,
     workspace_git::commands::abort_workspace_git,
     workspace_git::commands::create_workspace_branch,
+    workspace_git::commands::rename_workspace_branch,
     stack::commands::get_workspace_stack,
     stack::commands::add_stack_branch,
     stack::commands::push_stack,

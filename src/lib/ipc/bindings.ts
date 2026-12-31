@@ -488,6 +488,14 @@ async createWorkspaceBranch(input: CreateWorkspaceBranchInput) : Promise<Result<
     else return { status: "error", error: e  as any };
 }
 },
+async renameWorkspaceBranch(input: CreateWorkspaceBranchInput) : Promise<Result<null, Error>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("rename_workspace_branch", { input }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async getWorkspaceStack(workspaceId: string) : Promise<Result<WorkspaceStack, Error>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("get_workspace_stack", { workspaceId }) };
@@ -813,7 +821,11 @@ export type BranchChange = { kind: "checkedOut"; previous: string } | { kind: "c
 /**
  * Noticed on disk: something other than Cormux moved the worktree.
  */
-{ kind: "checkedOutOutside"; previous: string } | { kind: "addedToStack"; on_top_of: string } | { kind: "stackPushed" } | { kind: "stackSynced" }
+{ kind: "checkedOutOutside"; previous: string } | 
+/**
+ * The checked-out branch renamed in place, from the header.
+ */
+{ kind: "renamed"; previous: string } | { kind: "addedToStack"; on_top_of: string } | { kind: "stackPushed" } | { kind: "stackSynced" }
 export type BranchDeletion = "deleted" | 
 /**
  * Not deleted: origin doesn't have the branch as it is locally, so deleting it

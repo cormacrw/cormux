@@ -5,7 +5,6 @@ import { CHANGE, type HarnessRuntime } from '../runtime'
 import type { HandlerSlice, Input, Unsupported } from '../types'
 
 export const workspaceUnsupported = [
-  'rename_workspace',
   'retry_workspace_provisioning',
   'skip_workspace_provisioning_setup',
   'send_workspace_findings',
@@ -68,6 +67,13 @@ export function workspaceHandlers(runtime: HarnessRuntime) {
   }
 
   return {
+    rename_workspace: ({ input }: Input<'rename_workspace'>) => {
+      const { row, record } = runtime.findWorkspace(input.workspaceId)
+      if (row) row.name = input.name
+      if (record) record.name = input.name
+      emitStateChanged(CHANGE.state)
+      return null
+    },
     set_workspace_run_command: ({
       workspaceId,
       command,

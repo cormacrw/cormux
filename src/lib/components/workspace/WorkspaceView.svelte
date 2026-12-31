@@ -5,7 +5,6 @@
   import { nav } from '$lib/core/nav.svelte'
   import { loadStack } from '$lib/changes/actions'
   import { bindWorkspaceDiffSubscription } from '$lib/changes/diff-store.svelte'
-  import RenameWorkspaceDialog from './RenameWorkspaceDialog.svelte'
   import ProvisioningFailureBanner from './ProvisioningFailureBanner.svelte'
   import WorkspaceHeader from './WorkspaceHeader.svelte'
   import WorkspaceOutputPanel from '$lib/run-app/components/WorkspaceOutputPanel.svelte'
@@ -30,7 +29,6 @@
   let workspaceTitle: HTMLHeadingElement | undefined = $state()
   let sectionEl: HTMLElement | undefined = $state()
   provideMediaHost(() => sectionEl)
-  let renameWorkspaceId = $state<string | null>(null)
   let findingsHeading: HTMLHeadingElement | undefined = $state()
 
   // Opening a workspace on a thread leaves focus to its composer, ready to type; other
@@ -131,14 +129,7 @@
 
 <section bind:this={sectionEl} class="relative flex min-h-0 flex-1 flex-col">
   {#if workspace}
-    <RenameWorkspaceDialog bind:workspaceId={renameWorkspaceId} />
-    <WorkspaceHeader
-      bind:titleRef={workspaceTitle}
-      {workspace}
-      onRename={() => {
-        renameWorkspaceId = workspace.id
-      }}
-    />
+    <WorkspaceHeader bind:titleRef={workspaceTitle} {workspace} />
 
     {#if workspace.lifecycle === 'provisioningFailed'}
       <ProvisioningFailureBanner {workspace} />
