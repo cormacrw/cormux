@@ -26,7 +26,8 @@ From the command line:
 | `Cormux/Networking` | `RunnerAPI` (HTTP), `RunnerSocket` (WebSocket), the pairing link, the Keychain. |
 | `Cormux/Sync` | `RunnerClient`, the one object the views read, and the pure rules it runs on: `SnapshotSync` (when to refetch), `Backoff`, `LinkDiagnosis` (unreachable or unpaired). |
 | `Cormux/Threads` | The thread list's ordering, unread and snooze rules, the timeline fold and the reply parser, ported from `src/lib/thread`, and the per-thread store. |
-| `Cormux/Views` | SwiftUI only. No networking here. |
+| `Cormux/Views` | SwiftUI only. No networking here. `Views/Blocks` draws a reply's charts, diagrams, math, diffs, test runs, JSON and task drafts. |
+| `Cormux/WebBlocks` | The page that draws mermaid diagrams and math, which the app keeps as pictures. `Vendor` is mermaid and KaTeX, copied from `node_modules` by `node scripts/vendor-ios-web-blocks.mjs`; run it again after bumping either. |
 
 Push notifications aren't built. `RunnerClient.present(_:)` is where a `notification` from the
 socket becomes a banner, and where an APNs payload would be handed in later.
@@ -70,3 +71,6 @@ Debug builds only, read from the launch environment:
 - `CORMUX_DEBUG_PAIR=host:port:token[:name]` pairs without a code, since the simulator can't
   scan. `none` unpairs.
 - `CORMUX_DEBUG_SCHEME=dark|light` fixes the appearance.
+- `CORMUX_DEBUG_GALLERY=all` opens every reply block instead of the app, with no Mac needed;
+  a sample's name (`chart`, `mermaid`, `mermaid-more`, `math`, `diff`, `json`, `run`, `tasks`)
+  opens just that one.
