@@ -21,12 +21,24 @@ pub struct EngineStatus {
     pub signed_in: Option<bool>,
 }
 
+/// Each engine's status, the CLIs asked side by side so the slowest sets the wait.
 pub async fn detect_engines(env: &ShellEnv) -> Result<Vec<EngineStatus>> {
-    let mut statuses = Vec::new();
-    for kind in EngineKind::ALL {
-        statuses.push(detect(env, kind).await);
-    }
-    Ok(statuses)
+    let [claude, codex, antigravity] = EngineKind::ALL;
+    let statuses = tokio::join!(
+        detect(env, claude),
+        detect(env, codex),
+        detect(env, antigravity)
+    );
+    Ok(vec![statuses.0, statuses.1, statuses.2])
+}
+
+/// The engines whose CLI is on the PATH. Nothing is run, so it's instant: the new-thread
+/// picker shows its engines at once and leaves versions and sign-in to Settings.
+pub fn installed_engines(env: &ShellEnv) -> Vec<EngineKind> {
+    EngineKind::ALL
+        .into_iter()
+        .filter(|kind| resolve_binary(env, kind.binary()).is_some())
+        .collect()
 }
 
 async fn detect(env: &ShellEnv, kind: EngineKind) -> EngineStatus {
@@ -39,14 +51,16 @@ async fn detect(env: &ShellEnv, kind: EngineKind) -> EngineStatus {
             signed_in: None,
         };
     };
-    let version = version_line(env, &binary).await;
-    let signed_in = match kind {
-        EngineKind::Claude => claude_signed_in(env, &binary).await,
-        EngineKind::Codex => codex_signed_in(env, &binary).await,
-        // Antigravity has no command that only says whether it's signed in; a session that
-        // isn't says so when it starts.
-        EngineKind::Antigravity => None,
+    let signed_in = async {
+        match kind {
+            EngineKind::Claude => claude_signed_in(env, &binary).await,
+            EngineKind::Codex => codex_signed_in(env, &binary).await,
+            // Antigravity has no command that only says whether it's signed in; a session that
+            // isn't says so when it starts.
+            EngineKind::Antigravity => None,
+        }
     };
+    let (version, signed_in) = tokio::join!(version_line(env, &binary), signed_in);
     EngineStatus {
         kind,
         installed: true,
@@ -211,6 +225,15 @@ mod tests {
         );
         assert_eq!(codex_signed_in_from("Not logged in\n"), Some(false));
         assert_eq!(codex_signed_in_from(""), None);
+    }
+
+    #[test]
+    fn installed_engines_are_the_ones_on_the_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let stub = dir.path().join("agy");
+        std::fs::write(&stub, "#!/bin/sh\nexit 1\n").unwrap();
+        let env = ShellEnv::from_vars([("PATH".into(), dir.path().display().to_string())]);
+        assert_eq!(installed_engines(&env), [EngineKind::Antigravity]);
     }
 
     #[test]

@@ -2,6 +2,13 @@
   The first page: what a brand new thread looks like. There's no workspace behind it yet;
   sending the first message spawns one, in its own worktree, and opens it.
 -->
+<script lang="ts" module>
+  import type { EngineKind } from '$lib/ipc/bindings'
+
+  /** The last look at the installed engines, so a new thread shows its engines at once. */
+  let installedEngines: EngineKind[] = []
+</script>
+
 <script lang="ts">
   import { openWorkspace } from '$lib/nav/open'
   import { openSettings } from '$lib/settings/open'
@@ -21,7 +28,6 @@
   } from '$lib/components/workspace/thread/ThreadOptionPicker.svelte'
   import type { ComposerAttachment } from '$lib/composer/attachments'
   import { commands } from '$lib/ipc'
-  import type { EngineKind } from '$lib/ipc/bindings'
   import { focusPrompt, focusPromptAfterPicker } from '$lib/keyboard/focus-home'
   import { shellDialogs } from '$lib/state/shell-dialogs.svelte'
   import { shortcutLabel } from '$lib/keyboard/shortcuts'
@@ -43,8 +49,8 @@
   let repoTrigger = $state<HTMLButtonElement | null>(null)
   /** The engine picked for this thread; until one is, it's the default from Settings. */
   let pickedEngine = $state<EngineKind | null>(null)
-  /** The engines installed on this Mac, once the core has looked. */
-  let installed = $state<EngineKind[]>([])
+  /** The engines installed on this Mac, once the core has looked; the last look until then. */
+  let installed = $state<EngineKind[]>(installedEngines)
   let model = $state<string | null>(null)
   let effort = $state<string | null>(null)
   let titleEl: HTMLHeadingElement | undefined = $state()
@@ -59,11 +65,11 @@
   )
 
   onMount(() => {
-    void commands.detectEngines().then((result) => {
+    // Only a look along the PATH, so it's back at once; versions and sign-in are Settings'.
+    void commands.installedEngines().then((result) => {
       if (result.status !== 'ok') return
       installed = result.data
-        .filter((status) => status.installed)
-        .map((status) => status.kind)
+      installedEngines = result.data
     })
   })
 
