@@ -13,7 +13,8 @@ pub struct ModelOption {
 }
 
 /// The models or effort levels a thread can switch to, and the one it's on. A model is always
-/// named; `None` for an effort is the engine's default.
+/// named; `None` for an effort is the engine's default, which only threads from before efforts
+/// started on medium are left on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadModels {
@@ -111,6 +112,9 @@ const ANTIGRAVITY_MODELS: [(&str, &str); 8] = [
     ("claude-opus-5-5", "Claude Opus 5.5"),
     ("claude-sonnet-5-5", "Claude Sonnet 5.5"),
 ];
+
+/// The effort a thread starts on when none is picked. Every engine's levels include it.
+pub const DEFAULT_EFFORT: &str = "medium";
 
 /// Claude Code's `--effort` levels, which Codex takes too. Claude settles a level a model can't
 /// do on the nearest it can.

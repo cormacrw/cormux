@@ -15,7 +15,7 @@
   import { windowDrag } from '$lib/primitives/window-drag'
   import { onMount, untrack } from 'svelte'
   import { Button } from '$lib/components/ui/button'
-  import * as Select from '$lib/components/ui/select'
+  import * as DropdownMenu from '$lib/components/ui/dropdown-menu'
   import ThreadComposer, {
     type ComposerTarget,
   } from '$lib/components/workspace/thread/ThreadComposer.svelte'
@@ -23,6 +23,7 @@
     HERO_COLUMN,
   } from '$lib/components/workspace/thread/ThreadHero.svelte'
   import EnginePicker from '$lib/components/new-thread/EnginePicker.svelte'
+  import { DEFAULT_EFFORT } from '$lib/engine/engines'
   import ThreadOptionPicker, {
     draftOptions,
   } from '$lib/components/workspace/thread/ThreadOptionPicker.svelte'
@@ -42,17 +43,19 @@
     firstPromptTransition,
   } from '$lib/thread/conversation-motion'
   import { startThread } from '$lib/workspace/start-thread'
+  import ChevronDown from '@lucide/svelte/icons/chevron-down'
   import Folder from '@lucide/svelte/icons/folder'
 
   let repoId = $state('')
   let repoOpen = $state(false)
-  let repoTrigger = $state<HTMLButtonElement | null>(null)
+  let repoTrigger = $state<HTMLElement | null>(null)
+  let repoContent = $state<HTMLElement | null>(null)
   /** The engine picked for this thread; until one is, it's the default from Settings. */
   let pickedEngine = $state<EngineKind | null>(null)
   /** The engines installed on this Mac, once the core has looked; the last look until then. */
   let installed = $state<EngineKind[]>(installedEngines)
   let model = $state<string | null>(null)
-  let effort = $state<string | null>(null)
+  let effort = $state<string | null>(DEFAULT_EFFORT)
   let titleEl: HTMLHeadingElement | undefined = $state()
 
   const repo = $derived(repos.getById(repoId))
@@ -78,7 +81,7 @@
     if (next === engine) return
     pickedEngine = next
     model = null
-    effort = null
+    effort = DEFAULT_EFFORT
   }
 
   // Repos arrive with the first snapshot, and the chosen one can be removed in Settings.
@@ -112,7 +115,6 @@
   function onWindowKeydown(event: KeyboardEvent) {
     if (!shellDialogs.allows(event, 'pickRepo') || !repos.items.length) return
     event.preventDefault()
-    // The list takes its arrow keys and ↵ through the focused trigger.
     repoTrigger?.focus()
     repoOpen = !repoOpen
   }
@@ -236,40 +238,66 @@
 
 {#snippet pickers()}
   {#if repos.items.length}
-    <label class="sr-only" for="new-thread-repo">Repository</label>
-    <Select.Root
-      type="single"
-      bind:open={repoOpen}
-      onOpenChangeComplete={(open) => {
-        // Back to the prompt rather than the picker's button.
-        if (!open) focusPromptAfterPicker()
-      }}
-      value={repoId}
-      onValueChange={(value) => {
-        if (value) repoId = value
-      }}
-    >
-      <Select.Trigger
-        bind:ref={repoTrigger}
-        id="new-thread-repo"
-        size="sm"
-        class="glass-well h-7 max-w-[168px] min-w-0 shrink gap-1.5 rounded-[9px] border-transparent text-xs"
-        title="The worktree is created from this repo ({shortcutLabel(
-          'pickRepo',
-        )})"
-        data-od-id="new-thread-repo"
+    <DropdownMenu.Root bind:open={repoOpen}>
+      <DropdownMenu.Trigger bind:ref={repoTrigger}>
+        {#snippet child({ props })}
+          <Button
+            {...props}
+            id="new-thread-repo"
+            type="button"
+            variant="ghost"
+            size="xs"
+            class="max-w-[168px] min-w-0 shrink text-muted-foreground"
+            aria-label={`Repository: ${repo?.name ?? 'none'}`}
+            title="The worktree is created from this repo ({shortcutLabel(
+              'pickRepo',
+            )})"
+            data-od-id="new-thread-repo"
+          >
+            <Folder class="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
+            <span class="truncate">{repo?.name ?? 'Pick a repository'}</span>
+            <ChevronDown class="size-3 shrink-0" aria-hidden="true" />
+          </Button>
+        {/snippet}
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Content
+        bind:ref={repoContent}
+        align="start"
+        side="top"
+        class="w-44"
+        onOpenAutoFocus={(event) => {
+          // Start the arrow keys from the current pick.
+          event.preventDefault()
+          if (repoContent?.contains(document.activeElement)) return
+          repoContent
+            ?.querySelector<HTMLElement>('[aria-checked="true"]')
+            ?.focus()
+        }}
+        onCloseAutoFocus={(event) => {
+          // Back to the prompt rather than the picker's button.
+          event.preventDefault()
+          focusPromptAfterPicker()
+        }}
       >
-        <Folder class="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
-        <span class="truncate">{repo?.name ?? 'Pick a repository'}</span>
-      </Select.Trigger>
-      <Select.Content>
-        {#each repos.items as row (row.id)}
-          <Select.Item value={row.id} label={row.name}>
-            {row.name}
-          </Select.Item>
-        {/each}
-      </Select.Content>
-    </Select.Root>
+        <DropdownMenu.Label class="text-xs text-muted-foreground">
+          Repository
+        </DropdownMenu.Label>
+        <DropdownMenu.RadioGroup
+          bind:value={
+            () => repoId,
+            (value) => {
+              if (value) repoId = value
+            }
+          }
+        >
+          {#each repos.items as row (row.id)}
+            <DropdownMenu.RadioItem value={row.id}>
+              <span class="truncate">{row.name}</span>
+            </DropdownMenu.RadioItem>
+          {/each}
+        </DropdownMenu.RadioGroup>
+      </DropdownMenu.Content>
+    </DropdownMenu.Root>
     {#if engineChoices.length}
       <EnginePicker {engine} engines={engineChoices} onPick={pickEngine} />
     {/if}
