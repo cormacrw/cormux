@@ -1,3 +1,4 @@
+import { DEFAULT_EFFORT } from '$lib/engine/engines'
 import type { FindingStatus } from '$lib/ipc/bindings'
 import { appendEvent, shownMessage, storeNow } from '../db'
 import { leadThreadFixture, WORKSPACE_ID, workspaceFixture } from '../fixtures'
@@ -116,7 +117,10 @@ export function workspaceHandlers(runtime: HarnessRuntime) {
         created.threadId,
         input.model ?? runtime.lastModels.get(kind) ?? null,
       )
-      runtime.threadEfforts.set(created.threadId, input.effort)
+      runtime.threadEfforts.set(
+        created.threadId,
+        input.effort ?? DEFAULT_EFFORT,
+      )
       return created
     },
     // The fixture workspace stands in for the review workspace the core opens.

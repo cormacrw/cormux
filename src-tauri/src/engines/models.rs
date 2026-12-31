@@ -11,7 +11,8 @@ pub struct ModelOption {
 }
 
 /// The models or effort levels a thread can switch to, and the one it's on. A model is always
-/// named; `None` for an effort is the engine's default.
+/// named; `None` for an effort is the engine's default, which only threads from before
+/// [`DEFAULT_EFFORT`] are left on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadModels {
@@ -106,6 +107,9 @@ pub fn newest_versions(models: Vec<ModelOption>) -> Vec<ModelOption> {
         })
         .collect()
 }
+
+/// The effort a thread starts on when none is picked. Every engine's levels include it.
+pub const DEFAULT_EFFORT: &str = "medium";
 
 /// Claude Code's `--effort` levels, which Codex takes too. Claude settles a level a model can't
 /// do on the nearest it can.
