@@ -2,8 +2,8 @@
 # Sets the app version in the four files that carry it:
 #   scripts/bump-version.sh            bumps the patch number (0.1.33 -> 0.1.34)
 #   scripts/bump-version.sh 0.2.0      sets an exact version
-# The nightly workflow runs it with no argument; run it by hand for a minor or
-# major bump, and the next nightly releases that version as is.
+# The Nightly workflow runs it with no argument; run it by hand for a minor or
+# major bump, and the workflow's next run releases that version as is.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

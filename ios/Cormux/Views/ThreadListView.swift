@@ -365,6 +365,10 @@ struct ThreadRowView: View {
                 Text("·").accessibilityHidden(true)
                 EngineMark(engine: thread.engine, size: 14)
                 Text(EngineName.display(thread.engine))
+                if let pr = thread.pr {
+                    PrMark(pr: pr)
+                        .padding(.leading, 2)
+                }
             }
             .font(.footnote)
             .foregroundStyle(theme.secondary)
