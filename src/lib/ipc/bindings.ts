@@ -61,6 +61,17 @@ async detectEngines() : Promise<Result<EngineStatus[], Error>> {
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * The engines installed on this Mac, without asking each for its version or sign-in.
+ */
+async installedEngines() : Promise<Result<EngineKind[], Error>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("installed_engines") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async sendThreadPrompt(threadId: string, text: string, attachments: PromptAttachment[]) : Promise<Result<SentMessage | null, Error>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("send_thread_prompt", { threadId, text, attachments }) };
