@@ -1,5 +1,6 @@
 import { nav } from '$lib/core/nav.svelte'
 import {
+  latestThread,
   nestThreadList,
   nextThreadAfterSend,
   sortThreadList,
@@ -117,6 +118,12 @@ class ThreadList {
       (item) => seen.isUnread(item.id, item.activityAtMs),
     )
     return next?.workspace ?? null
+  }
+
+  /** The workspace ⌘U opens from `currentId`: the latest one, snoozed ones aside. */
+  latest(currentId: string | null): Workspace | null {
+    const { awake } = splitSnoozed(this.items, snoozes.until, snoozes.nowMs)
+    return latestThread(awake, currentId)?.workspace ?? null
   }
 
   readonly ordered = $derived(
