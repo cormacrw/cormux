@@ -29,7 +29,7 @@ pub struct CreateWorkspaceInput {
     pub goal: String,
     /// The model to start on; `None` is the one last picked for the engine, else its newest.
     pub model: Option<String>,
-    /// The effort level to start on; `None` starts on [`crate::engines::DEFAULT_EFFORT`].
+    /// The effort level to start on; `None` starts on medium.
     pub effort: Option<String>,
     /// The engine its thread runs on; `None` takes the default from Settings.
     #[serde(default)]

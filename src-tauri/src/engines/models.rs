@@ -11,8 +11,8 @@ pub struct ModelOption {
 }
 
 /// The models or effort levels a thread can switch to, and the one it's on. A model is always
-/// named; `None` for an effort is the engine's default, which only threads from before
-/// [`DEFAULT_EFFORT`] are left on.
+/// named; `None` for an effort is the engine's default, which only threads from before efforts
+/// started on medium are left on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ThreadModels {

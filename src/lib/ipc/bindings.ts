@@ -891,7 +891,7 @@ base: string | null; goal: string;
  */
 model: string | null; 
 /**
- * The effort level to start on; `None` leaves the engine's default.
+ * The effort level to start on; `None` starts on medium.
  */
 effort: string | null; 
 /**
@@ -1596,7 +1596,8 @@ path: string;
 previewUrl: string | null }
 /**
  * The models or effort levels a thread can switch to, and the one it's on. A model is always
- * named; `None` for an effort is the engine's default.
+ * named; `None` for an effort is the engine's default, which only threads from before efforts
+ * started on medium are left on.
  */
 export type ThreadModels = { current: string | null; options: ModelOption[] }
 /**
