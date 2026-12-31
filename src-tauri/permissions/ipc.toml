@@ -56,6 +56,7 @@ commands.allow = [
   "create_workspace_pull_request",
   "abort_workspace_git",
   "create_workspace_branch",
+  "rename_workspace_branch",
   "get_workspace_stack",
   "add_stack_branch",
   "push_stack",
