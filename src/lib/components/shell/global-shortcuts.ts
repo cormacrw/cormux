@@ -66,6 +66,15 @@ export function handleGlobalKeydown(event: KeyboardEvent) {
     return
   }
 
+  if (isShortcut(event, 'latestThread')) {
+    event.preventDefault()
+    const workspace = sidebarWorkspaces.latest(
+      inWorkspace ? nav.workspaceId : null,
+    )
+    if (workspace && !gated) openWorkspace(workspace.id)
+    return
+  }
+
   if (isShortcut(event, 'toggleGit') && inWorkspace) {
     event.preventDefault()
     if (!gated) workspaceUi.toggleTray('changes')

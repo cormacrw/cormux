@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  latestThread,
   nestThreadList,
   nextThreadAfterSend,
   sortThreadList,
@@ -114,5 +115,23 @@ describe('nextThreadAfterSend', () => {
     expect(
       nextThreadAfterSend([row('current', 1)], 'current', 'oldest', isUnread),
     ).toBeNull()
+  })
+})
+
+describe('latestThread', () => {
+  const row = (id: string, workspace: object | null = {}) => ({ id, workspace })
+  const items = [row('scratch', null), row('newest'), row('older')]
+
+  it('goes to the thread that moved last, skipping read-only scratches', () => {
+    expect(latestThread(items, null)?.id).toBe('newest')
+  })
+
+  it('goes to the one before when you are already on the latest', () => {
+    expect(latestThread(items, 'newest')?.id).toBe('older')
+  })
+
+  it('stays put with nowhere to go', () => {
+    expect(latestThread([row('only')], 'only')).toBeNull()
+    expect(latestThread([], null)).toBeNull()
   })
 })
