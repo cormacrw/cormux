@@ -463,7 +463,6 @@ struct ThreadActionsSheet: View {
     @Environment(\.theme) private var theme
     @State private var copied = false
     @State private var failure: String?
-    @State private var deleting: ThreadSummary?
     /// What the toggle shows until the Mac's next snapshot says.
     @State private var deleteWhenMerged: Bool?
 
@@ -528,7 +527,8 @@ struct ThreadActionsSheet: View {
                 }
                 Section {
                     Button(role: .destructive) {
-                        deleting = thread
+                        client.requestDelete(thread)
+                        onDeleted()
                     } label: {
                         Label("Delete thread", systemImage: "trash")
                             .foregroundStyle(.red)
@@ -536,7 +536,6 @@ struct ThreadActionsSheet: View {
                 }
             }
             .tint(.primary)
-            .deletesThread($deleting) { _ in onDeleted() }
             .navigationTitle("Thread")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

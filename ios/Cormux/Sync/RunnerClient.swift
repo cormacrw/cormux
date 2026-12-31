@@ -52,6 +52,14 @@ final class RunnerClient {
     /// When each snoozed thread comes back, in ms.
     private(set) var snoozedUntilMs: [String: Double] = [:]
 
+    /// Threads being deleted: gone from the list at once, until the snapshot drops them too
+    /// or the Mac says no.
+    private(set) var deleting: Set<String> = []
+    /// A deletion the Mac says loses uncommitted work, waiting on the user to confirm it.
+    var confirmingDeletion: ThreadDeletion?
+    /// Why the last deletion didn't go through.
+    var deletionFailure: String?
+
     @ObservationIgnored private let tokens: TokenStore
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var sync = SnapshotSync()
@@ -161,6 +169,9 @@ final class RunnerClient {
         defaults.removeObject(forKey: Self.seenBaselineKey)
         snoozedUntilMs = [:]
         defaults.removeObject(forKey: Self.snoozedKey)
+        deleting = []
+        confirmingDeletion = nil
+        deletionFailure = nil
         settled = [:]
         sync = SnapshotSync()
         backoff.reset()
@@ -357,6 +368,10 @@ final class RunnerClient {
         let now = Date().timeIntervalSince1970 * 1000
         let kept = snoozedUntilMs.filter { live.contains($0.key) && $0.value > now }
         if kept.count != snoozedUntilMs.count { saveSnoozes(kept) }
+        // A deletion is done once the Mac's snapshot no longer has the thread.
+        if deleting.contains(where: { !live.contains($0) }) {
+            deleting = deleting.filter { live.contains($0) }
+        }
         for (threadId, store) in stores {
             store.approvalsChanged(model.approvalsByThread[threadId] ?? [])
         }
@@ -446,11 +461,50 @@ final class RunnerClient {
         return try await api.teardownPreview(threadId: threadId)
     }
 
+    /// Deletes the thread without waiting on the Mac: it leaves the list now, and comes back
+    /// only if the Mac says no, or says it has uncommitted work and the user should confirm.
+    func requestDelete(_ thread: ThreadSummary) {
+        deleting.insert(thread.id)
+        Task {
+            do {
+                let preview = try await deletePreview(threadId: thread.id)
+                let deletion = ThreadDeletion(thread: thread, preview: preview)
+                // Only uncommitted work is lost for good; anything else goes without asking.
+                if deletion.asksFirst {
+                    deleting.remove(thread.id)
+                    confirmingDeletion = deletion
+                } else {
+                    await teardown(deletion)
+                }
+            } catch {
+                deletionFailed(thread.id, error)
+            }
+        }
+    }
+
+    /// Deletes a thread the user confirmed after being told what it loses.
+    func confirmDelete(_ deletion: ThreadDeletion) {
+        deleting.insert(deletion.thread.id)
+        Task { await teardown(deletion) }
+    }
+
     /// Deletes the thread on the Mac, branch and all if the Mac's preview said so.
-    func delete(threadId: String, deleteBranch: Bool) async throws {
-        guard let api else { throw RunnerError.unauthorized }
-        try await api.teardown(threadId: threadId, deleteBranch: deleteBranch)
-        refresh()
+    private func teardown(_ deletion: ThreadDeletion) async {
+        do {
+            guard let api else { throw RunnerError.unauthorized }
+            try await api.teardown(
+                threadId: deletion.thread.id,
+                deleteBranch: deletion.preview.deleteBranchDefault
+            )
+            refresh()
+        } catch {
+            deletionFailed(deletion.thread.id, error)
+        }
+    }
+
+    private func deletionFailed(_ threadId: String, _ error: Error) {
+        deleting.remove(threadId)
+        deletionFailure = error.localizedDescription
     }
 
     func setDeleteWhenMerged(threadId: String, on: Bool) async throws {

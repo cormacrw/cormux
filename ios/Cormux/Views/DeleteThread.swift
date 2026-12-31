@@ -19,76 +19,48 @@ struct ThreadDeletion: Equatable {
     }
 }
 
-private struct ThreadDeleter: ViewModifier {
-    @Binding var target: ThreadSummary?
-    var onDeleted: (ThreadSummary) -> Void
+/// Asks before a deletion that loses uncommitted work, and says when one didn't go through.
+/// It sits at the root: the thread's own screen is gone by the time the Mac answers.
+private struct DeletionAlerts: ViewModifier {
     @Environment(RunnerClient.self) private var client
-    @State private var asking: ThreadDeletion?
-    @State private var failure: String?
 
     func body(content: Content) -> some View {
+        @Bindable var client = client
         content
-            .onChange(of: target) { _, thread in
-                guard let thread else { return }
-                target = nil
-                Task {
-                    do {
-                        let preview = try await client.deletePreview(threadId: thread.id)
-                        let deletion = ThreadDeletion(thread: thread, preview: preview)
-                        // Only uncommitted work is lost for good; anything else goes without asking.
-                        if deletion.asksFirst {
-                            asking = deletion
-                        } else {
-                            delete(deletion)
-                        }
-                    } catch {
-                        failure = error.localizedDescription
-                    }
-                }
-            }
             .alert(
                 "Delete this thread?",
-                isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }),
-                presenting: asking
+                isPresented: Binding(
+                    get: { client.confirmingDeletion != nil },
+                    set: { if !$0 { client.confirmingDeletion = nil } }
+                ),
+                presenting: client.confirmingDeletion
             ) { deletion in
-                Button("Delete", role: .destructive) { delete(deletion) }
+                Button("Delete", role: .destructive) { client.confirmDelete(deletion) }
                 Button("Cancel", role: .cancel) {}
             } message: { deletion in
                 Text("“\(deletion.thread.title)” goes for good. \(deletion.message)")
             }
             .alert(
                 "Couldn’t delete the thread",
-                isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } }),
-                presenting: failure
+                isPresented: Binding(
+                    get: { client.deletionFailure != nil },
+                    set: { if !$0 { client.deletionFailure = nil } }
+                ),
+                presenting: client.deletionFailure
             ) { _ in
                 Button("OK") {}
             } message: { text in
                 Text(text)
             }
-    }
-
-    private func delete(_ deletion: ThreadDeletion) {
-        Task {
-            do {
-                try await client.delete(
-                    threadId: deletion.thread.id,
-                    deleteBranch: deletion.preview.deleteBranchDefault
-                )
-                onDeleted(deletion.thread)
-            } catch {
-                Haptics.failed()
-                failure = error.localizedDescription
+            .onChange(of: client.deletionFailure) { _, failure in
+                if failure != nil { Haptics.failed() }
             }
-        }
     }
 }
 
 extension View {
-    /// Deletes the thread put in `target`, asking first only when it has uncommitted work.
-    func deletesThread(
-        _ target: Binding<ThreadSummary?>,
-        onDeleted: @escaping (ThreadSummary) -> Void = { _ in }
-    ) -> some View {
-        modifier(ThreadDeleter(target: target, onDeleted: onDeleted))
+    /// Hosts the questions and failures of deleting threads, wherever the user has gone since.
+    func deletionAlerts() -> some View {
+        modifier(DeletionAlerts())
     }
 }

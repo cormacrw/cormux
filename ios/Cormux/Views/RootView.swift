@@ -25,6 +25,7 @@ struct RootView: View {
             }
         }
         .overlay(alignment: .top) { BannerStack() }
+        .deletionAlerts()
         .sheet(item: $router.pendingPairing) { link in
             PairConfirmSheet(link: link)
         }

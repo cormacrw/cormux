@@ -75,6 +75,18 @@ final class ThreadListTests: XCTestCase {
         XCTAssertNil(home.working.first?.need)
     }
 
+    func testThreadsBeingDeletedLeaveTheListAtOnce() throws {
+        let home = HomeModel(snapshot: try snapshot(
+            threads: [("kept", "w1", "idle", 2), ("gone", "w2", "idle", 1), ("busy", "w3", "running", 3)],
+            needing: ["w1", "w2"]
+        ))
+        let shown = home.excluding(["gone", "busy"])
+        XCTAssertEqual(shown.waiting.map(\.id), ["kept"])
+        XCTAssertEqual(shown.working.map(\.id), [])
+        XCTAssertNil(shown.thread("gone"))
+        XCTAssertEqual(home.excluding([]), home)
+    }
+
     func testAWaitingThreadIsUnreadUntilItHasBeenOpenedSinceItMoved() throws {
         let home = HomeModel(snapshot: try snapshot(
             threads: [("moved", "w1", "idle", 3000), ("busy", "w2", "running", 9000)],
