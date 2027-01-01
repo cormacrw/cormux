@@ -12,6 +12,7 @@ use crate::error::Result;
 use crate::github::PrRow;
 use crate::harness_config::{RepoRunCommand, WorkspaceRunCommand};
 use crate::metrics::MemorySample;
+use crate::model::ThreadStatus;
 use crate::settings::Settings;
 use crate::state::AppState;
 use crate::store::types::{RepoRecord, ThreadRow, WorkspaceRow};
@@ -129,6 +130,30 @@ fn own_threads(own: &[&ThreadRow]) -> Vec<WorkspaceOwnThread> {
         .collect()
 }
 
+/// How many sub-threads are still at work for each workspace's own thread. Each reports back to
+/// its parent when it finishes a turn, gets blocked or fails, so until then the parent is
+/// waiting on them rather than on the user. A paused or blocked sub-thread is the user's to deal
+/// with in its own row, so the parent keeps waiting on it too.
+pub(crate) fn working_sub_threads(
+    threads: &[ThreadRow],
+    own: &[WorkspaceOwnThread],
+) -> std::collections::HashMap<String, usize> {
+    let mut working = std::collections::HashMap::new();
+    for thread in threads {
+        if thread.retired || !(thread.status.is_working() || thread.status == ThreadStatus::Paused)
+        {
+            continue;
+        }
+        let Some(parent) = thread.parent_thread_id.as_deref() else {
+            continue;
+        };
+        if let Some(own) = own.iter().find(|own| own.thread_id == parent) {
+            *working.entry(own.workspace_id.clone()).or_insert(0) += 1;
+        }
+    }
+    working
+}
+
 fn needing_attention(
     workspaces: &[WorkspaceRecord],
     persisted: &PersistedSnapshot,
@@ -143,6 +168,7 @@ fn needing_attention(
             .map(|thread| thread.status)
     };
     let scheduled = crate::schedule::waiting_workspaces(&persisted.scheduled, own);
+    let sub_threads = working_sub_threads(&persisted.threads, own);
     workspaces
         .iter()
         .filter(|workspace| {
@@ -154,8 +180,9 @@ fn needing_attention(
                 .iter()
                 .find(|row| row.workspace_id == workspace.id)
                 .map_or(0, |row| row.count as usize);
-            let scheduled = scheduled.contains_key(&workspace.id);
-            crate::workspaces::needs_attention(workspace, own_status, waiting, scheduled)
+            let waiting_on =
+                scheduled.contains_key(&workspace.id) || sub_threads.contains_key(&workspace.id);
+            crate::workspaces::needs_attention(workspace, own_status, waiting, waiting_on)
         })
         .map(|workspace| workspace.id.clone())
         .collect()
@@ -246,7 +273,7 @@ pub fn read(store: &crate::store::Store) -> PersistedSnapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{ApprovalPayload, ThreadStatus, WorkspaceLifecycle};
+    use crate::model::{ApprovalPayload, WorkspaceLifecycle};
     use crate::store::Store;
 
     /// Bug: `Store::own_thread` took the first thread with a role that wasn't closed, so a
@@ -274,6 +301,48 @@ mod tests {
             .collect();
         assert_eq!(own, [("w1".to_string(), "lead".to_string())]);
         assert_eq!(store.own_thread("w1").unwrap().unwrap().id, "lead");
+    }
+
+    /// Bug: a thread that had started five sub-threads and gone idle to wait for their reports
+    /// sat among the threads needing you, though it was their move, not yours.
+    #[tokio::test]
+    async fn an_idle_thread_waits_while_its_sub_threads_work_and_needs_you_once_they_stop() {
+        let store = Store::in_memory().unwrap();
+        for id in ["parent", "child", "alone"] {
+            store.seed_workspace(id, WorkspaceLifecycle::Idle);
+        }
+        store.seed_thread("parent-lead", "parent", ThreadStatus::Idle);
+        store.seed_thread("alone-lead", "alone", ThreadStatus::Idle);
+        let child = crate::store::types::ThreadRow {
+            parent_thread_id: Some("parent-lead".into()),
+            ..crate::store::fixtures::thread("child-lead", "child", ThreadStatus::Running)
+        };
+        store.upsert_thread(&child).unwrap();
+
+        let needing = |store: &Store| {
+            let store = store.clone();
+            async move {
+                let persisted = read(&store);
+                let records = crate::workspaces::Workspaces::new(store.clone())
+                    .live()
+                    .await
+                    .unwrap();
+                let own = own_threads(&crate::store::types::own_threads(&persisted.threads));
+                let pending = pending_approvals(&persisted);
+                needing_attention(&records, &persisted, &own, &pending)
+            }
+        };
+        assert_eq!(needing(&store).await, ["alone"]);
+
+        store
+            .upsert_thread(&crate::store::types::ThreadRow {
+                status: ThreadStatus::Idle,
+                ..child
+            })
+            .unwrap();
+        let mut now = needing(&store).await;
+        now.sort();
+        assert_eq!(now, ["alone", "child", "parent"]);
     }
 
     #[tokio::test]

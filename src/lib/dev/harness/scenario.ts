@@ -116,6 +116,8 @@ export type HarnessScenario = {
    * sub-thread that reports to it or as one left to the user.
    */
   startedByLead?: 'subThread' | 'independent'
+  /** With `startedByLead: 'subThread'`: Billing fix's agent is still at work. */
+  subThreadRunning?: boolean
   /** An older Lead thread in the fixture workspace, retired behind the live one. */
   retiredThread?: boolean
 }

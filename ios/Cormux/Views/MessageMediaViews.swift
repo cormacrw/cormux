@@ -67,9 +67,10 @@ private struct MessageMediaTile: View {
 
     private func load() async {
         guard thumbnail == nil, let file = item.thumbnailFile, let api = client.api,
-              let data = await client.media.fileData(name: file, api: api)
+              let data = await client.media.fileData(name: file, api: api),
+              let decoded = await ImageDecoding.filling(data, side: Int((side * 3).rounded(.up)))
         else { return }
-        thumbnail = UIImage(data: data)
+        thumbnail = decoded
     }
 }
 

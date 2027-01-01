@@ -8,7 +8,9 @@ struct ThreadScreen: View {
     @State private var actionsOpen = false
     @State private var model: String?
 
-    private var summary: ThreadSummary? { client.home?.thread(threadId) }
+    /// Read from the thread's store, not `client.home`: the snapshot changes with activity in
+    /// every thread, and reading it would draw this conversation again each time.
+    private var summary: ThreadSummary? { client.store(for: threadId).summary }
 
     var body: some View {
         let store = client.store(for: threadId)
