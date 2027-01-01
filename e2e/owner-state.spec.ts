@@ -1,62 +1,12 @@
 import { expect, test, type Page } from '@playwright/test'
-import type { FindingRow } from '../src/lib/ipc/bindings'
 import { setScenario } from './harness'
 
 // State that belongs to one thread or workspace stays with it, and a reply lands on the one it
 // was asked for.
 
-const finding = (
-  id: string,
-  workspaceId: string,
-  title: string,
-  status: FindingRow['status'] = 'open',
-): FindingRow => ({
-  id,
-  workspaceId,
-  severity: 'blocking',
-  title,
-  file: null,
-  line: null,
-  explanation: 'Because.',
-  status,
-  commitSha: null,
-  sentToThreadId: null,
-})
-
-async function runCommand(page: Page, label: string) {
-  await page.getByRole('button', { name: /Search or run a command/ }).click()
-  const dialog = page.getByRole('dialog')
-  await page.keyboard.type(label)
-  await dialog.getByText(label, { exact: true }).click()
-  await expect(dialog).toHaveCount(0)
-}
-
 function toast(page: Page, text: string | RegExp) {
   return page.locator('[data-sonner-toast]', { hasText: text })
 }
-
-test('Findings opened for another workspace over open Findings shows its panel', async ({
-  page,
-}) => {
-  await setScenario(page, {
-    secondWorkspace: true,
-    reviewFindings: [
-      finding('f1', 'ws-auth', 'Sessions skip the expiry check'),
-      finding('f2', 'ws-billing', 'Invoices round down'),
-    ],
-  })
-  await page.goto('/')
-  await runCommand(page, 'Open Findings in OAuth login')
-  const panel = page.locator('#findings-panel')
-  await expect(panel).toContainText('Sessions skip the expiry check')
-
-  await runCommand(page, 'Open Findings in Billing fix')
-  await expect(
-    page.locator('[data-od-id="findings-slide-out"]'),
-  ).toHaveAttribute('data-open', 'true')
-  await expect(panel).toBeVisible()
-  await expect(panel).toContainText('Invoices round down')
-})
 
 test('a send still under way in one thread doesn’t hold up another’s composer', async ({
   page,
@@ -170,20 +120,6 @@ test('a setting the core refuses to save goes back', async ({ page }) => {
   await toggle.click()
   await expect(toast(page, 'Disk full')).toBeVisible()
   await expect(toggle).toHaveAttribute('aria-checked', before!)
-})
-
-test('a failed Restore says why, with every finding dismissed', async ({
-  page,
-}) => {
-  await setScenario(page, {
-    reviewFindings: [finding('f1', 'ws-auth', 'Old news', 'dismissed')],
-    failing: { dismiss_workspace_findings: 'Store locked' },
-  })
-  await page.goto('/')
-  await runCommand(page, 'Open Findings in OAuth login')
-  const panel = page.locator('#findings-panel')
-  await panel.getByRole('button', { name: 'Restore “Old news”' }).click()
-  await expect(panel.getByText('Store locked')).toBeVisible()
 })
 
 test('a turn that ended off screen takes its tool out of the live status', async ({

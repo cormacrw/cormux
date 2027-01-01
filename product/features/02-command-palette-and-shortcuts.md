@@ -81,14 +81,14 @@ Run and Restart first open the workspace, then perform the action. Stop acts wit
 | `⌘K` / `Ctrl+K` | Anywhere | Open or close the command palette. |
 | `⌘N` / `Ctrl+N` | Anywhere | Open the New workspace dialog. |
 | `⇧⌘N` / `Ctrl+Shift+N` | Workspace view, no dialog open | Start a new thread in the workspace. |
-| `⇧⌘]` / `⇧⌘[` | Workspace view, no dialog open | Go to the next or previous tab (threads, Findings, Git, Output), wrapping around. |
+| `⇧⌘]` / `⇧⌘[` | Workspace view, no dialog open | Go to the next or previous tab (threads, Git, Output), wrapping around. |
 | `⌘1`–`⌘9` / `Ctrl+1`–`Ctrl+9` | Anywhere but a dialog | Open the Nth workspace in sidebar order. No-op if there isn't one. |
 | `Ctrl+Tab` / `Ctrl+⇧Tab` | Anywhere but a dialog | Switch between workspaces and the main pages, most recent first (see below). |
 | `⌘G` / `Ctrl+G` | Workspace view, no dialog open | Open the Git tab (stack and diff). |
 | `⌘F` / `Ctrl+F` | A workspace thread on screen, no dialog open | Find in the conversation (see [11](11-agent-conversation.md#find-in-conversation)). |
 | `Ctrl+\`` | Workspace view, no dialog open | Toggle between the Output tab and the tab you came from. |
 | `Esc` | A popover is open | Close the popover and return focus to its trigger. |
-| `←` `→` `Home` `End` | Focus on a workspace tab | Move between thread, Findings and Output tabs. |
+| `←` `→` `Home` `End` | Focus on a workspace tab | Move between thread and Output tabs. |
 | `↵` / `⇧↵` | Composer | Send / new line. |
 | `⌘↵` / `Ctrl+↵` | A thread on screen | Jump to the composer. |
 | `Esc` | A thread whose agent is working, nothing else open | Stop the agent. |
@@ -122,7 +122,7 @@ Nothing beyond what the underlying actions simulate.
 
 ## Known gaps and open questions
 
-- No commands for: Rebase, Teardown, New thread, Switch branch, Submit review, open Findings, open a specific thread, or jump to a Settings section.
-- No search across thread content, files, PRs or findings. Decide whether the palette should become a real search.
+- No commands for: Rebase, Teardown, New thread, Switch branch, open a specific thread, or jump to a Settings section.
+- No search across thread content, files or PRs. Decide whether the palette should become a real search.
 - No fuzzy matching or ranking; results are in fixed group order.
 - `⌘N` is also the browser's "new window" shortcut; in a real desktop shell this is fine, but in a browser build it will conflict.

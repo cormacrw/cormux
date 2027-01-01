@@ -10,8 +10,6 @@ export type ToastPayload = {
   workspaceId?: string
   /** With `workspaceId`, opens this thread's tab rather than the workspace's first. */
   threadId?: string
-  /** With `workspaceId`, opens the Findings tab. */
-  findings?: boolean
 }
 
 /**

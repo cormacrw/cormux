@@ -5,17 +5,14 @@ import type { EntryScope } from '$lib/thread/entering'
 import type { FindPullRequest } from '$lib/thread/enhance-markdown'
 import type { TimelineItem, TimelineItemOf } from '$lib/thread/timeline-types'
 
-/** The workspace a conversation is in, and where its files and findings lead. */
+/** The workspace a conversation is in, and where its files lead. */
 export type ConversationWorkspace = {
-  /** Whose review findings the conversation's rows count. */
   readonly id: string
   /** The thread's worktree, so media a reply references can resolve and render. */
   readonly workdir: string
   readonly diffFile: (path: string) => DiffFile | undefined
   /** Opens a file in Changes. */
   readonly revealFile: (path: string, line?: number | null) => void
-  /** Opens the workspace's Findings beside this thread. */
-  readonly openFindings: () => void
 }
 
 /** Where a conversation's files and links lead, which its view supplies. */

@@ -24,25 +24,22 @@ describe('threadActivity', () => {
 })
 
 describe('workspaceActivity', () => {
-  it('words what the core says, by kind', () => {
+  it('words what the core says', () => {
     expect(
       workspaceActivity({
         status: 'provisioning',
-        kind: 'review',
         activity: { kind: 'settingUp' },
       }),
-    ).toBe('Checking out the PR…')
+    ).toBe('Running worktree setup…')
     expect(
       workspaceActivity({
         status: 'running',
-        kind: 'lead',
         activity: { kind: 'agentStarted' },
       }),
     ).toBe('Reading repo…')
     expect(
       workspaceActivity({
         status: 'provisioningFailed',
-        kind: 'lead',
         activity: { kind: 'setupFailed', command: 'pnpm i', exitCode: 1 },
       }),
     ).toBe('Setup failed')
@@ -52,7 +49,6 @@ describe('workspaceActivity', () => {
   // "Working", and an idle workspace went on reading "Reading repo…" after its first turn.
   it('says paused, and the first read only while the agent works', () => {
     const lead = {
-      kind: 'lead' as const,
       activity: { kind: 'agentStarted' as const },
     }
     expect(workspaceActivity({ ...lead, status: 'paused' })).toBe('Paused')
@@ -66,36 +62,16 @@ describe('workspaceActivity', () => {
     ).toBe('Working')
   })
 
-  // Bug: the words were a copy of the review kept in memory, so a restart lost them and a
-  // follow-up turn went on reading "Review ready" while the agent worked.
-  it("words a PR review from its stored review unless it's working", () => {
-    const pr = { kind: 'review' as const, activity: { kind: 'none' as const } }
-    const ready = { status: 'ready' as const, submitted: false }
-    const submitted = { status: 'ready' as const, submitted: true }
-    expect(workspaceActivity({ ...pr, status: 'idle' }, ready)).toBe(
-      'Review ready',
-    )
-    expect(workspaceActivity({ ...pr, status: 'idle' }, submitted)).toBe(
-      'Review submitted',
-    )
-    expect(workspaceActivity({ ...pr, status: 'running' }, ready)).toBe(
-      'Working',
-    )
-    expect(workspaceActivity({ ...pr, status: 'idle' }, null)).toBe('Idle')
-  })
-
-  it('falls back to the lifecycle, by kind while setting up', () => {
+  it('falls back to the lifecycle', () => {
     expect(
       workspaceActivity({
         status: 'provisioning',
-        kind: 'lead',
         activity: { kind: 'none' },
       }),
     ).toBe('Running worktree setup…')
     expect(
       workspaceActivity({
         status: 'ready',
-        kind: 'lead',
         activity: { kind: 'none' },
       }),
     ).toBe('Ready')
@@ -109,7 +85,6 @@ describe('workspaceStatusLine', () => {
       pendingApprovals: 2,
       activityText: workspaceActivity({
         status: 'provisioningFailed',
-        kind: 'lead',
         activity: { kind: 'settingUp' },
       }),
     }

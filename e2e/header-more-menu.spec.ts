@@ -16,7 +16,6 @@ test('the header keeps actions in ⋯ at any width, beside an icon Run button', 
 
   // Even wide, only Run and ⋯ show.
   await expect(page.locator('[data-od-id="ws-terminal"]')).toHaveCount(0)
-  await expect(page.locator('[data-od-id="ws-review"]')).toHaveCount(0)
   const run = page.getByRole('button', { name: 'Run app' })
   await expect(run).toBeVisible()
   await expect(run).toHaveText('')
@@ -25,9 +24,6 @@ test('the header keeps actions in ⋯ at any width, beside an icon Run button', 
   const menu = page.getByRole('menu')
   await expect(
     menu.getByRole('menuitem', { name: /Open in Terminal/ }),
-  ).toBeVisible()
-  await expect(
-    menu.getByRole('menuitem', { name: /Review changes/ }),
   ).toBeVisible()
   await expect(
     menu.getByRole('menuitem', { name: /Delete workspace/ }),

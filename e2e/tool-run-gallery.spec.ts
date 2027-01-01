@@ -133,14 +133,24 @@ test('every tool step kind', async ({ page }) => {
       id: 'f1',
       title: 'Received 2 findings',
       detail: 'Null check\nOff by one',
-      step: { kind: 'findingsReceived', count: 2, titles: ['a', 'b'] },
+      step: {
+        kind: 'legacy',
+        title: 'Received 2 findings',
+        icon: 'list',
+        run: true,
+      },
     },
     {
       type: 'step',
       id: 'f2',
       title: 'Fixed 2 findings',
       detail: null,
-      step: { kind: 'findingsFixed', count: 2, files: ['a.ts'] },
+      step: {
+        kind: 'legacy',
+        title: 'Fixed 2 findings',
+        icon: 'check',
+        run: true,
+      },
     },
     say('Other tools, agents and core steps.'),
     tool('x1', 'Read', role.read, {
@@ -171,16 +181,16 @@ test('every tool step kind', async ({ page }) => {
   await timeline.screenshot({ path: shot('all') })
 
   // A step with more than its line shows opens to it; any step shows its time on hover.
-  const findings = timeline
+  const legacy = timeline
     .locator('[data-od-id="run-step"]')
     .filter({ hasText: 'Received 2 findings' })
-  await findings.locator('summary').click()
+  await legacy.locator('summary').click()
   const command = timeline
     .locator('[data-od-id="run-step"]')
     .filter({ hasText: 'playwright test' })
   await command.locator('summary').click()
-  await findings.locator('summary').hover()
-  await expect(findings.locator('pre')).toContainText('Off by one')
+  await legacy.locator('summary').hover()
+  await expect(legacy.locator('pre')).toContainText('Off by one')
   await timeline.screenshot({ path: shot('expanded') })
   await timeline
     .locator('[data-od-id="tool-run-summary"] summary')

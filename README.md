@@ -14,7 +14,6 @@ Every thread is a task for one agent, with its own worktree and branch, so agent
 - **Conversations, not terminals.** Agents run through their structured protocols, so tool steps, edits, plans, questions and approval requests show as cards. Images, recordings, Mermaid diagrams and charts in a reply render inline.
 - **Git in the header.** The Git panel shows the branch's diff with comments and per-file discard, and stacked branches if you use [`gh stack`](https://github.com/github/gh-stack). You can switch branches, pull and rebase from the same place.
 - **Run the app.** Each repo can have a run command. Run starts it for the thread's worktree, with the output in the Output panel.
-- **PR review.** Review a pull request in its own worktree. The agent's findings come back grouped as Blocking, Suggestions and Nits, and you pick which ones to send back to fix or to post to GitHub.
 - **Clean up.** Deleting a thread stops everything its agent started and removes its worktree. The branch goes too unless it has an open PR or holds the only copy of its commits, and Cormux asks first when there are uncommitted changes.
 
 <p align="center"><img src="product/screenshots/git-panel.png" alt="The Git panel open over a thread: a stack of three branches on main beside the uncommitted diff"></p>
@@ -62,7 +61,7 @@ pnpm test:e2e      # Playwright against Vite + mocked IPC (Chromium)
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
-`pnpm test:e2e` is how UI changes get verified without the native window. It stubs Tauri invoke (see `src/lib/dev/browser-harness.ts`, with one handler per command in `src/lib/dev/harness/`; specs pick a starting state with `setScenario` from `e2e/harness.ts`), clicks through the Svelte shell, and writes `e2e/output/*.png`. The harness holds the core's decisions as data (run and review blocks, branch locks and holds, refusals), seeded by the fixtures and set per scenario, and never re-implements the rules behind them: those are the Rust tests'. e2e checks the UI against what the core sends. Overlay traffic lights still need `pnpm tauri dev`.
+`pnpm test:e2e` is how UI changes get verified without the native window. It stubs Tauri invoke (see `src/lib/dev/browser-harness.ts`, with one handler per command in `src/lib/dev/harness/`; specs pick a starting state with `setScenario` from `e2e/harness.ts`), clicks through the Svelte shell, and writes `e2e/output/*.png`. The harness holds the core's decisions as data (run blocks, branch locks and holds, refusals), seeded by the fixtures and set per scenario, and never re-implements the rules behind them: those are the Rust tests'. e2e checks the UI against what the core sends. Overlay traffic lights still need `pnpm tauri dev`.
 
 ## Live HTML in the thread
 

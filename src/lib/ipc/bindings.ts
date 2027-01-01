@@ -321,33 +321,6 @@ async prefetchNewThreadBase(repoId: string) : Promise<Result<null, Error>> {
     else return { status: "error", error: e  as any };
 }
 },
-async createReviewWorkspace(input: CreateReviewWorkspaceInput) : Promise<Result<CreateReviewWorkspaceResult, Error>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("create_review_workspace", { input }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async submitWorkspaceReview(input: SubmitWorkspaceReviewInput) : Promise<Result<null, Error>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("submit_workspace_review", { input }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Start a Reviewer on a regular workspace's own branch. Returns its thread id.
- */
-async startBranchReview(workspaceId: string) : Promise<Result<string, Error>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("start_branch_review", { workspaceId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
 /**
  * Skills the `/` picker offers for this thread's agent.
  */
@@ -665,25 +638,6 @@ async updateSettings(patch: SettingsPatch) : Promise<Result<Settings, Error>> {
     else return { status: "error", error: e  as any };
 }
 },
-async sendWorkspaceFindings(input: SendWorkspaceFindingsInput) : Promise<Result<null, Error>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("send_workspace_findings", { input }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * Dismissed findings stay listed but aren't sent to an agent or posted with the review.
- */
-async dismissWorkspaceFindings(input: DismissWorkspaceFindingsInput) : Promise<Result<null, Error>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("dismiss_workspace_findings", { input }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
 /**
  * A thumbnail for an image attached by path, for the composer: one the model is shown inline.
  */
@@ -790,10 +744,9 @@ toastRaised: "toast-raised"
 
 export const ATTACHED_LINE_PREFIX = "Attached: " as const;
 export const CONVERSATION_STEP_KINDS = ["sessionStarted","sessionResumed"] as const;
-export const DEFAULT_SETTINGS = {"defaultEngine":"claude","defaultRepo":"","editorApp":"","notifyApprovals":true,"notifyReviewFinished":true,"reduceMotion":false,"remoteBatteryFloor":30,"remoteEnabled":false,"remoteKeepAwake":true,"remotePort":47600,"runEverything":false,"sendAndNext":"newestUnread","terminalApp":"","worktreeRoot":"~/.harness/worktrees"} as const;
+export const DEFAULT_SETTINGS = {"defaultEngine":"claude","defaultRepo":"","editorApp":"","notifyApprovals":true,"reduceMotion":false,"remoteBatteryFloor":30,"remoteEnabled":false,"remoteKeepAwake":true,"remotePort":47600,"runEverything":false,"sendAndNext":"newestUnread","terminalApp":"","worktreeRoot":"~/.harness/worktrees"} as const;
 export const ENGINE_EFFORTS = [{"id":"low","label":"Low"},{"id":"medium","label":"Medium"},{"id":"high","label":"High"},{"id":"xhigh","label":"Extra high"},{"id":"max","label":"Max"}] as const;
 export const ENGINE_MODELS = [{"id":"claude-fable-5-2","label":"Fable 5.2"},{"id":"claude-opus-5-6","label":"Opus 5.6"},{"id":"claude-opus-5-5","label":"Opus 5.5"},{"id":"claude-sonnet-5-5","label":"Sonnet 5.5"},{"id":"claude-haiku-5-5","label":"Haiku 5.5"}] as const;
-export const FINDINGS_BLOCK_TAG = "cormux-findings" as const;
 export const FIRST_CONVERSATION = "first" as const;
 export const MEDIA_EXTENSIONS = {"gif":"image","jpeg":"image","jpg":"image","m4v":"video","mov":"video","mp4":"video","png":"image","webm":"video","webp":"image"} as const;
 export const MID_TURN_THREAD_STATUSES = ["running","paused"] as const;
@@ -886,8 +839,6 @@ export type ConversationSummary = { id: string;
  * The first thing you asked, to name it by.
  */
 firstPrompt: string | null; prompts: number; lastAtMs: number }
-export type CreateReviewWorkspaceInput = { repoId: string; prNumber: number }
-export type CreateReviewWorkspaceResult = { workspaceId: string; created: boolean }
 export type CreateWorkspaceBranchInput = { workspaceId: string; branch: string }
 export type CreateWorkspaceInput = { repoId: string; name: string; 
 /**
@@ -946,10 +897,6 @@ export type DiffTarget = {
  */
 head: string; base: string }
 export type DiffUpdate = { workspaceId: string; diff: WorktreeDiff | null }
-/**
- * Findings to dismiss, or (with `dismissed: false`) to restore.
- */
-export type DismissWorkspaceFindingsInput = { workspaceId: string; findingIds: string[]; dismissed: boolean }
 export type EditVerb = "Edited" | "Created" | "Deleted"
 /**
  * The engine a thread runs on, named on threads and in settings by its wire word.
@@ -974,29 +921,6 @@ export type Error =
  * What happened to a file, as git reports it.
  */
 export type FileStatus = "added" | "modified" | "deleted" | "renamed"
-export type FindingRow = { id: string; workspaceId: string; severity: FindingSeverity; title: string; file: string | null; line: number | null; explanation: string; status: FindingStatus; commitSha: string | null; sentToThreadId: string | null }
-export type FindingSeverity = 
-/**
- * Must be fixed before merging.
- */
-"blocking" | 
-/**
- * Worth doing in this change.
- */
-"suggestion" | 
-/**
- * Optional polish.
- */
-"nit"
-export type FindingStatus = "open" | 
-/**
- * Sent to a thread to fix.
- */
-"sent" | "fixed" | 
-/**
- * Kept in the list, but not sent or posted.
- */
-"dismissed"
 /**
  * Why a timer or watch went off: its time came, its check passed, or it ran out of time.
  */
@@ -1090,18 +1014,14 @@ export type NotificationPayload = { body: string; workspaceId: string | null;
 /**
  * With `workspace_id`, opens this thread's tab.
  */
-threadId: string | null; 
-/**
- * With `workspace_id`, opens its Findings tab.
- */
-opensFindings: boolean }
+threadId: string | null }
 export type NotificationRaised = { payload: NotificationPayload }
-export type PersistedSnapshot = { reviews: ReviewRow[]; repos: RepoRecord[]; workspaces: WorkspaceRow[]; threads: ThreadRow[]; 
+export type PersistedSnapshot = { repos: RepoRecord[]; workspaces: WorkspaceRow[]; threads: ThreadRow[]; 
 /**
  * Newest first.
  * When each thread last moved; threads that never have are left out.
  */
-threadActivity: ThreadActivityRow[]; approvals: ApprovalRow[]; findings: FindingRow[]; 
+threadActivity: ThreadActivityRow[]; approvals: ApprovalRow[]; 
 /**
  * The open threads' attached entities, oldest first.
  */
@@ -1244,25 +1164,6 @@ export type ResumeThreadSessionInput = { threadId: string;
  * One of the thread's conversations; see [`crate::transcript::ThreadConversations`].
  */
 conversationId: string }
-export type ReviewRow = { workspaceId: string; 
-/**
- * None before a branch review starts.
- */
-status: ReviewStatus | null; 
-/**
- * The review was posted to GitHub.
- */
-submitted: boolean }
-export type ReviewStatus = 
-/**
- * The Reviewer is reading the changes.
- */
-"running" | 
-/**
- * The findings are in.
- */
-"ready"
-export type ReviewVerdict = "approve" | "requestChanges" | "comment"
 export type RunCommandSource = 
 /**
  * The workspace's own, set in its Output tab.
@@ -1312,7 +1213,6 @@ export type SendAndNext =
  * The thread that has waited on you longest, the top of the sidebar.
  */
 "oldest"
-export type SendWorkspaceFindingsInput = { workspaceId: string; threadId: string; findingIds: string[] }
 /**
  * A message as the thread shows it, where the transcript saved it.
  */
@@ -1339,7 +1239,7 @@ export type Settings = { reduceMotion: boolean;
 /**
  * Approve every tool request without asking. Questions still wait for the user.
  */
-runEverything: boolean; notifyApprovals: boolean; notifyReviewFinished: boolean; defaultEngine: EngineKind; 
+runEverything: boolean; notifyApprovals: boolean; defaultEngine: EngineKind; 
 /**
  * Where ⌘↵ in a thread's prompt goes once the message is sent.
  */
@@ -1381,7 +1281,7 @@ export type SettingsPatch = { reduceMotion?: boolean | null;
 /**
  * Approve every tool request without asking. Questions still wait for the user.
  */
-runEverything?: boolean | null; notifyApprovals?: boolean | null; notifyReviewFinished?: boolean | null; defaultEngine?: EngineKind | null; 
+runEverything?: boolean | null; notifyApprovals?: boolean | null; defaultEngine?: EngineKind | null; 
 /**
  * Where ⌘↵ in a thread's prompt goes once the message is sent.
  */
@@ -1479,10 +1379,6 @@ repoThumbnails: RepoThumbnail[];
  */
 workspaceBranchLocks: WorkspaceBranchLock[]; 
 /**
- * Workspaces whose branch can't be reviewed now, and why.
- */
-workspaceReviewBlocks: WorkspaceReviewBlock[]; 
-/**
  * Workspaces whose app Run can't start now, and why.
  */
 workspaceRunBlocks: WorkspaceRunBlock[]; 
@@ -1550,7 +1446,6 @@ export type StreamedEvent = { seq: number | null;
  * The conversation it is in; see [`conversations`].
  */
 conversation: string; event: TranscriptEvent }
-export type SubmitWorkspaceReviewInput = { workspaceId: string; verdict: ReviewVerdict }
 export type SwitchWorkspaceBranchInput = { workspaceId: string; branch: string }
 export type TeardownDataLoss = { 
 /**
@@ -1627,14 +1522,14 @@ export type ThreadReports = { type: "threadReports"; role: UserRole; text: strin
  * What a workspace's own thread does there. Threads without one (helpers from
  * older builds) are stored with no role.
  */
-export type ThreadRole = "lead" | "reviewer"
+export type ThreadRole = "lead"
 export type ThreadRow = { id: string; workspaceId: string; 
 /**
  * Display text. What the thread does is its `role`.
  */
 title: string; 
 /**
- * The workspace's own Lead or Reviewer; none for any other thread.
+ * The workspace's own Lead; none for any other thread.
  */
 role: ThreadRole | null; engine: string; sessionId: string | null; status: ThreadStatus; usedTokens: number | null; contextSize: number | null; costUsd: number | null; 
 /**
@@ -1674,14 +1569,10 @@ export type TimelineStep = { kind: "agentStopped" } | { kind: "agentPaused" } | 
 { kind: "worktreeCreated"; branch: string; base: string } | 
 /**
  * The worktree is made and set up. `branch` and `base` are the new branch it's on and
- * where that was cut from; `None` for a PR's checkout, which says so itself, and for steps
- * older builds saved alongside a `WorktreeCreated`.
+ * where that was cut from; `None` for steps older builds
+ * saved alongside a `WorktreeCreated` or for a PR's checkout.
  */
-{ kind: "worktreeReady"; repo: string; setup_commands: number; branch?: string | null; base?: string | null } | { kind: "prOpened"; number: number; branch: string; base: string } | { kind: "prCheckedOut"; number: number; head: string; base: string; files_changed: number } | { kind: "reviewSubmitted"; number: number } | { kind: "reviewFindingsUnreadable"; reason: string } | 
-/**
- * The review this thread ran found something; its card opens the Findings panel.
- */
-{ kind: "reviewFindingsReady"; count: number } | { kind: "findingsReceived"; count: number; titles: string[] } | { kind: "findingsFixed"; count: number; files: string[] } | 
+{ kind: "worktreeReady"; repo: string; setup_commands: number; branch?: string | null; base?: string | null } | { kind: "prOpened"; number: number; branch: string; base: string } | 
 /**
  * A step an older build saved with only its English title, which drew it the way `icon`
  * and `run` say: between turns, or among the agent's steps.
@@ -1693,11 +1584,7 @@ export type ToastRaisedPayload = { tone: ToastTone; parts: ToastPart[]; workspac
 /**
  * With `workspace_id`, clicking the toast opens this thread's tab.
  */
-threadId: string | null; 
-/**
- * With `workspace_id`, clicking the toast opens its Findings tab.
- */
-opensFindings: boolean }
+threadId: string | null }
 export type ToastTone = "ok" | "bad" | "default"
 export type ToolCallStatus = "pending" | "inProgress" | "completed" | "failed"
 /**
@@ -1826,7 +1713,7 @@ export type WatchUntil =
 "outputChanges"
 /**
  * What a workspace is doing that only the running app knows: how far its setup got. The webview
- * words it, by the workspace's kind; what a review came to is the stored `review_state`.
+ * words it.
  */
 export type WorkspaceActivity = 
 /**
@@ -1834,7 +1721,7 @@ export type WorkspaceActivity =
  */
 { kind: "none" } | 
 /**
- * Making the worktree and running the repo's setup (a review: checking out the PR).
+ * Making the worktree and running the repo's setup.
  */
 { kind: "settingUp" } | 
 /**
@@ -1862,17 +1749,14 @@ export type WorkspaceAppStatus = "stopped" | "starting" | "running" | "crashed"
 export type WorkspaceBranchLock = { workspaceId: string; reason: string }
 export type WorkspaceGitRuntime = { workspaceId: string; behind: number }
 /**
- * What a workspace is for. Stored as `lead` or `review`.
+ * What a workspace is for. Stored as `lead`; older builds also had `review` workspaces, which
+ * migration 20270101053054_no_code_review turned into Lead ones.
  */
 export type WorkspaceKind = 
 /**
  * A Lead works on its own branch.
  */
-"lead" | 
-/**
- * A Reviewer reads somebody's pull request.
- */
-"review"
+"lead"
 /**
  * A workspace's lifecycle. `ready` is set up with nothing run yet (or no threads); running,
  * paused and idle then follow its threads (see `status_from_threads`).
@@ -1884,10 +1768,6 @@ export type WorkspacePendingApprovals = { workspaceId: string; count: number }
  * A workspace as the webview shows it: its row, plus what only the running app knows.
  */
 export type WorkspaceRecord = { id: string; repoId: string; repoPath: string; name: string; branch: string; base: string; worktreePath: string; status: WorkspaceLifecycle; kind: WorkspaceKind; activity: WorkspaceActivity }
-/**
- * A workspace whose branch can't be reviewed now, and why, for the snapshot.
- */
-export type WorkspaceReviewBlock = { workspaceId: string; reason: string }
 export type WorkspaceRow = { id: string; repoId: string; name: string; branch: string; 
 /**
  * The branch the workspace is compared with and pulls from.

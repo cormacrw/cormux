@@ -1,14 +1,12 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte'
   import { threads, workspaceUi, workspaces } from '$lib/state'
-  import { findings } from '$lib/findings/store.svelte'
   import { nav } from '$lib/core/nav.svelte'
   import { loadStack } from '$lib/changes/actions'
   import { bindWorkspaceDiffSubscription } from '$lib/changes/diff-store.svelte'
   import ProvisioningFailureBanner from './ProvisioningFailureBanner.svelte'
   import WorkspaceHeader from './WorkspaceHeader.svelte'
   import WorkspaceOutputPanel from '$lib/run-app/components/WorkspaceOutputPanel.svelte'
-  import WorkspaceFindingsPanel from '$lib/findings/components/WorkspaceFindingsPanel.svelte'
   import ThreadPanel from './thread/ThreadPanel.svelte'
   import { provideMediaHost } from './thread/reply/media-host'
   import ChangesPanel from '$lib/changes/components/ChangesPanel.svelte'
@@ -29,7 +27,6 @@
   let workspaceTitle: HTMLHeadingElement | undefined = $state()
   let sectionEl: HTMLElement | undefined = $state()
   provideMediaHost(() => sectionEl)
-  let findingsHeading: HTMLHeadingElement | undefined = $state()
 
   // Opening a workspace on a thread leaves focus to its composer, ready to type; other
   // panels focus the title.
@@ -41,7 +38,6 @@
     }),
   )
 
-  const findingsTabActive = $derived(workspaceUi.activeTab === 'findings')
   // A pinned tray sits beside the conversation as a pane, and both stay usable.
   const pinnedTray = $derived(workspaceUi.pinnedTray)
   const gitVisible = $derived(workspaceUi.gitVisible)
@@ -55,10 +51,6 @@
   )
   const output = slideIn(
     () => outputVisible,
-    () => workspaceId,
-  )
-  const findingsTray = slideIn(
-    () => findingsTabActive,
     () => workspaceId,
   )
   const PANE_CLASS =
@@ -82,7 +74,7 @@
     return !!pinnedTray && !!tray?.contains(document.activeElement)
   }
 
-  // Esc slides Git, Output or Findings away from anywhere in the workspace; in the pinned
+  // Esc slides Git or Output away from anywhere in the workspace; in the pinned
   // tray it goes back to the prompt rather than on to stop the agent.
   $effect(() =>
     keyboardLayers.onEscape('slideOut', () => {
@@ -109,22 +101,6 @@
     void gitVisible
     untrack(() => void loadStack(workspaceId))
   })
-
-  // Opened on Findings (a toast, the palette, the card in the thread): focus their heading.
-  $effect(() => {
-    const route = nav.route
-    if (route.view !== 'workspace' || route.panel !== 'findings') return
-    if (!findingsTabActive || !findingsHeading) return
-    const heading = findingsHeading
-    untrack(() => nav.take('workspace', 'panel'))
-    void tick().then(() => heading.focus({ preventScroll: true }))
-  })
-
-  // A workspace whose Findings tab went away (or never had one) leaves it for the thread.
-  $effect(() => {
-    if (!workspace || !findingsTabActive) return
-    if (!findings.tabAvailable(workspace)) workspaceUi.openTab('thread')
-  })
 </script>
 
 <section bind:this={sectionEl} class="relative flex min-h-0 flex-1 flex-col">
@@ -147,7 +123,7 @@
           <ThreadPanel {workspace} thread={activeThread} />
         </div>
 
-        <!-- Clicking the dimmed conversation slides Git, Output or Findings away. -->
+        <!-- Clicking the dimmed conversation slides Git or Output away. -->
         <button
           type="button"
           tabindex="-1"
@@ -209,22 +185,6 @@
           >
             {#if pinnedTray === 'output'}{@render paneEdge()}{/if}
             <WorkspaceOutputPanel {workspace} />
-          </div>
-        {/if}
-        {#if findingsTray.mounted}
-          <div
-            class={SLIDE_CLASS}
-            style:--tray-w="760px"
-            data-open={findingsTray.open}
-            data-od-id="findings-slide-out"
-            data-tray="findings"
-            inert={!findingsTabActive}
-          >
-            <WorkspaceFindingsPanel
-              workspaceId={workspace.id}
-              threadId={activeThread.id}
-              bind:headingRef={findingsHeading}
-            />
           </div>
         {/if}
       </div>

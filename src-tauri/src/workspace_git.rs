@@ -34,15 +34,6 @@ pub struct WorkspaceGitRuntime {
     pub behind: u32,
 }
 
-/// How a new worktree gets its branch.
-#[derive(Debug, Clone, Copy)]
-pub enum Checkout {
-    /// The workspace's branch, made from the latest base unless it already exists.
-    NewBranch,
-    /// A pull request's head, fetched from its `pull/<n>/head` ref.
-    PullRef(u64),
-}
-
 #[derive(Debug, Clone, Copy, Default)]
 struct BranchMoves {
     held: usize,
@@ -256,11 +247,9 @@ async fn fetch_repo(git: &Git, repo: RepoFetchTarget) -> Vec<BehindUpdate> {
     updates
 }
 
-pub async fn add_worktree(
-    state: &AppState,
-    workspace: &WorkspaceRecord,
-    checkout: Checkout,
-) -> Result<()> {
+/// Adds the workspace's worktree on its branch, made from the latest base unless it already
+/// exists.
+pub async fn add_worktree(state: &AppState, workspace: &WorkspaceRecord) -> Result<()> {
     let repo = PathBuf::from(&workspace.repo_path);
     let worktree = workspace.worktree();
     // A worktree deleted outside Cormux stays registered with git, which then refuses to add one
@@ -268,44 +257,28 @@ pub async fn add_worktree(
     if let Err(error) = state.git.worktree_prune(&repo).await {
         log::warn!("pruning {}'s worktrees: {error}", repo.display());
     }
-    match checkout {
-        Checkout::PullRef(number) => {
-            state
-                .git
-                .fetch_pull_ref(&repo, number, &workspace.branch)
-                .await?;
-            if !worktree.exists() {
-                state
-                    .git
-                    .worktree_add_detached(&repo, &worktree, &workspace.branch)
-                    .await?;
-            }
-        }
-        Checkout::NewBranch => {
-            // Continuing a PR reuses its branch: check it out (git tracks origin's copy when
-            // there is no local one) rather than failing on `-b`.
-            let exists = state
-                .git
-                .list_local_branches(&repo)
-                .await?
-                .contains(&workspace.branch)
-                || state
-                    .git
-                    .remote_branch_exists(&repo, &workspace.branch)
-                    .await?;
-            if exists {
-                state
-                    .git
-                    .worktree_add_detached(&repo, &worktree, &workspace.branch)
-                    .await?;
-            } else {
-                let start = state.git.new_branch_base(&repo, &workspace.base).await?;
-                state
-                    .git
-                    .worktree_add(&repo, &worktree, &workspace.branch, &start)
-                    .await?;
-            }
-        }
+    // Continuing a PR reuses its branch: check it out (git tracks origin's copy when there is
+    // no local one) rather than failing on `-b`.
+    let exists = state
+        .git
+        .list_local_branches(&repo)
+        .await?
+        .contains(&workspace.branch)
+        || state
+            .git
+            .remote_branch_exists(&repo, &workspace.branch)
+            .await?;
+    if exists {
+        state
+            .git
+            .worktree_add_detached(&repo, &worktree, &workspace.branch)
+            .await?;
+    } else {
+        let start = state.git.new_branch_base(&repo, &workspace.base).await?;
+        state
+            .git
+            .worktree_add(&repo, &worktree, &workspace.branch, &start)
+            .await?;
     }
     Ok(())
 }
@@ -609,7 +582,7 @@ async fn refresh_diff(state: &AppState, workspace: &WorkspaceRecord) {
     }
 }
 
-/// Git steps go in the workspace's own thread, its Lead or Reviewer.
+/// Git steps go in the workspace's own thread, its Lead.
 pub fn record_in_own_thread(state: &AppState, workspace_id: &str, step: TimelineStep) {
     let recorded = state
         .store
@@ -689,9 +662,9 @@ pub mod commands {
 mod tests {
     use super::*;
     use crate::git::fixtures::git;
-    use crate::model::{ThreadRole, ThreadStatus, WorkspaceKind};
+    use crate::model::WorkspaceKind;
     use crate::shell_env::ShellEnv;
-    use crate::store::types::{RepoRecord, ThreadRow, WorkspaceRow};
+    use crate::store::types::{RepoRecord, WorkspaceRow};
 
     fn add_repo(state: &AppState, path: &Path) {
         state
@@ -865,55 +838,6 @@ mod tests {
 
         let runtime = state.workspace_git.snapshot(&["w".to_string()]).await;
         assert_eq!(runtime[0].behind, 1);
-    }
-
-    /// A review workspace has no Lead; its git steps, like the PR it opens, go to its Reviewer.
-    #[tokio::test]
-    async fn a_review_workspaces_git_steps_go_to_its_reviewer() {
-        let (state, _recording) =
-            AppState::recorded(crate::paths::DataDir::new(std::env::temp_dir()));
-        add_repo(&state, Path::new("/tmp/app"));
-        state
-            .store
-            .insert_workspace(&WorkspaceRow::new(
-                WorkspaceKind::PrReview,
-                "pr",
-                "r1",
-                "PR #7 Review",
-                "fix/x",
-                "main",
-                "/tmp/pr",
-            ))
-            .unwrap();
-        state
-            .store
-            .upsert_thread(
-                &ThreadRow::new("rt", "pr", ThreadRole::Reviewer, "claude")
-                    .with_status(ThreadStatus::Idle),
-            )
-            .unwrap();
-
-        record_in_own_thread(
-            &state,
-            "pr",
-            TimelineStep::PrOpened {
-                number: 9,
-                branch: "fix/x".into(),
-                base: "main".into(),
-            },
-        );
-
-        let events = state
-            .store
-            .thread_event_page("rt", None, None, None)
-            .unwrap()
-            .events;
-        assert_eq!(events.len(), 1);
-        assert!(
-            events[0].payload.contains("prOpened"),
-            "{}",
-            events[0].payload
-        );
     }
 
     /// Bugs: the header's new branch took a name another workspace uses, and the stack's took

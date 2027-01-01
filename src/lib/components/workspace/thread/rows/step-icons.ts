@@ -24,12 +24,6 @@ const STEP_ICONS: Record<TimelineStep['kind'], IconName> = {
   worktreeCreated: 'branch',
   worktreeReady: 'branch',
   prOpened: 'pr',
-  prCheckedOut: 'pr',
-  reviewSubmitted: 'pr',
-  reviewFindingsUnreadable: 'tool',
-  reviewFindingsReady: 'list',
-  findingsReceived: 'list',
-  findingsFixed: 'check',
   legacy: 'tool',
 }
 

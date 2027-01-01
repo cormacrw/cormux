@@ -18,6 +18,4 @@ export async function loadView(
 /** Each shell dialog's component, mounted the first time it opens. */
 export const SHELL_DIALOGS: Record<ShellDialogId, Loader> = {
   teardown: () => import('../workspace/TeardownDialog.svelte'),
-  submitReview: () =>
-    import('$lib/review/components/SubmitReviewDialog.svelte'),
 }

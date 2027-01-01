@@ -2,7 +2,7 @@
 
 ## Summary
 
-The workspace header is a single, clean bar across the top of a workspace. On the left: the workspace name and its branch. On the right: the workspace's actions, in a fixed order: app run controls, a ⋯ menu for less frequent actions, and, in review workspaces, one primary action (**Submit review**). Build workspaces have no PR button; once the branch has a PR, `⌘P` opens it, and it also shows in the sidebar row and in Stack.
+The workspace header is a single, clean bar across the top of a workspace. On the left: the workspace name and its branch. On the right: the workspace's actions, in a fixed order: app run controls and a ⋯ menu for less frequent actions. There is no primary action and no PR button; once the branch has a PR, `⌘P` opens it, and it also shows in the sidebar row and in Stack.
 
 ## Why it exists
 
@@ -11,7 +11,7 @@ The header was deliberately stripped back. It previously held a back button, a s
 ## Where it lives
 
 - `<header class="ws-top" id="ws-top" data-od-id="ws-header">` at the top of the workspace view.
-- Hooks: `ws-branch`, `ws-actions`, `ws-run-controls`, `ws-run`, `ws-restart`, `ws-stop`, `ws-changes-toggle`, `ws-more`, `ws-rebase`, `ws-submit-review`.
+- Hooks: `ws-branch`, `ws-actions`, `ws-run-controls`, `ws-run`, `ws-restart`, `ws-stop`, `ws-changes-toggle`, `ws-more`, `ws-rebase`.
 
 ## Anatomy
 
@@ -34,9 +34,7 @@ The header was deliberately stripped back. It previously held a back button, a s
    | `Rebase branch` | branch | Branch is behind | Tooltip `Rebase <branch> onto <base>` or `Already on the latest <base>` |
    | separator | | | |
    | `Teardown worktree…` | trash, red | Always | See [08](08-teardown.md) |
-3. **Primary action** (solid, the only primary in the header):
-   - Build workspace: nothing, even once the branch has a PR. `⌘P` opens the branch's PR once there is one; opening one is asked of the agent.
-   - Review workspace: **Submit review** with a PR icon. Disabled after submitting. See [19](19-review-workspaces.md).
+3. **No primary action**, even once the branch has a PR. `⌘P` opens the branch's PR once there is one; opening one is asked of the agent.
 
 ## Behaviour
 
@@ -58,8 +56,6 @@ The header is rebuilt on every state change so labels, counts and enabled states
 | Branch behind base | Pull and Rebase enabled in ⋯. |
 | Up to date | Pull reads `Up to date with main` and is disabled; Rebase disabled. |
 | PR created | No header button; the sidebar row shows a PR icon and `⌘P` opens the PR. |
-| Review workspace | Primary is **Submit review**. |
-| Review submitted | **Submit review** disabled. |
 
 ## Keyboard and accessibility
 
@@ -70,7 +66,7 @@ The header is rebuilt on every state change so labels, counts and enabled states
 
 ## Data model
 
-Reads: `title`, `branch`, `base`, `behind`, `kind`, `prNum`, `activity`, `files`, threads' `status`/`paused`, and the workspace's app state.
+Reads: `title`, `branch`, `base`, `behind`, `prNum`, `activity`, `files`, threads' `status`/`paused`, and the workspace's app state.
 
 ## Known gaps and open questions
 

@@ -67,10 +67,12 @@ const step = (kind: TimelineStep, id = 'step'): TranscriptEvent => ({
   step: kind,
 })
 
-const findingsFixed: TimelineStep = {
-  kind: 'findingsFixed',
-  count: 2,
-  files: ['a.rs'],
+/** A step an older build ran among the agent's, drawn with a check. */
+const legacyFixed: TimelineStep = {
+  kind: 'legacy',
+  title: 'Fixed 2 findings',
+  icon: 'check',
+  run: true,
 }
 
 describe('core step icons', () => {
@@ -92,7 +94,7 @@ describe('core step icons', () => {
   })
 
   it('draws a step among tool steps with its icon, like the tools around it', () => {
-    const steps = stepsOf(call('r', { kind: 'read' }), step(findingsFixed))
+    const steps = stepsOf(call('r', { kind: 'read' }), step(legacyFixed))
     expect(toolIcon(steps[1]!)).toBe('check')
     expect(iconTone(steps[1]!, false)).toBe(iconTone(steps[0]!, false))
     expect(stepStatus(steps[1]!, false)).toBe('')
@@ -150,8 +152,8 @@ describe('chips', () => {
     ])
   })
 
-  it('claims nothing about fixed findings that the core never checked', () => {
-    const [fixed] = stepsOf(step(findingsFixed))
+  it('claims nothing about a step the core never checked', () => {
+    const [fixed] = stepsOf(step(legacyFixed))
     expect(stepChips(fixed!)).toEqual([])
   })
 

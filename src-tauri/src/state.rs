@@ -26,6 +26,7 @@ pub const RUST_MIGRATIONS: &[crate::store::migrate::RustMigration] = &[
     crate::harness_config::MIGRATION,
     crate::transcript::PERMISSION_CARDS,
     crate::transcript::THREAD_REPORTS,
+    crate::transcript::RETIRED_REVIEW_STEPS,
 ];
 
 /// What an owner does to the store when the app opens, for what the last run left mid-way.

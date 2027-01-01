@@ -47,7 +47,7 @@ Parallel work creates clutter: worktrees on disk, stale branches, idle agents ho
 
 ## Delete once merged
 
-A checkbox in the same ⋯ menu, **Delete once merged** (hidden for review workspaces), asks Cormux to tear the thread down by itself once its branch's pull request is merged on GitHub, deleting the branch too.
+A checkbox in the same ⋯ menu, **Delete once merged**, asks Cormux to tear the thread down by itself once its branch's pull request is merged on GitHub, deleting the branch too.
 
 - While the app is open it checks every two minutes, and at once when the box is ticked.
 - A pull request counts only when GitHub merged it with the branch's last commit as its head, or with that commit in its history. A squash merge counts. An old pull request from a reused branch name doesn't, and neither does one if commits were made after the merge.

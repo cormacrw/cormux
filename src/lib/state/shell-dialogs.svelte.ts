@@ -4,7 +4,6 @@ import { isShortcut, type MatchedShortcutId } from '$lib/keyboard/shortcuts'
 /** The app's shell dialogs (mounted from `lazy-views.ts`), each with what it opens on. */
 type ShellDialogArgs = {
   teardown: { workspaceId: string }
-  submitReview: { workspaceId: string }
 }
 
 export type ShellDialogId = keyof ShellDialogArgs

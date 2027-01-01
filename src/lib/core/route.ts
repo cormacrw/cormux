@@ -1,5 +1,5 @@
-/** A workspace panel a route can open on; `findings` also moves focus to its heading. */
-export type WorkspacePanel = 'thread' | 'findings' | 'changes' | 'output'
+/** A workspace panel a route can open on. */
+export type WorkspacePanel = 'thread' | 'changes' | 'output'
 
 /** In Settings › Repositories, which field of the repo to focus. */
 export type RepoField = 'runCommand' | 'setup'

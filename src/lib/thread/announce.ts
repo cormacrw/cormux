@@ -27,8 +27,6 @@ function announcementForItem(item: TimelineItem): string | null {
       return `${role} needs approval: ${item.title}, ${item.what}`
     case 'wakeups':
       return item.wakeups.map(wakeupHeading).join('. ')
-    case 'findings':
-      return 'Review findings are ready'
     case 'plan':
       return `${role} proposed a plan`
   }

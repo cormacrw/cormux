@@ -35,7 +35,6 @@ export function coreToastTarget(
   return {
     workspaceId: payload.workspaceId ?? undefined,
     threadId: payload.threadId ?? undefined,
-    findings: payload.opensFindings || undefined,
   }
 }
 

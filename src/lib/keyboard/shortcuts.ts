@@ -62,7 +62,7 @@ export const SHORTCUTS = {
   primaryAction: {
     label: '⌘P',
     key: 'p',
-    description: 'Open the PR, or submit a review (workspace)',
+    description: 'Open the PR (workspace)',
   },
   runApp: {
     label: '⌘R',
@@ -74,11 +74,6 @@ export const SHORTCUTS = {
     label: '⌘B',
     key: 'b',
     description: 'Switch branch (workspace)',
-  },
-  reviewBranch: {
-    label: '⌘I',
-    key: 'i',
-    description: 'Review the branch (workspace)',
   },
   openTerminal: {
     label: '⌘T',

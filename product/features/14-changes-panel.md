@@ -21,7 +21,7 @@ The user must be able to check the agent's work before it becomes a PR, without 
 ### Stack and toolbar
 Two panes: the stack (25) on the left and the diff on the right. The stack picks what the diff shows:
 - **Uncommitted changes** (the top level, and the default): worktree vs `HEAD`, including untracked files.
-- **A branch**: its committed changes since it left its base, the branch below it in the stack or the trunk (`git diff <base>...<branch>`). The base is `origin/<base>` when that has everything the local branch has, else the local branch, so a rebased but unpushed stack still diffs cleanly. Review workspaces start on `HEAD` against their PR base.
+- **A branch**: its committed changes since it left its base, the branch below it in the stack or the trunk (`git diff <base>...<branch>`). The base is `origin/<base>` when that has everything the local branch has, else the local branch, so a rebased but unpushed stack still diffs cleanly.
 
 The diff's toolbar is one row: what it shows (`Uncommitted changes` or `feat/b vs feat/a`), then (when there are files) the **Unified** / **Split** toggle and total `+N −N`; on the right, **Collapse all** / **Expand all**, **Discard all** (uncommitted changes only) and **Send N comments to <thread>** (when there are draft comments).
 
@@ -82,7 +82,6 @@ Draft comments, per workspace: `{ id, path, side: 'old' | 'new', line, code, bod
 ## Known gaps and open questions
 
 - **The diff doesn't change after a branch switch;** it still shows the old branch's files (see [16](16-branch-switching.md)).
-- Review workspaces show an empty Changes panel, so the user can't see the PR's diff or the diff of fixes made from findings.
 - Comments are one line at a time; no range selection, and they can't be drafted as PR review comments yet.
 - Comments keep their line number when the file changes underneath them; the quoted code in the message keeps them meaningful.
 - No "whole-file" view, no expanding context around hunks.

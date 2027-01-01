@@ -1,23 +1,41 @@
 import { describe, expect, it } from 'vitest'
-import { FINDINGS_BLOCK_TAG } from '$lib/ipc/bindings'
-import blockCases from '$lib/ipc/rule-cases/findings-block.json?raw'
+import { FINDINGS_BLOCK_TAG } from './blocks/findings'
 import { parseReply, replyProse } from './parse'
 import { findTagBlock } from './tag-block'
 
-/** The cases the core's `findings_block.rs` finds its block in too. */
-const cases = JSON.parse(blockCases) as { reply: string; body: string | null }[]
+const cases: { reply: string; body: string | null }[] = [
+  {
+    reply: 'Nothing to flag.\n<cormux-findings>[]</cormux-findings>',
+    body: '[]',
+  },
+  {
+    reply:
+      "I'll finish with <cormux-findings>[example]</cormux-findings> as asked.\n<cormux-findings>[]</cormux-findings>",
+    body: '[]',
+  },
+  {
+    reply:
+      'One thing.\n<cormux-findings>\n```json\n[{"title":"A"}]\n```\n</cormux-findings>',
+    body: '[{"title":"A"}]',
+  },
+  { reply: '<cormux-findings>```\n[]\n```  </cormux-findings>', body: '[]' },
+  { reply: '<cormux-findings>```json</cormux-findings>', body: '' },
+  { reply: 'Review done.', body: null },
+  { reply: '<cormux-findings>[{"title":', body: null },
+  {
+    reply: '<cormux-findings>[]</cormux-findings> then <cormux-findings>[',
+    body: null,
+  },
+]
 
 const shown = (text: string, streaming = false) =>
   replyProse(parseReply(text, { streaming }))
 
 describe('findTagBlock', () => {
-  it.each(cases)(
-    'finds the block the core reads in $reply',
-    ({ reply, body }) => {
-      const found = findTagBlock(reply, FINDINGS_BLOCK_TAG, false)
-      expect(found?.kind === 'block' ? found.body : null).toBe(body)
-    },
-  )
+  it.each(cases)('finds the block that counts in $reply', ({ reply, body }) => {
+    const found = findTagBlock(reply, FINDINGS_BLOCK_TAG, false)
+    expect(found?.kind === 'block' ? found.body : null).toBe(body)
+  })
 
   it('takes the last block, as the core does', () => {
     const text = 'a <x>1</x> b <x>2</x> c'
@@ -49,7 +67,7 @@ describe('findTagBlock', () => {
   })
 })
 
-describe('the findings block', () => {
+describe("older Reviewers' findings block", () => {
   it('leaves ordinary replies alone', () => {
     expect(shown('Looks good to me.')).toBe('Looks good to me.')
   })

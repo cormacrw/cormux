@@ -46,8 +46,4 @@ impl PullRequestPayload {
     pub fn cache_id(&self) -> String {
         format!("{}#{}", self.repo_full_name, self.num)
     }
-
-    pub fn authored_by_viewer(&self) -> bool {
-        self.author == VIEWER_AUTHOR
-    }
 }

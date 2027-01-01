@@ -1,6 +1,5 @@
 import {
   WORKING_THREAD_STATUSES,
-  type ReviewRow,
   type ThreadStatus,
   type WorkspaceActivity,
   type WorkspaceLifecycle,
@@ -27,41 +26,31 @@ export function threadActivity(
   }
 }
 
-function setupWords(kind: WorkspaceRecord['kind']): string {
-  return kind === 'review' ? 'Checking out the PR…' : 'Running worktree setup…'
-}
-
 /**
  * What a workspace is doing, in the words every place that names it uses: a failed setup first,
  * then paused, else what the core says it's at, else its lifecycle. The agent's first read only
- * lasts its first turn. A PR review that isn't working says what its stored `review` came to.
+ * lasts its first turn.
  */
 export function workspaceActivity(
-  record: Pick<WorkspaceRecord, 'status' | 'kind' | 'activity'>,
-  review?: Pick<ReviewRow, 'status' | 'submitted'> | null,
+  record: Pick<WorkspaceRecord, 'status' | 'activity'>,
 ): string {
-  const prReview = record.kind === 'review'
   if (record.status === 'provisioningFailed') return 'Setup failed'
   if (record.status === 'paused') return 'Paused'
   switch (record.activity.kind) {
     case 'settingUp':
-      return setupWords(record.kind)
+      return 'Running worktree setup…'
     case 'startingAgent':
       return 'Starting agent…'
     case 'agentStarted':
       if (record.status !== 'running') break
-      return prReview ? 'Reading the diff…' : 'Reading repo…'
+      return 'Reading repo…'
     case 'setupFailed':
       return 'Setup failed'
     case 'none':
       break
   }
-  if (record.status === 'provisioning') return setupWords(record.kind)
+  if (record.status === 'provisioning') return 'Running worktree setup…'
   if (record.status === 'running') return 'Working'
-  if (prReview && review) {
-    if (review.submitted) return 'Review submitted'
-    if (review.status === 'ready') return 'Review ready'
-  }
   return record.status === 'ready' ? 'Ready' : 'Idle'
 }
 

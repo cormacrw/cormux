@@ -6,7 +6,7 @@
 //! - Saved ([`Transcript::append`]): the user's messages, what the engine said and did (messages,
 //!   tool calls and their results, plans, usage, session starts, turn ends), an engine exiting
 //!   mid-turn of its own accord (which ends the turn), permission requests waiting on the user,
-//!   the core's own steps, and a findings batch's live title.
+//!   and the core's own steps.
 //! - Streamed only ([`Transcript::signal`]): any other engine exiting (an engine reaped for
 //!   sitting idle exits too, and that isn't the thread moving), a permission approved without asking (a chip on
 //!   the step that follows), the tool a permission is waiting on, and the stream falling behind.
@@ -37,7 +37,7 @@ pub use conversations::{CONVERSATION_STEP_KINDS, FIRST_CONVERSATION, ThreadConve
 use conversations::{Conversations, Counted, is_boundary};
 pub use store::ThreadActivityRow;
 pub(crate) use store::activity_in;
-pub use upgrade::{MIGRATION, PERMISSION_CARDS, THREAD_REPORTS};
+pub use upgrade::{MIGRATION, PERMISSION_CARDS, RETIRED_REVIEW_STEPS, THREAD_REPORTS};
 
 /// Events a subscriber can fall behind by before it's told to read the store instead.
 const STREAM_CAP: usize = 256;

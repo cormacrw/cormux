@@ -10,9 +10,9 @@ import { reuseRows } from './reuse-rows'
 export type Thread = {
   id: string
   workspaceId: string
-  /** Display text: `Lead`, `Reviewer`, or what an agent named it. */
+  /** Display text: `Lead`, or what an agent named it. */
   role: string
-  /** Set on the workspace's own Lead or Reviewer. */
+  /** Set on the workspace's own Lead. */
   ownRole?: ThreadRole | null
   /** The workspace's own thread, as the core picks it: the one it still talks to. */
   own: boolean
