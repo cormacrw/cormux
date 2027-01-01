@@ -5,6 +5,8 @@ import {
   appendOutputLines,
   classifyOutputLine,
   outputLineText,
+  queueOutputLine,
+  type OutputLine,
 } from './output-log'
 
 const output = (text: string): LogEntry => ({ kind: 'output', text })
@@ -51,5 +53,39 @@ describe('appendOutputLines', () => {
     expect(next).toHaveLength(OUTPUT_LINE_CAP)
     expect(next[0]?.id).toBe(1)
     expect(next.at(-1)?.id).toBe(OUTPUT_LINE_CAP)
+  })
+})
+
+describe('queueOutputLine', () => {
+  const line = (id: number): OutputLine => ({ id, ...output(`${id}`) })
+
+  it('holds a bounded queue however much arrives while the log is hidden', () => {
+    const pending: OutputLine[] = []
+    for (let id = 0; id < OUTPUT_LINE_CAP * 7 + 3; id += 1) {
+      queueOutputLine(pending, line(id))
+      expect(pending.length).toBeLessThan(OUTPUT_LINE_CAP * 2)
+    }
+  })
+
+  it('shows the same lines as keeping only the newest, at any count', () => {
+    for (const count of [
+      0,
+      1,
+      OUTPUT_LINE_CAP,
+      OUTPUT_LINE_CAP * 2 - 1,
+      OUTPUT_LINE_CAP * 2,
+      2345,
+    ]) {
+      const old = [line(-2), line(-1)]
+      const pending: OutputLine[] = []
+      const all: OutputLine[] = []
+      for (let id = 0; id < count; id += 1) {
+        queueOutputLine(pending, line(id))
+        all.push(line(id))
+      }
+      expect(appendOutputLines(old, pending)).toEqual(
+        [...old, ...all].slice(-OUTPUT_LINE_CAP),
+      )
+    }
   })
 })
