@@ -149,6 +149,19 @@ struct RunnerAPI: Sendable {
         try await get("/v1/engines/models", query: engine.map { [URLQueryItem(name: "engine", value: $0)] } ?? [])
     }
 
+    /// Skills a new thread off `repoId` on `engine` will have. A Mac from before this route
+    /// answers 404, which the picker treats as none.
+    func repoSkills(repoId: String, engine: String?) async throws -> [Skill] {
+        let query = engine.map { [URLQueryItem(name: "engine", value: $0)] } ?? []
+        let list: LossyArray<Skill> = try await get("/v1/repos/\(Self.segment(repoId))/skills", query: query)
+        return list.elements
+    }
+
+    func threadSkills(threadId: String) async throws -> [Skill] {
+        let list: LossyArray<Skill> = try await get("/v1/threads/\(Self.segment(threadId))/skills")
+        return list.elements
+    }
+
     func createThread(_ input: CreateWorkspaceInput) async throws -> CreatedThread {
         try await post("/v1/threads", body: input, timeout: 120)
     }
