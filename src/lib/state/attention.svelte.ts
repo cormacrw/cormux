@@ -5,6 +5,9 @@ class Attention {
   private ids = $state.raw<ReadonlySet<string>>(new Set())
 
   hydrate(ids: string[]) {
+    // The same set again leaves every reader (the whole sidebar) alone.
+    if (ids.length === this.ids.size && ids.every((id) => this.ids.has(id)))
+      return
     this.ids = new Set(ids)
   }
 

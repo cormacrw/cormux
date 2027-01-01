@@ -11,7 +11,13 @@ import type {
 } from '$lib/ipc/bindings'
 import { commands } from '$lib/ipc'
 import { onChange, onSnapshot } from '$lib/core/sync'
+import { deepEqual } from '$lib/deep-equal'
 import { reuseRows } from './reuse-rows'
+
+/** `next`, or `previous` when they hold the same, so an unchanged snapshot invalidates nothing. */
+function unlessSame<T>(previous: T, next: T): T {
+  return deepEqual(previous, next) ? previous : next
+}
 
 export class ReposStore {
   // Raw and reused: nearly every view reads the repo list, so an unchanged one must stay the same object.
@@ -49,20 +55,35 @@ export class ReposStore {
   ) {
     this.items = reuseRows(this.items, items)
     if (snapshot) {
-      this.runCommandById = Object.fromEntries(
-        snapshot.runCommands.map((row) => [row.repoId, row]),
+      this.runCommandById = unlessSame(
+        this.runCommandById,
+        Object.fromEntries(
+          snapshot.runCommands.map((row) => [row.repoId, row]),
+        ),
       )
-      this.committedSetupById = Object.fromEntries(
-        snapshot.committedSetups.map((row) => [row.repoId, row.setupCommands]),
+      this.committedSetupById = unlessSame(
+        this.committedSetupById,
+        Object.fromEntries(
+          snapshot.committedSetups.map((row) => [
+            row.repoId,
+            row.setupCommands,
+          ]),
+        ),
       )
-      this.removalBlockById = Object.fromEntries(
-        snapshot.removalBlocks.map((row) => [row.repoId, row.reason]),
+      this.removalBlockById = unlessSame(
+        this.removalBlockById,
+        Object.fromEntries(
+          snapshot.removalBlocks.map((row) => [row.repoId, row.reason]),
+        ),
       )
-      this.thumbnailUrlById = Object.fromEntries(
-        snapshot.thumbnails.map((row) => [
-          row.repoId,
-          convertFileSrc(row.path),
-        ]),
+      this.thumbnailUrlById = unlessSame(
+        this.thumbnailUrlById,
+        Object.fromEntries(
+          snapshot.thumbnails.map((row) => [
+            row.repoId,
+            convertFileSrc(row.path),
+          ]),
+        ),
       )
     }
     // After the first, the core says when the counts move (`repoGit`).
