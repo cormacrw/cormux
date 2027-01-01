@@ -203,6 +203,9 @@
     get activeIds() {
       return view.activeIds
     },
+    get progressIds() {
+      return view.progressIds
+    },
     get openFolds() {
       return openFolds
     },

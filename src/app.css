@@ -385,6 +385,25 @@
   font-size: var(--code-font-size);
 }
 
+/*
+ * A reply the agent wrote on its way to the answer: muted and italic throughout, so the turn's
+ * final reply is the first full-strength text after it. Colour and slant only, never size, so
+ * the row keeps its height when it turns into one. Code stays upright, just muted.
+ */
+.agent-progress .agent-markdown {
+  font-style: italic;
+}
+
+.agent-progress
+  .agent-markdown
+  :is(a, strong, code, h1, h2, h3, h4, h5, h6, .file-ref) {
+  color: inherit;
+}
+
+.agent-progress .agent-markdown :is(code, pre, .file-ref) {
+  font-style: normal;
+}
+
 /* The code scrolls instead of the pre, so the copy button stays pinned to the corner. */
 .agent-markdown pre {
   position: relative;
