@@ -316,3 +316,43 @@ test('scrolled up, a streaming reply schedules no follow frames', async ({
   })
   expect(counts.followStep).toBe(0)
 })
+
+test('a data block draws its closed branches only when opened', async ({
+  page,
+}) => {
+  await openLead(page)
+  const data = {
+    files: Object.fromEntries(
+      Array.from({ length: 12 }, (_, f) => [
+        `file${f}`,
+        {
+          hunks: Array.from({ length: 10 }, (_, h) => ({
+            line: h,
+            text: `x${h}`,
+          })),
+        },
+      ]),
+    ),
+  }
+  const json = JSON.stringify(data, null, 2)
+  await agent(
+    page,
+    [say('agent', `Data:\n\n\`\`\`json\n${json}\n\`\`\``)],
+    'idle',
+  )
+  const block = page.locator('#timeline .reply-block')
+  await expect(block.getByText('file11')).toBeVisible()
+  const elements = await block.evaluate(
+    (node) => node.querySelectorAll('*').length,
+  )
+  // Two levels open; each file's 10 hunks stay closed and undrawn.
+  expect(elements).toBeLessThan(400)
+  await expect(block.getByText('text', { exact: false })).toHaveCount(0)
+  // Opening one draws it, level by level.
+  const branch = (name: string) =>
+    block.locator('summary', { hasText: new RegExp(`^\\s*${name}:`) }).first()
+  await branch('file0').click()
+  await branch('hunks').click()
+  await branch('0').click()
+  await expect(block.getByText('"x0"').first()).toBeVisible()
+})
