@@ -1,6 +1,7 @@
 import type { Snooze } from '$lib/ipc/bindings'
 import { commands } from '$lib/ipc'
 import { onSnapshot, refreshSnapshot } from '$lib/core/sync'
+import { deepEqual } from '$lib/deep-equal'
 import { toastCoreError } from '$lib/feedback/wire-feedback'
 import { numberRecord, readPref, writePref } from '$lib/primitives/local-pref'
 
@@ -54,8 +55,17 @@ class Snoozes {
   }
 
   hydrate(rows: Snooze[]) {
-    this.until = Object.fromEntries(rows.map((row) => [row.id, row.untilMs]))
-    this.#wake()
+    const now = Date.now()
+    const next = Object.fromEntries(
+      rows
+        .filter((row) => row.untilMs > now)
+        .map((row) => [row.id, row.untilMs]),
+    )
+    // Every snapshot carries the snoozes; the same ones again must not rebuild the sidebar.
+    if (!deepEqual(next, $state.snapshot(this.until))) {
+      this.until = next
+      this.#wake()
+    }
     if (!this.#imported) {
       this.#imported = true
       void this.#importLegacy()

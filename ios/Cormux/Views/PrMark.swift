@@ -25,6 +25,20 @@ struct PrMark: View {
     }
 }
 
+/// Lucide's git-pull-request in grey, for a PR whose state the phone doesn't know, such as one an
+/// agent attached to its thread.
+struct PrOutline: View {
+    var size: CGFloat = 14
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        PrGlyph(state: .open)
+            .stroke(theme.secondary, style: StrokeStyle(lineWidth: 2 * size / 24, lineCap: .round, lineJoin: .round))
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
+    }
+}
+
 /// Lucide's paths on its 24-point grid, scaled to the frame.
 private struct PrGlyph: Shape {
     let state: ThreadPr.State
@@ -70,8 +84,9 @@ private struct PrGlyph: Shape {
     }
 }
 
-enum GitHubLink {
-    /// Opens a GitHub page in the GitHub app when it's installed, and in Safari when it isn't.
+enum AppLink {
+    /// Opens a link in the app that claims it (GitHub, Linear, Notion) when one is installed, and
+    /// in Safari when none is.
     @MainActor
     static func open(_ url: URL) {
         UIApplication.shared.open(url, options: [.universalLinksOnly: true]) { opened in

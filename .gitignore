@@ -7,6 +7,7 @@ pnpm-debug.log*
 # Dependencies and build output
 node_modules
 dist
+dist-e2e
 dist-ssr
 *.local
 test-results

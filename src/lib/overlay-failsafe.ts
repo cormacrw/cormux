@@ -78,6 +78,19 @@ export function installOverlayFailsafe(
     if (disabled.delete(el)) el.style.removeProperty('pointer-events')
   }
 
+  // Layers portal into the body beside the app, so only those subtrees and the body's own
+  // style and children are watched: the app's own DOM, which changes on every streamed chunk
+  // and scrolled frame, is never looked at.
+  const app = document.getElementById('app')
+  const watchLayer = (node: Node) => {
+    if (node instanceof Element && node !== app)
+      observer.observe(node, {
+        subtree: true,
+        attributes: true,
+        attributeFilter: [ENDING, 'data-state'],
+      })
+  }
+
   const observer = new MutationObserver((records) => {
     let layersChanged = false
     for (const record of records) {
@@ -85,20 +98,21 @@ export function installOverlayFailsafe(
         watchEnding(record.target as Element)
       } else if (record.attributeName === 'data-state') {
         layersChanged = true
-      } else if (record.target === document.body) {
+      } else if (record.target === root) {
         // The body's own style, or a portal mounting or unmounting under it.
         layersChanged = true
+        record.addedNodes.forEach(watchLayer)
       }
     }
     if (layersChanged && document.body.style.pointerEvents === 'none')
       scheduleBodyCheck()
   })
   observer.observe(root, {
-    subtree: true,
     childList: true,
     attributes: true,
-    attributeFilter: [ENDING, 'data-state', 'style'],
+    attributeFilter: ['style'],
   })
+  for (const child of root.children) watchLayer(child)
 
   return () => {
     observer.disconnect()

@@ -1,3 +1,4 @@
+import type { Snooze } from '$lib/ipc/bindings'
 import { DEFAULT_EFFORT } from '$lib/engine/engines'
 import { appendEvent, shownMedia, shownMessage, storeNow } from '../db'
 import { leadThreadFixture, WORKSPACE_ID, workspaceFixture } from '../fixtures'
@@ -12,6 +13,17 @@ export const workspaceUnsupported = [
 export function workspaceHandlers(runtime: HarnessRuntime) {
   const { db, scenario, controls, emitStateChanged } = runtime
   let created = 0
+
+  /** Keeps a snooze that hasn't run out, or clears one, as `snooze::set` does. */
+  const setSnooze = (id: string, untilMs: number | null) => {
+    const persisted = db.snapshot.persisted
+    const rest = persisted.snoozes.filter((row) => row.id !== id)
+    persisted.snoozes =
+      untilMs != null && untilMs > Date.now()
+        ? [...rest, { id, untilMs }].sort((a, b) => a.untilMs - b.untilMs)
+        : rest
+    emitStateChanged(CHANGE.state)
+  }
 
   /** Like `create_workspace`, minus provisioning: the thread opens with the prompt in it. */
   const createWorkspace = (input: Input<'create_workspace'>['input']) => {
@@ -175,16 +187,18 @@ export function workspaceHandlers(runtime: HarnessRuntime) {
       return null
     },
     set_snooze: ({ id, untilMs }: { id: string; untilMs: number | null }) => {
-      const persisted = db.snapshot.persisted
-      const rest = persisted.snoozes.filter((row) => row.id !== id)
-      persisted.snoozes =
-        untilMs != null && untilMs > Date.now()
-          ? [...rest, { id, untilMs }].sort((a, b) => a.untilMs - b.untilMs)
-          : rest
-      emitStateChanged(CHANGE.state)
+      setSnooze(id, untilMs)
       return null
     },
-    import_snoozes: () => null,
+    // As the core does (`snooze::import_snoozes`): one the core already has stays as it is.
+    import_snoozes: ({ snoozes }: { snoozes: Snooze[] }) => {
+      for (const snooze of snoozes) {
+        if (db.snapshot.persisted.snoozes.some((row) => row.id === snooze.id))
+          continue
+        setSnooze(snooze.id, snooze.untilMs)
+      }
+      return null
+    },
     open_workspace_terminal: ({ workspaceId }: { workspaceId: string }) => {
       controls.openedTerminal = workspaceId
       return null

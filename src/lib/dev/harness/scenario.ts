@@ -137,6 +137,8 @@ export type HarnessControls = {
   resumed: ResumeThreadSessionInput | null
   /** `HarnessScenario.stack` of `remote`: whether GitHub answers yet. */
   stackRemoteUp: boolean
+  /** How many times the webview invoked each command, plugin ones included. */
+  calls: Record<string, number>
   /** Sets a workspace's status without driving an agent. */
   setStatus: (name: string, status: WorkspaceLifecycle) => void
   /** Sets a thread's status, such as `running` for its live status, without a prompt. */

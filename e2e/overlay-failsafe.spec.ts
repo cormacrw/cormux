@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { setScenario } from './harness'
 
 // Some WebKit installs never report a closing layer's exit animation as finished, so bits-ui
 // kept the invisible overlay mounted and the body at pointer-events: none. Simulate that and
@@ -72,4 +73,61 @@ test('an open menu keeps the body locked', async ({ page }) => {
   expect(await page.evaluate(() => document.body.style.pointerEvents)).toBe(
     'none',
   )
+})
+
+// It only needs the body's own style and the layers portalled beside #app, so a thread
+// scrolling or streaming in #app must not reach it at all.
+test('scrolling a long thread sends the failsafe nothing to check', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const Native = window.MutationObserver
+    const w = window as unknown as { failsafeRecords: number }
+    w.failsafeRecords = 0
+    const failsafe = new WeakSet<MutationObserver>()
+    window.MutationObserver = class extends Native {
+      constructor(callback: MutationCallback) {
+        super((records, observer) => {
+          if (failsafe.has(observer)) w.failsafeRecords += records.length
+          callback(records, observer)
+        })
+      }
+      observe(target: Node, options?: MutationObserverInit) {
+        if (options?.attributeFilter?.includes('data-ending-style'))
+          failsafe.add(this)
+        super.observe(target, options)
+      }
+    }
+  })
+  const timeline = Array.from({ length: 240 }, (_, i) => ({
+    id: 9000 + i,
+    threadId: 'th-lead',
+    seq: i + 1,
+    kind: 'message',
+    payload: JSON.stringify({
+      type: 'messageChunk',
+      role: i % 2 ? 'agent' : 'user',
+      text: `Turn ${i}\n\nSome **markdown** with \`code\` in it.`,
+    }),
+    createdAt: '2026-09-29 12:00:00',
+  }))
+  await setScenario(page, { timeline })
+  await page.goto('/')
+  await page.getByRole('button', { name: /^OAuth login,/ }).click()
+  await expect(page.getByText('Turn 239', { exact: true })).toBeInViewport()
+  await page.waitForTimeout(300)
+  const before = await page.evaluate(
+    () => (window as unknown as { failsafeRecords: number }).failsafeRecords,
+  )
+  await page.locator('#thread-scroll').hover()
+  for (let i = 0; i < 40; i++) {
+    await page.mouse.wheel(0, -200)
+    await page.waitForTimeout(20)
+  }
+  await page.waitForTimeout(300)
+  const during =
+    (await page.evaluate(
+      () => (window as unknown as { failsafeRecords: number }).failsafeRecords,
+    )) - before
+  expect(during).toBe(0)
 })

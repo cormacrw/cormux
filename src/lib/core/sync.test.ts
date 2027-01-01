@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Snapshot } from '$lib/ipc/bindings'
 import { deferred } from './fixtures'
 
@@ -74,5 +74,76 @@ describe('sync', () => {
     sync.receive({ version: 6, change: NO_CHANGE })
 
     expect(changes).toEqual([{ repoGit: true }, 'gap'])
+  })
+
+  describe('an event', () => {
+    beforeEach(() => vi.useFakeTimers())
+    afterEach(() => vi.useRealTimers())
+
+    it('fetches when no snapshot holds its change yet', async () => {
+      const fetch = vi.fn(async () => snapshot(2))
+      const sync = createSync(fetch)
+      sync.receive({ version: 1, change: NO_CHANGE })
+      await vi.runAllTimersAsync()
+      expect(fetch).toHaveBeenCalledTimes(1)
+    })
+
+    it('fetches nothing when the snapshot applied already holds it', async () => {
+      const fetch = vi.fn(async () => snapshot(3))
+      const sync = createSync(fetch)
+      await sync.refreshSnapshot()
+      sync.receive({ version: 3, change: NO_CHANGE })
+      await vi.runAllTimersAsync()
+      expect(fetch).toHaveBeenCalledTimes(1)
+    })
+
+    it('shares the read a change made in the window asks for after it', async () => {
+      // The core sends the event before the command answers; the caller then re-reads.
+      let version = 1
+      const fetch = vi.fn(async () => snapshot(version))
+      const sync = createSync(fetch)
+      await sync.refreshSnapshot()
+      version = 2
+      sync.receive({ version: 2, change: NO_CHANGE })
+      await sync.refreshSnapshot()
+      await vi.runAllTimersAsync()
+      expect(fetch).toHaveBeenCalledTimes(2)
+    })
+
+    it('waits for a read on its way, then fetches if that read missed it', async () => {
+      const first = deferred<Snapshot>()
+      const fetch = vi
+        .fn<() => Promise<Snapshot>>()
+        .mockReturnValueOnce(first.promise)
+        .mockResolvedValueOnce(snapshot(5))
+      const sync = createSync(fetch)
+      const seen: number[] = []
+      sync.onSnapshot((s) => seen.push(s.version))
+
+      const running = sync.refreshSnapshot()
+      sync.receive({ version: 5, change: NO_CHANGE })
+      await vi.advanceTimersByTimeAsync(50)
+      expect(fetch).toHaveBeenCalledTimes(1)
+      // Read before the event went out, so it can't hold its change.
+      first.resolve(snapshot(4))
+      await running
+      await vi.runAllTimersAsync()
+
+      expect(fetch).toHaveBeenCalledTimes(2)
+      expect(seen).toEqual([4, 5])
+    })
+
+    it('still fetches after a read on its way fails', async () => {
+      const fetch = vi
+        .fn<() => Promise<Snapshot>>()
+        .mockRejectedValueOnce(new Error('down'))
+        .mockResolvedValueOnce(snapshot(1))
+      const sync = createSync(fetch)
+      const running = sync.refreshSnapshot().catch(() => {})
+      sync.receive({ version: 1, change: NO_CHANGE })
+      await running
+      await vi.runAllTimersAsync()
+      expect(fetch).toHaveBeenCalledTimes(2)
+    })
   })
 })
