@@ -68,6 +68,8 @@ pub struct WorkspaceGit {
     moves: Arc<Mutex<MovesByWorkspace>>,
     /// Has the branch watcher look now: the window came to the front.
     look_now: Arc<tokio::sync::Notify>,
+    /// One fetch of every repo at a time: launch asks from the timer and the first focus.
+    fetching: crate::sync::SingleFlight,
     /// Branch watcher passes made, for tests to count.
     #[cfg(test)]
     watch_passes: Arc<std::sync::atomic::AtomicUsize>,
@@ -180,7 +182,13 @@ async fn watch_branches(state: AppState, focused: impl Fn() -> bool) {
     }
 }
 
+/// Fetches every repo and recounts. A call while one is running waits for it instead.
 pub async fn fetch_all(state: &AppState) {
+    let flight = state.workspace_git.fetching.clone();
+    flight.run(fetch_all_now(state)).await;
+}
+
+async fn fetch_all_now(state: &AppState) {
     let targets = match fetch_targets(state).await {
         Ok(targets) => targets,
         Err(error) => {
@@ -960,7 +968,17 @@ mod tests {
             ))
             .unwrap();
 
+        let before = state.git.spawns();
+        tokio::join!(fetch_all(&state), fetch_all(&state));
+        let one_fetch = state.git.spawns() - before;
+        let before = state.git.spawns();
         fetch_all(&state).await;
+        // Bug: launch's timer and first focus each fetched every repo, side by side.
+        assert_eq!(
+            one_fetch,
+            state.git.spawns() - before,
+            "two at once ran once"
+        );
 
         let runtime = state.workspace_git.snapshot(&["w".to_string()]).await;
         assert_eq!(runtime[0].behind, 1);

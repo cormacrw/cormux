@@ -19,6 +19,8 @@ pub struct PrSyncScheduler {
     /// Outcome of the last sync that reached GitHub, 0 until one has; read by snapshots instead
     /// of shelling out.
     auth: Arc<AtomicU8>,
+    /// One sync at a time: launch asks from the timer and the first focus.
+    syncing: crate::sync::SingleFlight,
 }
 
 impl PrSyncScheduler {
@@ -70,8 +72,13 @@ impl PrSyncScheduler {
         Ok(changed)
     }
 
+    /// Syncs and tells the window when the list changed. A call while one is running waits for
+    /// it instead of asking GitHub again.
     pub async fn sync_app(&self, state: &AppState) -> Result<()> {
-        if !self.tick(state).await? {
+        let Some(changed) = self.syncing.run(self.tick(state)).await else {
+            return Ok(());
+        };
+        if !changed? {
             return Ok(());
         }
         state.out.changed();
