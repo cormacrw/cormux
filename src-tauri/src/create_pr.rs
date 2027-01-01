@@ -45,10 +45,7 @@ pub struct CreateWorkspacePullRequestResult {
 }
 
 async fn ensure_no_pr(state: &AppState, workspace_id: &str) -> Result<()> {
-    let workspace = state
-        .store
-        .workspace_by_id(workspace_id)?
-        .ok_or_else(|| Error::unknown_workspace(workspace_id))?;
+    let workspace = state.store.workspace(workspace_id)?;
     let pull_requests = state.store.with_read(crate::github::pull_requests_in)?;
     let stack_pr = state.stacks.pr(workspace_id, &workspace.branch);
     match crate::github::create_pr_block(&workspace, &pull_requests, stack_pr) {
@@ -227,12 +224,8 @@ pub async fn create_workspace_pull_request(
     state.out.toast(ToastRaisedPayload {
         tone: ToastTone::Ok,
         parts: vec![
-            ToastPart::Text {
-                value: format!("Opened draft PR #{} for ", created.number),
-            },
-            ToastPart::Code {
-                value: record.branch.clone(),
-            },
+            ToastPart::text(format!("Opened draft PR #{} for ", created.number)),
+            ToastPart::code(record.branch.clone()),
         ],
         workspace_id: Some(input.workspace_id.clone()),
         thread_id: own_thread,
@@ -312,31 +305,7 @@ pub mod commands {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn git(dir: &Path, args: &[&str]) {
-        let output = std::process::Command::new("git")
-            .args(args)
-            .current_dir(dir)
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "git {args:?}: {output:?}");
-    }
-
-    fn synced(repo_id: &str, number: i64, head: &str) -> PullRequestPayload {
-        PullRequestPayload {
-            author: "ana".into(),
-            ..PullRequestPayload::opened_by_viewer(OpenedPullRequest {
-                number,
-                title: "Work".into(),
-                head: head.into(),
-                base: "main".into(),
-                files: 1,
-                html_url: format!("https://github.com/o/r/pull/{number}"),
-                repo_full_name: "o/r".into(),
-                repo_id: repo_id.into(),
-            })
-        }
-    }
+    use crate::git::fixtures::git;
 
     /// Bug: only a PR this workspace opened counted, so one opened outside Cormux let Create
     /// PR push and then fail at GitHub.
@@ -347,7 +316,10 @@ mod tests {
         state
             .store
             .seed_workspace("feat", crate::model::WorkspaceLifecycle::Idle);
-        state.store.upsert_pr(&synced("r1", 8, "feat")).unwrap();
+        state
+            .store
+            .upsert_pr(&PullRequestPayload::synced("r1", 8, "feat"))
+            .unwrap();
 
         let refused = draft_pr_why(&state, "feat").await.unwrap_err();
 

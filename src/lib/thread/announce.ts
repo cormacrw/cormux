@@ -2,7 +2,9 @@ import { reportHeading, reportStanding } from './thread-report'
 import type { TimelineItem } from './timeline-types'
 import { stepText, workedForLabel } from './timeline/step-text'
 
-function announcementForItem(item: TimelineItem, role: string): string | null {
+const role = 'Agent'
+
+function announcementForItem(item: TimelineItem): string | null {
   switch (item.kind) {
     case 'user':
       return null
@@ -35,12 +37,9 @@ function announcementForItem(item: TimelineItem, role: string): string | null {
   }
 }
 
-export function newestAgentAnnouncement(
-  items: TimelineItem[],
-  role: string,
-): string | null {
+export function newestAgentAnnouncement(items: TimelineItem[]): string | null {
   for (let i = items.length - 1; i >= 0; i -= 1) {
-    const text = announcementForItem(items[i]!, role)
+    const text = announcementForItem(items[i]!)
     if (text) return text
   }
   return null

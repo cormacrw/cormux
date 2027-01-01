@@ -98,9 +98,7 @@ pub async fn create(
         &thread_id,
         &workspace_id,
         spec.kind.own_role(),
-        spec.engine
-            .unwrap_or_else(|| crate::settings::Settings::load(&state.store).default_engine())
-            .name(),
+        crate::settings::Settings::engine_or_default(&state.store, spec.engine).name(),
     )
     .started_by(spec.started_by);
     state
@@ -528,14 +526,11 @@ async fn mark_failed(
         Err(error) => log::warn!("marking {workspace_id} failed: {error}"),
     }
     state.out.changed();
-    state.out.toast(ToastRaisedPayload {
-        tone: ToastTone::Bad,
-        parts: vec![ToastPart::Text {
-            value: message.to_string(),
-        }],
-        workspace_id: Some(workspace_id.to_string()),
-        thread_id: None,
-    });
+    state.out.toast_parts(
+        ToastTone::Bad,
+        vec![ToastPart::text(message)],
+        Some(workspace_id.to_string()),
+    );
     state.bus.publish(DomainEvent::ProvisioningFailed {
         workspace_id: workspace_id.to_string(),
         message: message.to_string(),

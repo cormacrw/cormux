@@ -244,13 +244,13 @@ async fn report(state: &AppState, thread_id: &str, outcome: Outcome) {
         Outcome::Waiting => {}
         Outcome::Deleted(number) => {
             state.merge_cleanup.forget(thread_id);
-            state.out.toast(ToastRaisedPayload {
-                tone: ToastTone::Ok,
-                parts: vec![ToastPart::Text {
-                    value: format!("Deleted a thread once #{number} merged."),
-                }],
-                ..Default::default()
-            });
+            state.out.toast_parts(
+                ToastTone::Ok,
+                vec![ToastPart::text(format!(
+                    "Deleted a thread once #{number} merged."
+                ))],
+                None,
+            );
         }
         Outcome::Kept(why, number) => {
             if !state.merge_cleanup.first_telling(thread_id, why) {
@@ -268,9 +268,9 @@ async fn report(state: &AppState, thread_id: &str, outcome: Outcome) {
             };
             state.out.toast(ToastRaisedPayload {
                 tone: ToastTone::Default,
-                parts: vec![ToastPart::Text {
-                    value: format!("#{number} merged, but the thread was kept: {reason}."),
-                }],
+                parts: vec![ToastPart::text(format!(
+                    "#{number} merged, but the thread was kept: {reason}."
+                ))],
                 thread_id: workspace_id.as_ref().map(|_| thread_id.to_string()),
                 workspace_id,
             });
@@ -331,6 +331,7 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
+    use crate::git::fixtures::git;
     use crate::model::{ThreadRole, ThreadStatus, WorkspaceKind, WorkspaceLifecycle};
     use crate::store::types::{RepoRecord, ThreadRow, WorkspaceRow};
 
@@ -348,21 +349,6 @@ mod tests {
                 .map(|(_, pr)| pr.clone())
                 .collect())
         }
-    }
-
-    fn git(dir: &Path, args: &[&str]) -> String {
-        let output = std::process::Command::new("git")
-            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
-            .args(args)
-            .current_dir(dir)
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "git {args:?}: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        String::from_utf8_lossy(&output.stdout).trim().to_string()
     }
 
     fn commit(dir: &Path, message: &str) -> String {
@@ -481,12 +467,7 @@ mod tests {
         }
 
         fn branch_exists(&self) -> bool {
-            std::process::Command::new("git")
-                .args(["rev-parse", "--verify", "--quiet", "refs/heads/feat/x"])
-                .current_dir(&self.repo)
-                .status()
-                .unwrap()
-                .success()
+            crate::git::fixtures::branch_exists(&self.repo, "feat/x")
         }
     }
 
@@ -595,14 +576,11 @@ mod tests {
         fixture
             .state
             .store
-            .with_conn(|conn| {
-                conn.execute(
-                    "INSERT INTO threads (id, workspace_id, title, engine, status)
+            .execute(
+                "INSERT INTO threads (id, workspace_id, title, engine, status)
                      VALUES ('t2', 'w', 'Other', 'claude', 'idle')",
-                    [],
-                )?;
-                Ok(())
-            })
+                [],
+            )
             .unwrap();
 
         sweep(&fixture.state, &fixture.merged_at(fixture.head())).await;

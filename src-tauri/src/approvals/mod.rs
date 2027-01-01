@@ -7,7 +7,7 @@ mod payload;
 mod store;
 
 use std::collections::{BTreeMap, HashMap};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard};
 
 use tokio::sync::oneshot;
 
@@ -52,6 +52,19 @@ pub enum Answer {
     Answers(BTreeMap<String, String>),
 }
 
+impl Answer {
+    /// The answer to a yes-or-no card; `deny_reason` only counts when it's a no.
+    pub fn decision(approved: bool, deny_reason: Option<String>) -> Self {
+        if approved {
+            Self::Approve
+        } else {
+            Self::Deny {
+                reason: deny_reason,
+            }
+        }
+    }
+}
+
 pub struct ApprovalBroker {
     store: Store,
     transcript: Transcript,
@@ -83,7 +96,7 @@ impl ApprovalBroker {
     /// The waiters, even after a panic while they were held: each entry is whole, and dropping
     /// them all would leave every open card unanswerable.
     fn waiting(&self) -> MutexGuard<'_, HashMap<String, Waiter>> {
-        self.waiting.lock().unwrap_or_else(PoisonError::into_inner)
+        crate::sync::lock(&self.waiting)
     }
 
     /// The decision for `request`: at once if the settings as they are now let it through,

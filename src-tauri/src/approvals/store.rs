@@ -1,12 +1,12 @@
 //! The `approvals` table: one row per card, its status and what it shows.
 
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::error::{Error, Result};
 use crate::model::{ApprovalPayload, ApprovalStatus};
-use crate::store::{Store, query_all};
+use crate::store::{Store, query_all, query_one, query_rows};
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -22,16 +22,13 @@ pub struct ApprovalRow {
 /// No engine survives the app closing, so nothing can answer the cards that were waiting: they
 /// read as denied.
 pub fn on_restart(store: &Store) -> Result<()> {
-    store.with_conn(|conn| {
-        conn.execute(
-            "UPDATE approvals SET status = ?1 WHERE status = ?2",
-            [
-                ApprovalStatus::Denied.as_str(),
-                ApprovalStatus::Pending.as_str(),
-            ],
-        )?;
-        Ok(())
-    })
+    store.execute(
+        "UPDATE approvals SET status = ?1 WHERE status = ?2",
+        [
+            ApprovalStatus::Denied.as_str(),
+            ApprovalStatus::Pending.as_str(),
+        ],
+    )
 }
 
 const APPROVAL_COLUMNS: &str = "SELECT id, thread_id, status, tool, payload FROM approvals";
@@ -51,23 +48,23 @@ pub(crate) fn visible(conn: &Connection) -> Result<Vec<ApprovalRow>> {
 impl Store {
     pub fn get_approval(&self, id: &str) -> Result<Option<ApprovalRow>> {
         self.with_read(|conn| {
-            Ok(conn
-                .prepare_cached(&format!("{APPROVAL_COLUMNS} WHERE id = ?1"))?
-                .query_row([id], row_to_approval)
-                .optional()?)
+            query_one(
+                conn,
+                &format!("{APPROVAL_COLUMNS} WHERE id = ?1"),
+                [id],
+                row_to_approval,
+            )
         })
     }
 
     pub fn pending_approvals_for_thread(&self, thread_id: &str) -> Result<Vec<ApprovalRow>> {
         self.with_read(|conn| {
-            let mut stmt = conn.prepare_cached(&format!(
-                "{APPROVAL_COLUMNS} WHERE thread_id = ?1 AND status = ?2 ORDER BY rowid"
-            ))?;
-            let rows = stmt.query_map(
+            query_rows(
+                conn,
+                &format!("{APPROVAL_COLUMNS} WHERE thread_id = ?1 AND status = ?2 ORDER BY rowid"),
                 rusqlite::params![thread_id, ApprovalStatus::Pending.as_str()],
                 row_to_approval,
-            )?;
-            Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+            )
         })
     }
 
@@ -88,8 +85,7 @@ impl Store {
         payload: &ApprovalPayload,
     ) -> Result<()> {
         let payload = encode(payload)?;
-        self.with_conn(|conn| {
-            conn.execute(
+        self.execute(
                 "INSERT INTO approvals (id, thread_id, status, tool, payload)
                  VALUES (?1, ?2, ?3, ?4, ?5)
                  ON CONFLICT(id) DO UPDATE SET status = excluded.status, payload = excluded.payload",
@@ -99,32 +95,27 @@ impl Store {
                     ApprovalStatus::Pending.as_str(),
                     tool,
                     payload
-                ],
-            )?;
-            Ok(())
-        })
+                ])
     }
 
     /// Overwrites an approval's stored card with raw text, the way an older or damaged row reads.
     #[cfg(test)]
     pub fn set_approval_payload_text(&self, id: &str, text: &str) -> Result<()> {
-        self.with_conn(|conn| {
-            conn.execute(
-                "UPDATE approvals SET payload = ?1 WHERE id = ?2",
-                rusqlite::params![text, id],
-            )?;
-            Ok(())
-        })
+        self.execute(
+            "UPDATE approvals SET payload = ?1 WHERE id = ?2",
+            rusqlite::params![text, id],
+        )
     }
 
     #[cfg(test)]
     pub fn approval_payload_text(&self, id: &str) -> Result<Option<String>> {
         self.with_read(|conn| {
-            Ok(conn
-                .query_row("SELECT payload FROM approvals WHERE id = ?1", [id], |row| {
-                    row.get(0)
-                })
-                .optional()?)
+            query_one(
+                conn,
+                "SELECT payload FROM approvals WHERE id = ?1",
+                [id],
+                |row| row.get(0),
+            )
         })
     }
 

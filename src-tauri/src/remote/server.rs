@@ -186,9 +186,7 @@ async fn engine_models(
     State(state): State<AppState>,
     Query(query): Query<EngineQuery>,
 ) -> Api<ThreadModels> {
-    let engine = query
-        .engine
-        .unwrap_or_else(|| crate::settings::Settings::load(&state.store).default_engine());
+    let engine = crate::settings::Settings::engine_or_default(&state.store, query.engine);
     Ok(Json(state.engines.engine_models(engine).await))
 }
 
@@ -352,13 +350,7 @@ async fn resolve_approval(
     Path(id): Path<String>,
     Json(answer): Json<ApprovalAnswer>,
 ) -> Api<()> {
-    let answer = if answer.approved {
-        Answer::Approve
-    } else {
-        Answer::Deny {
-            reason: answer.deny_reason,
-        }
-    };
+    let answer = Answer::decision(answer.approved, answer.deny_reason);
     crate::approvals::commands::answer_and_notify(&state, &id, answer)?;
     Ok(Json(()))
 }

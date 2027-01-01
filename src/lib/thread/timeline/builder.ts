@@ -8,6 +8,7 @@ import {
   foldEvents,
   foldState,
   type FoldInput,
+  type FoldState,
   type TimelineFold,
 } from './fold'
 
@@ -21,6 +22,7 @@ type FinishedTurns = {
   callIds: Set<string>
   agents: ToolStep[]
   approvals: ApprovalRow[]
+  pending: FoldState['pending']
 }
 
 function touchesFinishedTurn(event: TranscriptEvent, callIds: Set<string>) {
@@ -68,7 +70,13 @@ export class TimelineBuilder {
     const start = turns?.count ?? 0
     // Sealed: nothing written after a turn ends can extend a message from before it.
     const state = turns
-      ? foldState([...turns.items], turns.autoApproved, true, [...turns.agents])
+      ? foldState(
+          [...turns.items],
+          turns.autoApproved,
+          true,
+          [...turns.agents],
+          new Map(turns.pending),
+        )
       : foldState()
     const tail = input.events.slice(start)
     const turnEnd = tail.findLastIndex(({ event }) => endsTurn(event))
@@ -90,9 +98,10 @@ export class TimelineBuilder {
         callIds,
         agents: [...state.agents],
         approvals: input.approvals,
+        pending: new Map(state.pending),
       }
     })
-    return finishFold(state)
+    return finishFold(state, input.running)
   }
 
   build(input: FoldInput): TimelineFold {

@@ -63,25 +63,7 @@ fn read(path: &Path) -> Vec<Stored> {
 }
 
 fn write(path: &Path, devices: &[Stored]) -> io::Result<()> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    // Owner-only from the start, so a token is never readable while being written.
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let mut file = options.open(path)?;
-    io::Write::write_all(&mut file, serde_json::to_string_pretty(devices)?.as_bytes())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
-    }
-    Ok(())
+    crate::paths::write_private_json(path, &devices)
 }
 
 /// 244 random bits, from the two v4 UUIDs' random parts.
@@ -132,9 +114,7 @@ impl Devices {
     }
 
     fn stored(&self) -> std::sync::MutexGuard<'_, Vec<Stored>> {
-        self.stored
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
+        crate::sync::lock(&self.stored)
     }
 
     fn save(&self, devices: &[Stored]) -> io::Result<()> {
@@ -145,10 +125,7 @@ impl Devices {
     }
 
     pub fn list(&self) -> Vec<Device> {
-        let seen = self
-            .last_seen
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let seen = crate::sync::lock(&self.last_seen);
         self.stored()
             .iter()
             .map(|device| Device {
@@ -209,10 +186,7 @@ impl Devices {
                     found
                 }
             })?;
-        self.last_seen
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .insert(id.clone(), now);
+        crate::sync::lock(&self.last_seen).insert(id.clone(), now);
         Some(id)
     }
 

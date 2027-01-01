@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SettingsSwitchRow from '$lib/settings/components/SettingsSwitchRow.svelte'
   import { Button } from '$lib/components/ui/button'
   import { Input } from '$lib/components/ui/input'
   import { Switch } from '$lib/components/ui/switch'
@@ -124,23 +125,14 @@
     {/snippet}
   </SettingsRow>
 
-  <SettingsRow
+  <SettingsSwitchRow
     title="Keep this Mac awake"
     description={on && settings.values.remoteKeepAwake
       ? `Stops this Mac going to sleep on its own while the runner is on. Closing the lid still puts it to sleep. ${powerDetail(status.power, settings.values.remoteBatteryFloor)}`
       : 'Stops this Mac going to sleep on its own while the runner is on. Closing the lid still puts it to sleep.'}
-  >
-    {#snippet control()}
-      <Switch
-        bind:checked={
-          () => settings.values.remoteKeepAwake,
-          (next) => void updateSettings({ remoteKeepAwake: next })
-        }
-        aria-label="Keep this Mac awake"
-        data-od-id="settings-remote-keep-awake"
-      />
-    {/snippet}
-  </SettingsRow>
+    setting="remoteKeepAwake"
+    data-od-id="settings-remote-keep-awake"
+  />
 
   {#if settings.values.remoteKeepAwake}
     <SettingsRow

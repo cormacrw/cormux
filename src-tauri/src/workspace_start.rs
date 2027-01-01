@@ -42,9 +42,7 @@ pub struct CreateWorkspaceInput {
 pub async fn create(state: &AppState, input: CreateWorkspaceInput) -> Result<StartedWorkspace> {
     // What the user picks here is what their next thread on the engine starts on.
     if let Some(model) = &input.model {
-        let engine = input
-            .engine
-            .unwrap_or_else(|| crate::settings::Settings::load(&state.store).default_engine());
+        let engine = crate::settings::Settings::engine_or_default(&state.store, input.engine);
         state.engines.picked_model(engine, model)?;
     }
     start_workspace(state, input, None).await
@@ -380,7 +378,7 @@ pub mod commands {
 
 #[cfg(test)]
 mod tests {
-    use std::path::{Path, PathBuf};
+    use std::path::PathBuf;
     use std::sync::Arc;
     use std::time::Duration;
 
@@ -388,6 +386,7 @@ mod tests {
 
     use super::*;
     use crate::feedback::{Emitted, RecordingOutput};
+    use crate::git::fixtures::{git, init_repo};
     use crate::model::{ThreadStatus, WorkspaceLifecycle};
     use crate::shell_env::ShellEnv;
     use crate::store::types::{RepoRecord, WorkspaceRow};
@@ -414,25 +413,13 @@ esac
         dir: TempDir,
     }
 
-    fn git(repo: &Path, args: &[&str]) {
-        let result = std::process::Command::new("git")
-            .args(args)
-            .current_dir(repo)
-            .output()
-            .unwrap();
-        assert!(result.status.success(), "git {args:?}: {result:?}");
-    }
-
     /// A registered repo on `main` with one commit, and worktrees kept in the temp folder. The
     /// shell env is pinned, so no test can reach a real `claude` or `gh` on this machine.
     async fn fixture() -> Fixture {
         let dir = TempDir::new().unwrap();
         let repo = dir.path().join("app");
         std::fs::create_dir(&repo).unwrap();
-        git(&repo, &["init", "-q", "-b", "main"]);
-        git(&repo, &["config", "user.email", "cormux@test"]);
-        git(&repo, &["config", "user.name", "Cormux"]);
-        git(&repo, &["commit", "-q", "--allow-empty", "-m", "init"]);
+        init_repo(&repo);
 
         let (state, recording) =
             AppState::recorded(crate::paths::DataDir::new(dir.path().join("data")));

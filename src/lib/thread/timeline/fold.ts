@@ -24,6 +24,8 @@ export type FoldInput = {
    */
   events: { seq: number; atMs?: number; event: TranscriptEvent }[]
   approvals: ApprovalRow[]
+  /** The thread is mid-turn, so messages the agent hasn't read yet show as queued. */
+  running?: boolean
 }
 
 export type TimelineFold = {
@@ -37,6 +39,7 @@ const STEP_ROW: Record<TimelineStep['kind'], 'divider' | 'run'> = {
   agentStopped: 'divider',
   agentPaused: 'divider',
   agentResumed: 'divider',
+  agentInterrupted: 'divider',
   sessionStarted: 'divider',
   sessionResumed: 'divider',
   startedByThread: 'divider',
@@ -140,7 +143,7 @@ function mergeToolUpdates(events: TimelineEvent[]): TimelineEvent[] {
   return merged
 }
 
-type FoldState = {
+export type FoldState = {
   items: TimelineItem[]
   run: RunStep[]
   // A subagent's steps can land runs after the step that spawned them.
@@ -152,13 +155,22 @@ type FoldState = {
   sealMessage: boolean
   // Set when the user sends the prompt; cleared when that turn ends.
   runStartedAt: number
+  /**
+   * Messages sent mid-turn that the agent hasn't read yet, by seq in the order sent. Each goes
+   * into the timeline where `promptsLanded` says the agent took it in; until then the timeline
+   * ends with them.
+   */
+  pending: Map<number, UserItem>
 }
+
+type UserItem = Extract<TimelineItem, { kind: 'user' }>
 
 export function foldState(
   items: TimelineItem[] = [],
   autoApproved = false,
   sealMessage = false,
   agents: ToolStep[] = [],
+  pending: Map<number, UserItem> = new Map(),
 ): FoldState {
   return {
     items,
@@ -169,6 +181,19 @@ export function foldState(
     autoApproved,
     sealMessage,
     runStartedAt: 0,
+    pending,
+  }
+}
+
+/** Puts waiting messages into the timeline here: all of them, or the ones at `seqs`. */
+function landPending(state: FoldState, atMs: number, seqs?: number[]) {
+  for (const seq of seqs ?? [...state.pending.keys()]) {
+    const item = state.pending.get(seq)
+    if (!item) continue
+    state.pending.delete(seq)
+    // Taken in after a turn ended with it queued, it starts the next one.
+    if (!state.runStartedAt && atMs) state.runStartedAt = atMs
+    state.items.push(item)
   }
 }
 
@@ -180,7 +205,14 @@ function foldMessage(
   atMs: number,
 ) {
   const last = state.items.at(-1)
-  if (!state.sealMessage && last && 'text' in last && last.kind === kind) {
+  // Engines stream what they say in chunks; each message from the user is whole, and its own.
+  if (
+    kind !== 'user' &&
+    !state.sealMessage &&
+    last &&
+    'text' in last &&
+    last.kind === kind
+  ) {
     last.text += text
     last.seq = seq
   } else {
@@ -216,6 +248,20 @@ function foldEvent(
   switch (event.type) {
     case 'messageChunk': {
       flushRun(run, items, state.runSeq)
+      if (event.role === 'user' && event.queued) {
+        state.pending.set(seq, {
+          kind: 'user',
+          id: `user-${seq}`,
+          text: event.text,
+          seq,
+          atMs,
+        })
+        state.sealMessage = true
+        break
+      }
+      // A message that starts a turn comes after anything still waiting, which the engine
+      // would have taken first.
+      if (event.role === 'user') landPending(state, atMs)
       if (event.role === 'user' && !state.runStartedAt && atMs) {
         state.runStartedAt = atMs
       }
@@ -230,6 +276,7 @@ function foldEvent(
     }
     case 'threadReports': {
       flushRun(run, items, state.runSeq)
+      landPending(state, atMs)
       // The thread's next turn starts on them, as it does on a message from the user.
       if (!state.runStartedAt && atMs) state.runStartedAt = atMs
       items.push({
@@ -321,6 +368,11 @@ function foldEvent(
       items.push(approvalItem(event, seq, atMs, approvals))
       break
     }
+    case 'promptsLanded':
+      flushRun(run, items, state.runSeq)
+      landPending(state, atMs, event.message_seqs)
+      state.sealMessage = true
+      break
     case 'currentTool':
     case 'sessionStarted':
     case 'usage':
@@ -343,13 +395,20 @@ function runningAgents(agents: ToolStep[]): RunningAgent[] {
   })
 }
 
-export function finishFold(state: FoldState): TimelineFold {
+/**
+ * The items so far, then the messages the agent hasn't read yet. While the thread runs they're
+ * `queued`; a thread that stopped without taking them in (the app quit mid-turn) just shows them.
+ */
+export function finishFold(state: FoldState, running = false): TimelineFold {
   flushRun(state.run, state.items, state.runSeq)
   // A thought right before the reply can hold the answer too, so the reply stands alone.
   const items = state.items.filter(
     (item, index) =>
       !(item.kind === 'thought' && state.items[index + 1]?.kind === 'reply'),
   )
+  for (const item of state.pending.values()) {
+    items.push(running ? { ...item, queued: true } : item)
+  }
   return { items, agents: runningAgents(state.agents) }
 }
 
@@ -369,5 +428,5 @@ export function foldEvents(
 export function foldTimeline(input: FoldInput): TimelineFold {
   const state = foldState()
   foldEvents(state, input.events, input.approvals)
-  return finishFold(state)
+  return finishFold(state, input.running)
 }

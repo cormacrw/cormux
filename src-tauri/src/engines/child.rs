@@ -11,8 +11,15 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::time::timeout;
 
+use super::detect::resolve_binary;
+use super::events::EngineKind;
 use crate::error::{Error, Result};
 use crate::process_tree::Family;
+use crate::shell_env::ShellEnv;
+
+/// How long a CLI gets to start and take its opening handshake. Once a session is up there is
+/// no read timeout: an engine is silent between turns and while a long tool runs.
+pub const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// How long a CLI gets to exit after SIGTERM before its process group is killed.
 pub const SIGTERM_GRACE: Duration = Duration::from_secs(5);
@@ -33,6 +40,31 @@ pub struct ChildSpec {
     pub cwd: PathBuf,
     /// Replaces the app's environment when given.
     pub env: Option<HashMap<String, String>>,
+    /// Set on top of whichever environment the CLI gets.
+    pub set: Vec<(&'static str, &'static str)>,
+}
+
+impl ChildSpec {
+    /// An engine's CLI as the login shell finds it, in that shell's environment. `label` names
+    /// the session in its log lines.
+    pub fn for_engine(
+        kind: EngineKind,
+        env: &ShellEnv,
+        label: &str,
+        cwd: PathBuf,
+        args: Vec<String>,
+    ) -> Self {
+        let name = kind.binary();
+        Self {
+            name,
+            label: label.to_string(),
+            binary: resolve_binary(env, name).unwrap_or_else(|| PathBuf::from(name)),
+            args,
+            cwd,
+            env: (!env.vars().is_empty()).then(|| env.vars().clone()),
+            set: Vec::new(),
+        }
+    }
 }
 
 /// A CLI that speaks one JSON message per line on stdin and stdout.
@@ -65,6 +97,7 @@ impl JsonChild {
             command.env_clear();
             command.envs(vars);
         }
+        command.envs(spec.set.iter().copied());
         let mut child = command.spawn().map_err(|error| {
             // The folder it starts in being gone fails the same way as the CLI missing.
             if spec.cwd.is_dir() {
@@ -119,6 +152,28 @@ impl JsonChild {
     /// The next JSON message, or `None` once stdout closes. Cancel safe. A line that isn't JSON
     /// (a stray print) is skipped: the CLI keeps running and the next line is usually fine.
     pub async fn read(&mut self) -> Result<Option<Value>> {
+        let name = self.name;
+        self.read_with(|line| {
+            let parsed = serde_json::from_slice::<Value>(line);
+            let blank = line.iter().all(u8::is_ascii_whitespace);
+            if let (Err(error), false) = (&parsed, blank) {
+                let shown: String = String::from_utf8_lossy(line).chars().take(200).collect();
+                log::warn!(
+                    "{name}: skipping a line that isn't JSON ({error}): {}",
+                    shown.trim_end()
+                );
+            }
+            parsed.ok()
+        })
+        .await
+    }
+
+    /// The next line `decode` makes something of, or `None` once stdout closes. Cancel safe:
+    /// a read cancelled by `select!` keeps its partial line for the next call.
+    pub async fn read_with<T>(
+        &mut self,
+        mut decode: impl FnMut(&[u8]) -> Option<T>,
+    ) -> Result<Option<T>> {
         loop {
             let read = self
                 .stdout
@@ -128,24 +183,12 @@ impl JsonChild {
             if read == 0 && self.pending.is_empty() {
                 return Ok(None);
             }
-            let parsed = serde_json::from_slice::<Value>(&self.pending);
-            let blank = self.pending.iter().all(u8::is_ascii_whitespace);
-            if let (Err(error), false) = (&parsed, blank) {
-                let shown: String = String::from_utf8_lossy(&self.pending)
-                    .chars()
-                    .take(200)
-                    .collect();
-                log::warn!(
-                    "{}: skipping a line that isn't JSON ({error}): {}",
-                    self.name,
-                    shown.trim_end()
-                );
-            }
+            let decoded = decode(&self.pending);
             // Kept between lines, but one huge payload doesn't stay allocated.
             self.pending.clear();
             self.pending.shrink_to(LINE_BUFFER_KEEP);
-            if let Ok(message) = parsed {
-                return Ok(Some(message));
+            if decoded.is_some() {
+                return Ok(decoded);
             }
             if read == 0 {
                 return Ok(None);
@@ -156,6 +199,11 @@ impl JsonChild {
     pub async fn write(&mut self, message: &Value) -> Result<()> {
         let mut line = message.to_string();
         line.push('\n');
+        self.write_line(&line).await
+    }
+
+    /// Writes one message already encoded as a line, newline included.
+    pub async fn write_line(&mut self, line: &str) -> Result<()> {
         self.stdin
             .write_all(line.as_bytes())
             .await

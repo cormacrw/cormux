@@ -47,6 +47,24 @@ impl PullRequestPayload {
         format!("{}#{}", self.repo_full_name, self.num)
     }
 
+    /// A pull request someone else opened, as a sync would have cached it.
+    #[cfg(test)]
+    pub fn synced(repo_id: &str, number: i64, head: &str) -> Self {
+        Self {
+            author: "ana".into(),
+            ..Self::opened_by_viewer(OpenedPullRequest {
+                number,
+                title: "Work".into(),
+                head: head.into(),
+                base: "main".into(),
+                files: 1,
+                html_url: format!("https://github.com/o/r/pull/{number}"),
+                repo_full_name: "o/r".into(),
+                repo_id: repo_id.into(),
+            })
+        }
+    }
+
     /// A draft the signed-in user just opened, cached before the next sync reads it from GitHub,
     /// stamped in GitHub's form so it sorts and ages like the synced ones.
     pub fn opened_by_viewer(opened: OpenedPullRequest) -> Self {

@@ -67,8 +67,12 @@ test('sub-thread reports draw as cards, not as a message from you', async ({
   // The prompt's markup is the engine's to read, and the user sent one message, not two.
   await expect(timeline).not.toContainText('thread_report')
   await expect(timeline.getByText(/^You/)).toHaveCount(1)
-  // The agent is named again where it answers the reports.
-  await expect(timeline.getByText('Claude Code')).toHaveCount(2)
+  // The model is named again where the agent answers the reports, and never the engine.
+  const speakers = timeline.locator('[data-od-id="speaker"]')
+  await expect(speakers).toHaveCount(2)
+  await expect(speakers.first()).toContainText(/^Fable 5\.2 · /)
+  await expect(speakers.nth(1)).toContainText('Fable 5.2')
+  await expect(timeline).not.toContainText('Claude Code')
   mkdirSync('e2e/output', { recursive: true })
   await timeline.screenshot({ path: 'e2e/output/thread-reports.png' })
   expect(errors).toEqual([])

@@ -1,7 +1,7 @@
 <script lang="ts" module>
   import type { Component } from 'svelte'
   import type { TimelineItem } from '$lib/thread/timeline-types'
-  import type { RowContext } from './rows/context'
+  import type { RowContext, RowProps } from './rows/context'
   import ApprovalRow from './rows/ApprovalRow.svelte'
   import EventRow from './rows/EventRow.svelte'
   import PlanRow from './rows/PlanRow.svelte'
@@ -11,8 +11,6 @@
   import ToolRunRow from './rows/ToolRunRow.svelte'
   import UserRow from './rows/UserRow.svelte'
   import WorkedRow from './rows/WorkedRow.svelte'
-
-  type RowProps<Item> = { item: Item; ctx: RowContext }
 
   /** How each kind of item draws; a new kind doesn't compile until it has a row here. */
   const ROW = {
@@ -26,13 +24,11 @@
     approval: ApprovalRow,
     event: EventRow,
   } satisfies {
-    [K in TimelineItem['kind']]: Component<
-      RowProps<Extract<TimelineItem, { kind: K }>>
-    >
+    [K in TimelineItem['kind']]: Component<RowProps<K>>
   }
 
   function rowFor(item: TimelineItem) {
-    return ROW[item.kind] as Component<RowProps<TimelineItem>>
+    return ROW[item.kind] as Component<RowProps>
   }
 </script>
 

@@ -77,3 +77,26 @@ test('the palette finds a thread by a ticket it references', async ({
   await dialog.getByText('Open OAuth login').click()
   await expect(page.getByRole('heading', { name: 'OAuth login' })).toBeVisible()
 })
+
+test('the palette opens on recent threads and core actions only', async ({
+  page,
+}) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: /Search or run a command/ }).click()
+  const dialog = page.getByRole('dialog')
+  const headings = dialog.locator('[data-command-group-heading]')
+  await expect(headings).toHaveText(['Recent threads', 'Actions'])
+  const recent = dialog
+    .locator('[data-command-group]')
+    .filter({ hasText: 'Recent threads' })
+    .getByRole('option')
+  expect(await recent.count()).toBeLessThanOrEqual(3)
+  await expect(dialog.getByText('Open settings')).toBeVisible()
+  await expect(dialog.getByText(/reduced motion/)).toHaveCount(0)
+  await expect(dialog.getByText('Open Settings › Agents')).toHaveCount(0)
+  await page.screenshot({ path: 'e2e/output/palette-idle.png' })
+
+  // Typing brings the rest back.
+  await page.keyboard.type('reduced')
+  await expect(dialog.getByText('Enable reduced motion')).toBeVisible()
+})

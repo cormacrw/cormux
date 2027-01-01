@@ -42,6 +42,7 @@ test('holding Ctrl lists places most recent first; letting go switches', async (
     /^\s*Sprint$/,
     /^\s*OAuth login/,
     /^\s*New thread$/,
+    /^\s*Usage$/,
   ])
   await expect(switcher.getByRole('option', { selected: true })).toHaveText(
     /^\s*OAuth login/,
@@ -64,6 +65,7 @@ test('holding Ctrl lists places most recent first; letting go switches', async (
     /^\s*New thread$/,
     /^\s*Sprint$/,
     /^\s*OAuth login/,
+    /^\s*Usage$/,
   ])
   // Esc closes it without going anywhere.
   await page.keyboard.press('Escape')

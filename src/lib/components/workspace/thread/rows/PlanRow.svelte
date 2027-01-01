@@ -6,16 +6,11 @@
     formatThreadTime,
     formatThreadTimeTitle,
   } from '$lib/thread/thread-time'
-  import type { TimelineItem } from '$lib/thread/timeline-types'
   import { cn } from '$lib/utils'
-  import type { RowContext } from './context'
+  import type { RowProps } from './context'
   import RowShell from './RowShell.svelte'
 
-  let {
-    item,
-    ctx,
-  }: { item: Extract<TimelineItem, { kind: 'plan' }>; ctx: RowContext } =
-    $props()
+  let { item, ctx }: RowProps<'plan'> = $props()
 
   const done = $derived(
     item.statuses.filter((status) => status === 'completed').length,

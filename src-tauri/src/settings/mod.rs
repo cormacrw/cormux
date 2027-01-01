@@ -209,6 +209,11 @@ impl Settings {
         store.set_settings(&rows)
     }
 
+    /// `engine`, or the one the user's settings start new threads on when none was picked.
+    pub fn engine_or_default(store: &Store, engine: Option<EngineKind>) -> EngineKind {
+        engine.unwrap_or_else(|| Self::load(store).default_engine())
+    }
+
     pub fn default_engine(&self) -> EngineKind {
         self.default_engine
     }

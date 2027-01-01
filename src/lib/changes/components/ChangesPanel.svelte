@@ -267,7 +267,7 @@
         <span
           class="shrink-0"
           title={offBranch
-            ? `These comments are on ${commentScope}. Check it out to send them to ${liveThread?.role ?? 'the agent'}.`
+            ? `These comments are on ${commentScope}. Check it out to send them to the agent.`
             : undefined}
         >
           <Button
@@ -278,8 +278,7 @@
           >
             <Send class="size-3.5" aria-hidden="true" />
             Send {comments.length}
-            {pluralWord(comments.length, 'comment')} to {liveThread?.role ??
-              'the agent'}
+            {pluralWord(comments.length, 'comment')} to the agent
           </Button>
         </span>
       {/if}

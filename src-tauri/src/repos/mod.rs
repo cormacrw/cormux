@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::error::{Error, Result};
-use crate::feedback::{ToastPart, ToastRaisedPayload, ToastTone};
+use crate::feedback::{ToastPart, ToastTone};
 use crate::harness_config::{HarnessEnv, SetupEnd, SetupWatch};
 use crate::paths::expand_tilde;
 use crate::process::{Exit, SessionId};
@@ -357,14 +357,13 @@ pub async fn add(state: &AppState, input: AddRepoInput) -> Result<RepoRecord> {
         Ok(committed) => committed,
         Err(error) => {
             log::warn!("adding {id}: {error}");
-            state.out.toast(ToastRaisedPayload {
-                tone: ToastTone::Bad,
-                parts: vec![ToastPart::Text {
-                    value: format!("{error}. Using suggested commands instead."),
-                }],
-                workspace_id: None,
-                thread_id: None,
-            });
+            state.out.toast_parts(
+                ToastTone::Bad,
+                vec![ToastPart::text(format!(
+                    "{error}. Using suggested commands instead."
+                ))],
+                None,
+            );
             None
         }
     };
@@ -385,17 +384,14 @@ pub async fn add(state: &AppState, input: AddRepoInput) -> Result<RepoRecord> {
     state.store.upsert_repo(&record)?;
     state.out.repo_git_moved();
 
-    state.out.toast(ToastRaisedPayload {
-        tone: ToastTone::Ok,
-        parts: vec![ToastPart::Text {
-            value: format!(
-                "Added {}. Add its setup and run commands below.",
-                record.name
-            ),
-        }],
-        workspace_id: None,
-        thread_id: None,
-    });
+    state.out.toast_parts(
+        ToastTone::Ok,
+        vec![ToastPart::text(format!(
+            "Added {}. Add its setup and run commands below.",
+            record.name
+        ))],
+        None,
+    );
     resync_prs(state);
 
     Ok(record)
@@ -447,14 +443,14 @@ pub async fn remove(state: &AppState, input: RemoveRepoInput) -> Result<()> {
     state.store.delete_repo(&repo.id)?;
     state.out.changed();
 
-    state.out.toast(ToastRaisedPayload {
-        tone: ToastTone::Ok,
-        parts: vec![ToastPart::Text {
-            value: format!("Removed {}. The folder on disk wasn't touched.", repo.name),
-        }],
-        workspace_id: None,
-        thread_id: None,
-    });
+    state.out.toast_parts(
+        ToastTone::Ok,
+        vec![ToastPart::text(format!(
+            "Removed {}. The folder on disk wasn't touched.",
+            repo.name
+        ))],
+        None,
+    );
     resync_prs(state);
     Ok(())
 }
@@ -630,25 +626,14 @@ mod tests {
 
     use super::*;
     use crate::feedback::RecordingOutput;
+    use crate::git::fixtures::git;
     use crate::store::types::WorkspaceRow;
-
-    fn git(repo: &Path, args: &[&str]) {
-        let status = std::process::Command::new("git")
-            .args(args)
-            .current_dir(repo)
-            .output()
-            .unwrap();
-        assert!(status.status.success(), "git {args:?}: {status:?}");
-    }
 
     /// A git repo with one commit on `main`, in a folder called `name`.
     fn init_repo(dir: &TempDir, name: &str) -> PathBuf {
         let repo = dir.path().join(name);
         std::fs::create_dir_all(&repo).unwrap();
-        git(&repo, &["init", "-q", "-b", "main"]);
-        git(&repo, &["config", "user.email", "cormux@test"]);
-        git(&repo, &["config", "user.name", "Cormux"]);
-        git(&repo, &["commit", "-q", "--allow-empty", "-m", "init"]);
+        crate::git::fixtures::init_repo(&repo);
         repo
     }
 

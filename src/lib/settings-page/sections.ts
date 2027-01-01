@@ -29,7 +29,7 @@ export const SETTINGS_SECTIONS = [
   {
     id: 'appearance',
     label: 'Appearance',
-    description: 'Mode, colour theme and text sizes on this Mac.',
+    description: 'Mode, accent colour and text sizes on this Mac.',
     component: AppearanceSettings,
   },
   {

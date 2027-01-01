@@ -1034,6 +1034,62 @@ async fn an_engine_that_exits_mid_turn_saves_the_end_and_one_between_turns_does_
     assert_eq!(setup.store.last_seq_of_kind("quiet", "exit").unwrap(), 0);
 }
 
+/// What the thread's transcript says about queued messages landing, in order, up to a turn end.
+async fn landings_until_turn_end(events: &mut broadcast::Receiver<StreamedEvent>) -> Vec<Vec<i64>> {
+    let mut landed = Vec::new();
+    loop {
+        match next_event(events).await {
+            TranscriptEvent::Host(HostEvent::PromptsLanded { message_seqs }) => {
+                landed.push(message_seqs)
+            }
+            TranscriptEvent::Host(HostEvent::TurnEnd { .. }) => return landed,
+            _ => {}
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn queued_messages_land_where_the_engine_takes_them_or_where_it_never_will() {
+    let fake = FakeEngines::default();
+    let setup = setup(Arc::new(fake.clone()));
+    add_thread(&setup.store, "t1", "running", None);
+    let mut events = setup.transcript.subscribe("t1");
+    let runtime = &setup.runtime;
+    runtime
+        .ensure(&runtime.operation("t1").await, W)
+        .await
+        .unwrap();
+    assert!(runtime.reports_takes("t1"), "a Claude thread");
+
+    // The prompt that started the turn is taken first, and stands for no queued message.
+    runtime
+        .prompt(&runtime.operation("t1").await, "go")
+        .unwrap();
+    runtime
+        .prompt_queued(&runtime.operation("t1").await, "also this", vec![7])
+        .unwrap();
+    fake.report("t1", EngineOutput::PromptTaken);
+    fake.report("t1", EngineOutput::PromptTaken);
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    // Interrupted before the engine took it in: it lands now.
+    runtime
+        .prompt_queued(&runtime.operation("t1").await, "and this", vec![9])
+        .unwrap();
+    runtime.cancel(&runtime.operation("t1").await).unwrap();
+    fake.report("t1", turn_end());
+    assert_eq!(
+        landings_until_turn_end(&mut events).await,
+        [vec![7], vec![9]]
+    );
+
+    // A turn that ends with nothing queued takes nothing more, so what waits lands with it.
+    runtime
+        .prompt_queued(&runtime.operation("t1").await, "late", vec![11])
+        .unwrap();
+    fake.report("t1", turn_end());
+    assert_eq!(landings_until_turn_end(&mut events).await, [vec![11]]);
+}
+
 /// The usage log gets one row per turn, with what the turn spent and the kinds of tools it
 /// called, and none of what it called them on.
 #[tokio::test]

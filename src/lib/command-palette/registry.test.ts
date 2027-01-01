@@ -3,18 +3,40 @@ import { threadFixture, workspaceFixture } from '$lib/state/fixtures'
 import { IDLE_RUNTIME } from '$lib/state/workspace-model'
 import { appControlsFor } from '$lib/run-app/controls'
 import type { Thread } from '$lib/state/threads.svelte'
-import { buildPaletteCommands } from './registry'
+import { buildPaletteCommands, type PaletteState } from './registry'
 
 function threadsOf(rows: Thread[]) {
   return (workspaceId: string) =>
     rows.filter((thread) => thread.workspaceId === workspaceId)
 }
 
+/** The palette for one idle workspace with nothing else set up, except what `state` says. */
+function palette(state: Partial<PaletteState>) {
+  return buildPaletteCommands({
+    reduceMotion: false,
+    clickupConfigured: false,
+    recentWorkspaceIds: [],
+    workspaces: [workspaceFixture()],
+    scratches: [],
+    bangs: [],
+    threadsOf: () => [],
+    repos: [],
+    prNumberOf: () => null,
+    referencesOf: () => [],
+    appControlsFor: () =>
+      appControlsFor({
+        appStatus: 'stopped',
+        runBlock: 'No run command for this workspace.',
+        runCommand: '',
+      }),
+    needsYou: () => false,
+    ...state,
+  })
+}
+
 describe('buildPaletteCommands', () => {
   it('includes core action and workspace commands', () => {
-    const labels = buildPaletteCommands({
-      reduceMotion: false,
-      clickupConfigured: false,
+    const labels = palette({
       workspaces: [
         workspaceFixture({ runtime: { ...IDLE_RUNTIME, behind: 2 } }),
       ],
@@ -45,15 +67,12 @@ describe('buildPaletteCommands', () => {
           singleInstance: false,
         },
       ],
-      prNumberOf: () => null,
-      referencesOf: () => [],
       appControlsFor: () =>
         appControlsFor({
           appStatus: 'stopped',
           runBlock: null,
           runCommand: 'pnpm dev',
         }),
-      needsYou: () => false,
     }).map((c) => c.label)
 
     expect(labels).toContain('New thread')
@@ -68,53 +87,56 @@ describe('buildPaletteCommands', () => {
     expect(labels).toContain('Pull 2 commits from main into Auth')
   })
 
+  it('marks the core actions and ranks the recent workspaces', () => {
+    const commands = palette({
+      clickupConfigured: true,
+      recentWorkspaceIds: ['ws-2', 'ws-1'],
+      workspaces: [
+        workspaceFixture({ id: 'ws-1', name: 'One' }),
+        workspaceFixture({ id: 'ws-2', name: 'Two' }),
+        workspaceFixture({ id: 'ws-3', name: 'Three' }),
+      ],
+      appControlsFor: () =>
+        appControlsFor({
+          appStatus: 'stopped',
+          runBlock: null,
+          runCommand: '',
+        }),
+    })
+    expect(commands.filter((c) => c.core).map((c) => c.label)).toEqual([
+      'New thread',
+      'Go to sprint',
+      'Open settings',
+    ])
+    expect(
+      commands
+        .filter((c) => c.recentRank != null)
+        .map((c) => [c.label, c.recentRank]),
+    ).toEqual([
+      ['Open One', 1],
+      ['Open Two', 0],
+    ])
+  })
+
   it("offers a workspace's retired threads, not its live one", () => {
-    const labels = buildPaletteCommands({
-      reduceMotion: false,
-      clickupConfigured: false,
-      workspaces: [workspaceFixture()],
-      scratches: [],
-      bangs: [],
+    const labels = palette({
       threadsOf: threadsOf([
         threadFixture({ id: 'th-old', role: 'Helper', retired: true }),
         threadFixture(),
       ]),
-      repos: [],
-      prNumberOf: () => null,
-      referencesOf: () => [],
-      appControlsFor: () =>
-        appControlsFor({
-          appStatus: 'stopped',
-          runBlock: 'No run command for this workspace.',
-          runCommand: '',
-        }),
-      needsYou: () => false,
     }).map((c) => c.label)
 
     expect(labels).toContain('Open Helper in Auth')
     expect(labels).not.toContain('Open Lead in Auth')
   })
 
-  it("puts a workspace's PR in its meta", () => {
-    const commands = buildPaletteCommands({
-      reduceMotion: false,
-      clickupConfigured: false,
+  it("puts a workspace's PR in its meta, and offers no PR review commands", () => {
+    const commands = palette({
       workspaces: [
         workspaceFixture(),
         workspaceFixture({ id: 'ws-2', name: 'Billing' }),
       ],
-      scratches: [],
-      bangs: [],
-      threadsOf: () => [],
-      repos: [],
       prNumberOf: (workspace) => (workspace.id === 'ws-2' ? 482 : null),
-      referencesOf: () => [],
-      appControlsFor: () =>
-        appControlsFor({
-          appStatus: 'stopped',
-          runBlock: 'No run command for this workspace.',
-          runCommand: '',
-        }),
       needsYou: () => true,
     })
 
@@ -123,6 +145,7 @@ describe('buildPaletteCommands', () => {
     expect(commands.find((c) => c.label === 'Open Auth')?.meta).toBe(
       'Needs Attention',
     )
+    expect(commands.some((c) => c.label.startsWith('Review PR'))).toBe(false)
   })
 
   it("lets a thread's references find it: the workspace's live thread, and a retired one", () => {
@@ -134,27 +157,13 @@ describe('buildPaletteCommands', () => {
       createdAt: '2026-11-01 10:00:00',
     }
     const doc = { ...ticket, id: 2, threadId: 'th-old', name: 'Auth spec' }
-    const commands = buildPaletteCommands({
-      reduceMotion: false,
-      clickupConfigured: false,
-      workspaces: [workspaceFixture()],
-      scratches: [],
-      bangs: [],
+    const commands = palette({
       threadsOf: threadsOf([
         threadFixture({ id: 'th-old', role: 'Helper', retired: true }),
         threadFixture({ id: 'th-1' }),
       ]),
-      repos: [],
-      prNumberOf: () => null,
       referencesOf: (threadId) =>
         [ticket, doc].filter((row) => row.threadId === threadId),
-      appControlsFor: () =>
-        appControlsFor({
-          appStatus: 'stopped',
-          runBlock: 'No run command for this workspace.',
-          runCommand: '',
-        }),
-      needsYou: () => false,
     })
 
     expect(

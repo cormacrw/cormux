@@ -631,6 +631,7 @@ pub fn parse_hunks(diff: &str) -> Vec<DiffHunk> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git::fixtures;
 
     #[test]
     fn splits_unified_diff_into_hunks() {
@@ -643,34 +644,14 @@ mod tests {
 
     fn commit_file(repo: &Path, name: &str) {
         std::fs::write(repo.join(name), "one\ntwo\n").unwrap();
-        for args in [
-            vec!["add", name],
-            vec![
-                "-c",
-                "user.name=t",
-                "-c",
-                "user.email=t@t",
-                "commit",
-                "-q",
-                "-m",
-                name,
-            ],
-        ] {
-            let status = std::process::Command::new("git")
-                .args(&args)
-                .current_dir(repo)
-                .status()
-                .unwrap();
-            assert!(status.success(), "git {args:?}");
-        }
+        fixtures::git(repo, &["add", name]);
+        fixtures::git(repo, &["commit", "-q", "-m", name]);
     }
 
     /// A new thread's Changes panel asks before setup has made the worktree.
     #[tokio::test]
     async fn a_worktree_not_made_yet_has_no_changes() {
-        let git = Git::new(crate::shell_env::SharedEnv::loaded(
-            crate::shell_env::ShellEnv::new(),
-        ));
+        let git = fixtures::client();
         let dir = tempfile::tempdir().unwrap();
         let target = DiffTarget::head_against("main".to_string());
         let diff = compute_diff(&git, "w", &dir.path().join("not-yet"), Some(&target))
@@ -682,18 +663,11 @@ mod tests {
 
     #[tokio::test]
     async fn a_branch_diffs_against_its_base_not_the_checkout() {
-        let git = Git::new(crate::shell_env::SharedEnv::loaded(
-            crate::shell_env::ShellEnv::new(),
-        ));
+        let git = fixtures::client();
         let dir = tempfile::tempdir().unwrap();
         let repo = dir.path();
         let run = |args: &[&str]| {
-            let status = std::process::Command::new("git")
-                .args(args)
-                .current_dir(repo)
-                .status()
-                .unwrap();
-            assert!(status.success(), "git {args:?}");
+            fixtures::git(repo, args);
         };
         run(&["init", "-q", "-b", "main"]);
         commit_file(repo, "base.txt");
@@ -733,9 +707,7 @@ mod tests {
     /// branch, landed last, so the panel showed the branch's files while set to uncommitted.
     #[test]
     fn a_diff_for_a_target_moved_off_is_not_stored() {
-        let engine = LiveDiffEngine::new(Git::new(crate::shell_env::SharedEnv::loaded(
-            crate::shell_env::ShellEnv::new(),
-        )));
+        let engine = LiveDiffEngine::new(fixtures::client());
         let _subscription = engine.subscribe("w");
         let diff = |target: Option<DiffTarget>| WorktreeDiff {
             workspace_id: "w".into(),
@@ -762,18 +734,11 @@ mod tests {
     /// Discard offered to delete it.
     #[tokio::test]
     async fn file_status_comes_from_git_not_line_counts() {
-        let git = Git::new(crate::shell_env::SharedEnv::loaded(
-            crate::shell_env::ShellEnv::new(),
-        ));
+        let git = fixtures::client();
         let dir = tempfile::tempdir().unwrap();
         let repo = dir.path();
         let run = |args: &[&str]| {
-            let status = std::process::Command::new("git")
-                .args(args)
-                .current_dir(repo)
-                .status()
-                .unwrap();
-            assert!(status.success(), "git {args:?}");
+            fixtures::git(repo, args);
         };
         run(&["init", "-q", "-b", "main"]);
         std::fs::write(repo.join("grow.txt"), "one\n").unwrap();
@@ -844,20 +809,11 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn only_subscribed_workspaces_are_diffed() {
-        let engine = LiveDiffEngine::new(Git::new(crate::shell_env::SharedEnv::loaded(
-            crate::shell_env::ShellEnv::new(),
-        )));
+        let engine = LiveDiffEngine::new(fixtures::client());
         engine.start();
         let dir = tempfile::tempdir().unwrap();
         let repo = dir.path();
-        assert!(
-            std::process::Command::new("git")
-                .args(["init", "-q", "-b", "main"])
-                .current_dir(repo)
-                .status()
-                .unwrap()
-                .success()
-        );
+        fixtures::git(repo, &["init", "-q", "-b", "main"]);
         commit_file(repo, "a.txt");
         engine.watch("ws", repo).unwrap();
         engine.compute("ws", repo).await.unwrap();
@@ -880,23 +836,13 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn a_commit_in_a_linked_worktree_clears_the_counts() {
-        let engine = LiveDiffEngine::new(Git::new(crate::shell_env::SharedEnv::loaded(
-            crate::shell_env::ShellEnv::new(),
-        )));
+        let engine = LiveDiffEngine::new(fixtures::client());
         engine.start();
         let dir = tempfile::tempdir().unwrap();
         let repo = dir.path().join("repo");
         let tree = dir.path().join("tree");
         std::fs::create_dir(&repo).unwrap();
-        let git = |cwd: &Path, args: &[&str]| {
-            let status = std::process::Command::new("git")
-                .args(["-c", "user.name=t", "-c", "user.email=t@t"])
-                .args(args)
-                .current_dir(cwd)
-                .status()
-                .unwrap();
-            assert!(status.success(), "git {args:?}");
-        };
+        let git = fixtures::git;
         git(&repo, &["init", "-q", "-b", "main"]);
         commit_file(&repo, "a.txt");
         git(&repo, &["worktree", "add", "-q", tree.to_str().unwrap()]);
@@ -955,16 +901,7 @@ mod tests {
         let repo = dir.path().join("repo");
         let tree = dir.path().join("tree");
         std::fs::create_dir(&repo).unwrap();
-        let run = |cwd: &Path, args: &[&str]| {
-            assert!(
-                std::process::Command::new("git")
-                    .args(args)
-                    .current_dir(cwd)
-                    .status()
-                    .unwrap()
-                    .success()
-            );
-        };
+        let run = fixtures::git;
         run(&repo, &["init", "-q", "-b", "main"]);
         commit_file(&repo, "a.txt");
         run(&repo, &["worktree", "add", "-q", tree.to_str().unwrap()]);

@@ -117,12 +117,12 @@ pub struct Power(Arc<Mutex<PowerStatus>>);
 
 impl Power {
     pub fn status(&self) -> PowerStatus {
-        *self.0.lock().unwrap_or_else(|error| error.into_inner())
+        *crate::sync::lock(&self.0)
     }
 
     /// Stores `status`, and says whether it moved.
     fn set(&self, status: PowerStatus) -> bool {
-        let mut current = self.0.lock().unwrap_or_else(|error| error.into_inner());
+        let mut current = crate::sync::lock(&self.0);
         let moved = *current != status;
         *current = status;
         moved

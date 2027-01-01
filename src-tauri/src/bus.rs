@@ -89,11 +89,7 @@ impl Default for Bus {
 
 impl Bus {
     pub fn publish(&self, event: DomainEvent) {
-        let listening = !self
-            .listeners
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .is_empty();
+        let listening = !crate::sync::lock(&self.listeners).is_empty();
         // Nobody listening is fine: nothing needed to react.
         if self.sender.send(event).is_ok() && listening {
             self.published
@@ -122,10 +118,7 @@ impl Bus {
     {
         let handler: Arc<Handler> = Arc::new(move |event| Box::pin(handle(event)));
         let first = {
-            let mut listeners = self
-                .listeners
-                .lock()
-                .unwrap_or_else(|error| error.into_inner());
+            let mut listeners = crate::sync::lock(&self.listeners);
             let at = listeners.partition_point(|(other, _)| *other <= listener);
             listeners.insert(at, (listener, handler));
             listeners.len() == 1
@@ -143,9 +136,7 @@ impl Bus {
             loop {
                 match events.recv().await {
                     Ok(event) => {
-                        let handlers: Vec<Arc<Handler>> = listeners
-                            .lock()
-                            .unwrap_or_else(|error| error.into_inner())
+                        let handlers: Vec<Arc<Handler>> = crate::sync::lock(&listeners)
                             .iter()
                             .map(|(_, handle)| handle.clone())
                             .collect();

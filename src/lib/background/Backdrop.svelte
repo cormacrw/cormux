@@ -1,78 +1,29 @@
 <!--
-  Behind the glass: the theme's gradient, and "cormux" set huge and faint on a
-  diagonal across the content area in Pacifico (OFL). Plain CSS, so the
-  gradient paints with the first frame.
+  Behind the glass: an aurora. Three soft fields of colour, in the accent's hue and
+  two companions it's tuned with (ACCENTS in appearance-tokens.ts), drift over
+  a minute or so, kept to the edges so the middle stays calm behind text. Film
+  grain on top takes the banding out of the blur. It steps back while a
+  conversation is on screen (scene.svelte.ts) and holds still for reduced motion.
+  Plain CSS, so it paints with the first frame.
 -->
 <script lang="ts">
-  import { appearance } from '$lib/state/appearance.svelte'
-  import { GLIDE_FALL_MS, GLIDE_RISE_MS, wordmark } from './wordmark.svelte'
-
-  /** Rising from bottom left to top right. */
-  const TILT_DEG = -20
-  const COS = Math.cos((TILT_DEG * Math.PI) / 180)
-  const SIN = Math.abs(Math.sin((TILT_DEG * Math.PI) / 180))
-
-  let area: HTMLDivElement | undefined = $state()
-  let mark: HTMLSpanElement | undefined = $state()
-  /** Font size that fits the tilted word in the area; 0 until measured. */
-  let size = $state(0)
-
-  // Measure the word once its font is in, and fit it to the area either way.
-  function fit() {
-    if (!area || !mark) return
-    const current = parseFloat(getComputedStyle(mark).fontSize) || 100
-    const w = mark.offsetWidth / current
-    const h = mark.offsetHeight / current
-    if (!w || !h) return
-    size = Math.min(
-      (0.92 * area.clientWidth) / (w * COS + h * SIN),
-      (0.9 * area.clientHeight) / (w * SIN + h * COS),
-    )
-  }
-
-  $effect(() => {
-    if (!appearance.showWordmark) return
-    let cancelled = false
-    // Only "cormux" is ever set in it, so the Latin subset alone.
-    void import('@fontsource/pacifico/latin-400.css')
-      .then(() => document.fonts.load("100px 'Pacifico'", 'cormux'))
-      .catch(() => undefined)
-      .then(() => {
-        if (!cancelled) fit()
-      })
-    return () => {
-      cancelled = true
-    }
-  })
-
-  $effect(() => {
-    if (!area) return
-    const observer = new ResizeObserver(fit)
-    observer.observe(area)
-    return () => observer.disconnect()
-  })
+  import { GLIDE_FALL_MS, GLIDE_RISE_MS, scene } from './scene.svelte'
 </script>
 
 <div class="cormux-backdrop" aria-hidden="true" data-od-id="backdrop">
-  {#if appearance.showWordmark}
-    <div
-      class="wordmark-area"
-      class:away={wordmark.away}
-      class:gliding={wordmark.gliding}
-      style:--glide-rise="{GLIDE_RISE_MS}ms"
-      style:--glide-fall="{GLIDE_FALL_MS}ms"
-      bind:this={area}
-    >
-      <span
-        bind:this={mark}
-        class="wordmark"
-        data-od-id="wordmark"
-        style:font-size="{size || 100}px"
-        style:opacity={size ? 1 : 0}
-        style:--tilt="{TILT_DEG}deg">cormux</span
-      >
-    </div>
-  {/if}
+  <div
+    class="aurora"
+    class:away={scene.away}
+    class:gliding={scene.gliding}
+    style:--glide-rise="{GLIDE_RISE_MS}ms"
+    style:--glide-fall="{GLIDE_FALL_MS}ms"
+    data-od-id="aurora"
+  >
+    <div class="field f1"></div>
+    <div class="field f2"></div>
+    <div class="field f3"></div>
+  </div>
+  <div class="grain"></div>
 </div>
 
 <style>
@@ -82,53 +33,120 @@
     z-index: 0;
     pointer-events: none;
     overflow: hidden;
-    background:
-      radial-gradient(
-        120% 110% at 90% -10%,
-        var(--backdrop-hi),
-        transparent 70%
-      ),
-      var(--backdrop);
-    transition: background-color var(--dur-slide) ease;
+    background: var(--backdrop);
+    /* Lightness and strength of the fields; dark by default, light below. */
+    --field-l: 0.45;
+    --field-o: 0.75;
+    --field-c: calc(0.15 * var(--aurora-vivid, 1));
   }
 
-  /* The content area, right of the sidebar at whatever width it's been dragged to, plus a little room. */
-  .wordmark-area {
+  :global(:root:not(.dark)) .cormux-backdrop {
+    --field-l: 0.82;
+    --field-o: 0.95;
+    --field-c: calc(0.16 * var(--aurora-vivid, 1));
+  }
+
+  .aurora {
     position: absolute;
-    inset: 0 0 0 calc(var(--sidebar-w) + 8px);
+    inset: 0;
   }
 
-  /* A conversation's going: the camera tilts up and the word sinks out of view. */
-  .wordmark-area.away {
-    transform: translate3d(0, 105%, 0);
-    opacity: 0;
+  /* A conversation's going: the aurora steps back rather than compete with it, and
+     holds still, so the glass over a streaming reply isn't redrawn for it too. */
+  .aurora.away {
+    opacity: 0.35;
+  }
+  .aurora.away .field {
+    animation-play-state: paused;
   }
 
-  /* Only starting a conversation or clearing one animates; moving between
-     pages just shows or hides it. Rising back: moving from the first frame. */
-  .wordmark-area.gliding {
-    transition:
-      transform var(--glide-rise) cubic-bezier(0.2, 0.8, 0.2, 1),
-      opacity 900ms ease-out;
+  /* Only starting a conversation or clearing one animates; moving between pages
+     just shows or hides it. Coming forward is slow, stepping back is quick,
+     with the greeting (thread-hero-out in app.css). */
+  .aurora.gliding {
+    transition: opacity var(--glide-rise) ease-out;
+  }
+  .aurora.gliding.away {
+    transition: opacity var(--glide-fall) ease-in;
   }
 
-  /* Falls with the greeting (thread-hero-out in app.css). */
-  .wordmark-area.gliding.away {
-    transition:
-      transform var(--glide-fall) cubic-bezier(0.55, 0, 0.75, 0.3),
-      opacity 0s linear var(--glide-fall);
-  }
-
-  .wordmark {
+  /* Each field is a radial gradient that fades out on its own rather than a blurred
+     disc: it looks the same, and a CSS blur this size is costly to draw under glass
+     that redraws while a reply streams. */
+  .field {
     position: absolute;
-    left: 50%;
-    top: 50%;
-    transform: translate(-50%, -50%) rotate(var(--tilt));
-    font-family: 'Pacifico', cursive;
-    line-height: 1;
-    white-space: nowrap;
-    color: var(--wordmark);
-    user-select: none;
-    transition: opacity var(--dur-med) ease;
+    opacity: var(--field-o);
+    background: radial-gradient(
+      closest-side,
+      var(--field),
+      oklch(from var(--field) l c h / 45%) 45%,
+      transparent
+    );
+  }
+
+  /* Top right, the accent itself. */
+  .f1 {
+    width: 84vw;
+    height: 84vw;
+    right: -29vw;
+    top: -41vw;
+    --field: oklch(var(--field-l) var(--field-c) var(--aurora-h1, 257));
+    animation: drift-1 48s ease-in-out infinite alternate;
+  }
+
+  /* Bottom left of the content area, the first companion. */
+  .f2 {
+    width: 68vw;
+    height: 68vw;
+    left: calc(var(--sidebar-w) - 23vw);
+    bottom: -41vw;
+    --field: oklch(
+      var(--field-l) calc(var(--field-c) * 1.1) var(--aurora-h2, 305)
+    );
+    animation: drift-2 62s ease-in-out infinite alternate;
+  }
+
+  /* Bottom right, the second, a little fainter. */
+  .f3 {
+    width: 56vw;
+    height: 56vw;
+    right: -5vw;
+    bottom: -23vw;
+    --field: oklch(
+      var(--field-l) calc(var(--field-c) * 0.9) var(--aurora-h3, 205)
+    );
+    opacity: calc(var(--field-o) * 0.75);
+    animation: drift-3 37s ease-in-out infinite alternate;
+  }
+
+  @keyframes drift-1 {
+    to {
+      transform: translate(-22vw, 18vh) scale(1.15);
+    }
+  }
+  @keyframes drift-2 {
+    to {
+      transform: translate(30vw, -22vh) scale(0.85);
+    }
+  }
+  @keyframes drift-3 {
+    to {
+      transform: translate(-28vw, -30vh) scale(1.25);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .field {
+      animation: none;
+    }
+  }
+
+  .grain {
+    position: absolute;
+    inset: 0;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.9 -0.35'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+    background-size: 220px;
+    mix-blend-mode: soft-light;
+    opacity: 0.55;
   }
 </style>

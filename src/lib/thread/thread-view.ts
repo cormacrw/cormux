@@ -99,6 +99,7 @@ export class ThreadViewBuilder {
     const fold = this.timeline.build({
       events: conversation.events,
       approvals: sources.approvals,
+      running: sources.meta?.status === 'running',
     })
     const meta = sources.meta
     const live = meta

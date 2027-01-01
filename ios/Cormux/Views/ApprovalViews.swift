@@ -26,6 +26,23 @@ struct ApprovalTarget: Identifiable, Equatable {
     }
 }
 
+extension RunnerClient {
+    /// Approves once Face ID says so, with the haptic for how it went. Returns why it failed;
+    /// nil when it went through or the user backed out.
+    func approveAfterConfirming(_ id: String) async -> String? {
+        guard await Biometrics.confirm("Approve what the agent wants to run") else { return nil }
+        do {
+            // One the Mac got first comes back settled, not failed.
+            _ = try await approve(id)
+            Haptics.approved()
+            return nil
+        } catch {
+            Haptics.failed()
+            return error.localizedDescription
+        }
+    }
+}
+
 /// The card a permission request or a question draws in the conversation.
 struct ApprovalCard: View {
     let item: ApprovalItem
@@ -50,9 +67,7 @@ struct ApprovalCard: View {
         }
         .sheet(item: $denying) { DenySheet(target: $0) }
         .sheet(item: $answering) { QuestionSheet(target: $0) }
-        .alert("That didn’t go through", isPresented: .constant(failure != nil), presenting: failure) { _ in
-            Button("OK") { failure = nil }
-        } message: { Text($0) }
+        .failureAlert($failure)
     }
 
     private var card: some View {
@@ -167,15 +182,7 @@ struct ApprovalCard: View {
         busy = true
         Task {
             defer { busy = false }
-            guard await Biometrics.confirm("Approve what the agent wants to run") else { return }
-            do {
-                // One the Mac got first comes back settled, not failed.
-                _ = try await client.approve(item.id)
-                Haptics.approved()
-            } catch {
-                Haptics.failed()
-                failure = error.localizedDescription
-            }
+            if let problem = await client.approveAfterConfirming(item.id) { failure = problem }
         }
     }
 }

@@ -99,7 +99,7 @@ export function firstPromptTransition(
     return
   }
   // Only the greeting is snapshotted; the rest of the page stays live, so the
-  // backdrop's wordmark sinks away smoothly underneath.
+  // backdrop's aurora steps back smoothly underneath.
   const root = document.documentElement
   root.classList.add('first-prompt')
   const transition = document.startViewTransition(land)

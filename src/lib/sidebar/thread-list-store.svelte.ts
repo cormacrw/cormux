@@ -3,6 +3,7 @@ import {
   latestThread,
   nestThreadList,
   nextThreadAfterSend,
+  recentThreads,
   sortThreadList,
   splitThreadList,
   type ThreadUrgency,
@@ -124,6 +125,14 @@ class ThreadList {
   latest(currentId: string | null): Workspace | null {
     const { awake } = splitSnoozed(this.items, snoozes.until, snoozes.nowMs)
     return latestThread(awake, currentId)?.workspace ?? null
+  }
+
+  /** The `count` workspaces with the latest activity, the one on `currentId` and snoozed ones aside. */
+  recent(currentId: string | null, count: number): Workspace[] {
+    const { awake } = splitSnoozed(this.items, snoozes.until, snoozes.nowMs)
+    return recentThreads(awake, currentId, count).flatMap((item) =>
+      item.workspace ? [item.workspace] : [],
+    )
   }
 
   readonly ordered = $derived(

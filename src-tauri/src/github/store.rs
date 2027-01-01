@@ -68,15 +68,12 @@ impl Store {
     pub fn upsert_pr(&self, pr: &PullRequestPayload) -> Result<()> {
         let row = PrRow::from(pr);
         let payload = encode(&row.payload)?;
-        self.with_conn(|conn| {
-            conn.execute(
-                "INSERT INTO pr_cache (id, repo_id, number, title, payload)
+        self.execute(
+            "INSERT INTO pr_cache (id, repo_id, number, title, payload)
                  VALUES (?1, ?2, ?3, ?4, ?5)
                  ON CONFLICT(id) DO UPDATE SET title = excluded.title, payload = excluded.payload",
-                rusqlite::params![row.id, row.repo_id, row.number, row.title, payload],
-            )?;
-            Ok(())
-        })
+            rusqlite::params![row.id, row.repo_id, row.number, row.title, payload],
+        )
     }
 
     /// Returns whether the cache now differs from what it held.
@@ -149,13 +146,10 @@ mod tests {
         let store = Store::in_memory().unwrap();
         store.upsert_pr(&pr(1, "a")).unwrap();
         store
-            .with_conn(|conn| {
-                conn.execute(
-                    "INSERT INTO pr_cache (id, number, title, payload) VALUES ('x#2', 2, 'x', '{}')",
-                    [],
-                )?;
-                Ok(())
-            })
+            .execute(
+                "INSERT INTO pr_cache (id, number, title, payload) VALUES ('x#2', 2, 'x', '{}')",
+                [],
+            )
             .unwrap();
         let ids: Vec<String> = store
             .with_read(all)

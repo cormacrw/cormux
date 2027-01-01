@@ -64,6 +64,17 @@ impl ToastPart {
             value: value.into(),
         }
     }
+
+    /// The parts as one line of plain text.
+    #[cfg(test)]
+    pub fn plain(parts: &[Self]) -> String {
+        parts
+            .iter()
+            .map(|part| match part {
+                Self::Text { value } | Self::Code { value } => value.as_str(),
+            })
+            .collect()
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, Type)]
@@ -347,15 +358,7 @@ impl RecordingOutput {
         self.emitted()
             .into_iter()
             .filter_map(|event| match event {
-                Emitted::Toast(payload) => Some(
-                    payload
-                        .parts
-                        .iter()
-                        .map(|part| match part {
-                            ToastPart::Text { value } | ToastPart::Code { value } => value.as_str(),
-                        })
-                        .collect::<String>(),
-                ),
+                Emitted::Toast(payload) => Some(ToastPart::plain(&payload.parts)),
                 _ => None,
             })
             .collect()
