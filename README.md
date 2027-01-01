@@ -89,7 +89,7 @@ Agents can show their work visually: a local image or recording referenced in a 
 
 ## Releasing
 
-`develop` and `main` are protected: changes land through pull requests, and CI's `check` job has to pass before one merges. Open PRs against `develop`.
+`develop` and `main` are protected: changes land through pull requests, and CI's `check` job has to pass before one merges. `check` waits on two parallel jobs, one for the frontend (lint, typecheck, vitest, `pnpm build`) and one for Rust (fmt, clippy, tests). PRs skip the release app build, which runs on each push to `develop` instead. Open PRs against `develop`.
 
 Releases go out every 8 hours. At 00:17, 08:17 and 16:17 UTC (7:17pm, 3:17am and 11:17am Eastern in winter, an hour later in summer), `.github/workflows/nightly.yml` checks whether `develop` has changed since the last `v*` tag. If it has, it bumps the patch version with `scripts/bump-version.sh`, commits that to `develop` and fast-forwards `main` to it. The push to `main` runs `.github/workflows/release.yml`, which:
 
