@@ -854,29 +854,80 @@ summary.reply-card-head::-webkit-details-marker {
   height: auto;
 }
 
-.reply-html-preview iframe {
-  display: block;
-  width: 100%;
-  border: 0;
-  border-top: 1px solid var(--border);
+/* An html-preview sits in the reply like an image: a fragment on the thread itself, a whole
+   page on white with an edge. Its tools show on hover, like a code block's copy button. */
+.agent-markdown .reply-html-preview {
+  position: relative;
 }
 
-/* A whole document is drawn as a browser would, on white; a fragment sits on the card. */
-.reply-html-preview iframe.reply-html-preview-page {
-  background: white;
-  color-scheme: light;
+.reply-html-preview iframe {
+  display: block;
+  /* A fragment's page reaches past the column so its text lines up with the prose. */
+  width: calc(100% + 2 * var(--preview-bleed));
+  margin-inline: calc(-1 * var(--preview-bleed));
+  border: 0;
+  background: transparent;
 }
 
 .reply-html-preview iframe[hidden] {
   display: none;
 }
 
-.agent-markdown pre.reply-html-preview-source {
+.reply-html-preview-page iframe {
+  width: 100%;
+  margin-inline: 0;
+  border-radius: var(--radius-md);
+  background: white;
+  color-scheme: light;
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 12%, transparent);
+}
+
+.reply-html-preview-tools {
+  position: absolute;
+  z-index: 1;
+  top: 0.375rem;
+  right: 0.375rem;
+  display: flex;
+  gap: 0.125rem;
+  padding: 0.125rem;
+  border-radius: var(--radius-md);
+  /* Solid, since it floats over whatever the preview draws. */
+  background: var(--background-solid);
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--foreground) 12%, transparent);
+  opacity: 0;
+  transition: opacity 120ms;
+}
+
+.reply-html-preview:hover .reply-html-preview-tools,
+.reply-html-preview-tools:focus-within {
+  opacity: 1;
+}
+
+.reply-html-preview-tools button {
+  display: inline-flex;
+  width: 1.5rem;
+  height: 1.5rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+  color: color-mix(in oklab, var(--foreground) 60%, transparent);
+}
+
+.reply-html-preview-tools button:hover,
+.reply-html-preview-tools button[aria-pressed='true'] {
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+.agent-markdown .reply-html-preview pre {
   max-height: 720px;
   margin: 0;
   overflow: auto;
-  border-top: 1px solid var(--border);
-  border-radius: 0;
+}
+
+/* Clear of the tools, which sit over its first line. */
+.agent-markdown .reply-html-preview pre code {
+  padding-right: 4.5rem;
 }
 
 /* Mermaid's styles are scoped by id, so matching the app's tokens takes !important. */

@@ -15,22 +15,40 @@ export const PREVIEW_HEIGHT = 'cormuxPreviewHeight'
 // frame has no layout and measures 0, which isn't its height.
 const REPORTER = `<script>(()=>{const send=()=>{const h=Math.ceil(document.documentElement.getBoundingClientRect().height);if(h)parent.postMessage({${PREVIEW_HEIGHT}:h},'*')};new ResizeObserver(send).observe(document.documentElement);addEventListener('load',send);send()})()</script>`
 
+/** The thread's text style, so a fragment reads as part of the reply. */
+export type PreviewTheme = {
+  dark: boolean
+  font: string
+  size: string
+  color: string
+}
+
 export type PreviewDocument = {
   html: string
-  /** A fragment: it sits on the thread's card, in the app's theme. */
+  /** A fragment: it sits on the thread itself, in the reply's type and colours. */
   fragment: boolean
 }
 
+/** How far a fragment's page reaches past the text column, so shadows and rings aren't cut. */
+export const FRAGMENT_BLEED = 8
+
+// Attribute-safe, for values read from computed styles.
+const css = (value: string) => value.replace(/[<>"]/g, '')
+
 /**
- * The document a preview's frame loads. A fragment gets a page around it that follows the
- * app's theme; a whole document is the author's, and is shown as a browser would, on white.
+ * The document a preview's frame loads. A fragment gets a transparent page around it in the
+ * reply's type; a whole document is the author's, and is shown as a browser would, on white.
  */
-export function previewDocument(code: string, dark: boolean): PreviewDocument {
+export function previewDocument(
+  code: string,
+  theme: PreviewTheme,
+): PreviewDocument {
   if (/<!doctype|<html[\s>]/i.test(code)) {
     return { html: code + REPORTER, fragment: false }
   }
+  const style = `html{background:transparent}body{margin:${FRAGMENT_BLEED}px;font-family:${css(theme.font)};font-size:${css(theme.size)};line-height:1.6;color:${css(theme.color)}}`
   return {
-    html: `<!doctype html><html><head><meta charset="utf-8"><meta name="color-scheme" content="${dark ? 'dark' : 'light'}"><style>body{margin:16px;font-family:system-ui,sans-serif}</style></head><body>${code}${REPORTER}</body></html>`,
+    html: `<!doctype html><html><head><meta charset="utf-8"><meta name="color-scheme" content="${theme.dark ? 'dark' : 'light'}"><style>${style}</style></head><body>${code}${REPORTER}</body></html>`,
     fragment: true,
   }
 }

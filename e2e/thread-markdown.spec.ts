@@ -207,11 +207,18 @@ test('a reply’s rich blocks render as components', async ({ page }) => {
     preview.locator('iframe').evaluate((frame) => frame.clientHeight)
   const fitted = await frameHeight()
   expect(fitted).toBeGreaterThan(40)
-  await preview.getByRole('button', { name: 'Code' }).click()
+  await preview.hover()
+  await preview.getByRole('button', { name: 'Show code' }).click()
   await expect(preview.locator('pre')).toContainText('class="pill"')
-  await preview.getByRole('button', { name: 'Preview' }).click()
+  await preview.getByRole('button', { name: 'Show preview' }).click()
   await expect(pill).toHaveText('Clicked')
   expect(await frameHeight()).toBe(fitted)
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  await preview.hover()
+  await preview.getByRole('button', { name: 'Copy code' }).click()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
+    'class="pill"',
+  )
 
   // The reply sanitiser still strips app classes from what an agent writes.
   await expect(reply.locator('p .bg-primary')).toHaveCount(0)
