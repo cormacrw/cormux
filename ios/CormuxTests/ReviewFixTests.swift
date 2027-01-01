@@ -85,3 +85,74 @@ final class StoresOnTheStackTests: XCTestCase {
         XCTAssertFalse(held.items.isEmpty)
     }
 }
+
+/// Answers every request after `delay` seconds, and counts them.
+final class SlowStubProtocol: URLProtocol {
+    nonisolated(unsafe) static var requests = 0
+    static let delay = 0.6
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        Self.requests += 1
+        DispatchQueue.global().asyncAfter(deadline: .now() + Self.delay) { [self] in
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data(repeating: 1, count: 1000))
+            client?.urlProtocolDidFinishLoading(self)
+        }
+    }
+    override func stopLoading() {}
+}
+
+final class MediaResolverClearTests: XCTestCase {
+    private func slowAPI() -> RunnerAPI {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [SlowStubProtocol.self]
+        return RunnerAPI(endpoint: Endpoint(host: "100.64.0.9", port: 47600), token: "t", session: URLSession(configuration: config))
+    }
+
+    private func pause(_ seconds: Double) async {
+        try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+    }
+
+    /// Re-pairing clears what's held; a read from before it that lands after keeps nothing,
+    /// and doesn't unhook a read started since.
+    func testAReadFromBeforeAClearLeavesNothingBehind() async {
+        SlowStubProtocol.requests = 0
+        let resolver = MediaResolver()
+        let api = slowAPI()
+        let old = Task { await resolver.fileData(name: "shot.png", api: api) }
+        await pause(0.3)
+        await resolver.clear()
+        let fresh = Task { await resolver.fileData(name: "shot.png", api: api) }
+        _ = await old.value
+        let heldAfterOld = await resolver.heldImageBytes
+        XCTAssertEqual(heldAfterOld, 0, "the old Mac's bytes aren't kept after a clear")
+        // Asked again while the read started after the clear is still under way: it joins that.
+        let joined = Task { await resolver.fileData(name: "shot.png", api: api) }
+        _ = await fresh.value
+        _ = await joined.value
+        XCTAssertEqual(SlowStubProtocol.requests, 2)
+        let heldAfterFresh = await resolver.heldImageBytes
+        XCTAssertEqual(heldAfterFresh, 1000)
+    }
+
+    /// Image bytes are let go when the system asks for memory back.
+    func testAMemoryWarningLetsGoOfImageBytes() async {
+        StubProtocol.body = Data(repeating: 2, count: 5000)
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [StubProtocol.self]
+        let api = RunnerAPI(endpoint: Endpoint(host: "100.64.0.9", port: 47600), token: "t", session: URLSession(configuration: config))
+        let resolver = MediaResolver()
+        _ = await resolver.fileData(name: "a.png", api: api)
+        let before = await resolver.heldImageBytes
+        XCTAssertEqual(before, 5000)
+        await MainActor.run {
+            NotificationCenter.default.post(name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
+        }
+        await pause(0.2)
+        let after = await resolver.heldImageBytes
+        XCTAssertEqual(after, 0)
+    }
+}

@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import Observation
 
 /// One thread's loaded history and what its conversation shows. It subscribes before it reads,
@@ -275,11 +276,34 @@ actor MediaResolver {
     private let resolved = CostCache<String, Resolved>(countLimit: MediaResolver.resolvedCountLimit, costLimit: .max)
     private let images = CostCache<String, Data>(countLimit: 300, costLimit: MediaResolver.imageCostLimit)
 
+    /// Counts clears. A read that began before one keeps nothing when it lands, since it may
+    /// be from the Mac this phone was paired with before, at the same address.
+    private var generation = 0
+    private var memoryWarnings: NSObjectProtocol?
+
     /// What's held, for tests.
     var heldImageBytes: Int { images.totalCost }
     var heldResolutions: Int { resolved.count }
 
+    init() {
+        // Image bytes can be read again; memory the system asks for back can't wait.
+        memoryWarnings = NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: nil
+        ) { [weak self] _ in
+            Task { await self?.dropImages() }
+        }
+    }
+
+    deinit {
+        if let memoryWarnings { NotificationCenter.default.removeObserver(memoryWarnings) }
+    }
+
+    private func dropImages() {
+        images.removeAll()
+    }
+
     func clear() {
+        generation += 1
         resolving = [:]
         fetching = [:]
         resolved.removeAll()
@@ -300,7 +324,9 @@ actor MediaResolver {
             )
         }
         resolving[key] = task
+        let started = generation
         let value = await task.value
+        guard generation == started else { return value }
         resolving[key] = nil
         // Not showable yet isn't never: it's asked again next time.
         if let value { resolved.set(value, for: key) }
@@ -325,7 +351,10 @@ actor MediaResolver {
         if let task = fetching[key] { return await task.value }
         let task = Task<Data?, Never> { try? await api.mediaData(path: path) }
         fetching[key] = task
+        let started = generation
         let value = await task.value
+        // After a clear, the entry here, if any, is a newer read's, and the bytes aren't kept.
+        guard generation == started else { return value }
         fetching[key] = nil
         if let value { images.set(value, for: key, cost: value.count) }
         return value
