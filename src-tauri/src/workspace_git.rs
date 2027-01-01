@@ -21,6 +21,9 @@ use crate::workspaces::WorkspaceRecord;
 
 const FETCH_INTERVAL: Duration = Duration::from_secs(300);
 const BRANCH_WATCH_INTERVAL: Duration = Duration::from_secs(3);
+/// With the window in the background and no phone connected, nobody sees a branch change until
+/// the window is focused again, which looks at once.
+const BRANCH_WATCH_BACKGROUND: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, Default)]
 struct Stats {
@@ -63,6 +66,13 @@ pub struct WorkspaceGit {
     /// Kept after the last guard drops: the count started is how the branch watcher sees an
     /// operation that came and went between its reads.
     moves: Arc<Mutex<MovesByWorkspace>>,
+    /// Has the branch watcher look now: the window came to the front or was shown.
+    look_now: Arc<tokio::sync::Notify>,
+    /// One fetch of every repo at a time: launch asks from the timer and the first focus.
+    fetching: crate::sync::SingleFlight,
+    /// Branch watcher passes made, for tests to count.
+    #[cfg(test)]
+    watch_passes: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl WorkspaceGit {
@@ -78,6 +88,12 @@ impl WorkspaceGit {
             moves: Arc::clone(&self.moves),
             workspace_id: workspace_id.to_string(),
         }
+    }
+
+    /// The window came to the front: look for branches checked out elsewhere now, not on the
+    /// slower background pass.
+    pub fn window_focused(&self) {
+        self.look_now.notify_one();
     }
 
     fn branch_moves(&self) -> MovesByWorkspace {
@@ -128,7 +144,7 @@ impl WorkspaceGit {
     }
 }
 
-pub fn start(state: &AppState) {
+pub fn start(state: &AppState, on_screen: impl Fn() -> bool + Send + 'static) {
     let fetching = state.clone();
     tauri::async_runtime::spawn(async move {
         let mut interval = tokio::time::interval(FETCH_INTERVAL);
@@ -139,20 +155,44 @@ pub fn start(state: &AppState) {
         }
     });
 
-    // The diff watcher only runs for the workspace on screen, so a checkout from a terminal or
-    // by an agent in any other worktree would go unnoticed. Reading `HEAD` costs no process.
-    let watching = state.clone();
-    tauri::async_runtime::spawn(async move {
-        let mut interval = tokio::time::interval(BRANCH_WATCH_INTERVAL);
-        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        loop {
-            interval.tick().await;
-            adopt_outside_checkouts(&watching).await;
-        }
-    });
+    tauri::async_runtime::spawn(watch_branches(state.clone(), on_screen));
 }
 
+/// The diff watcher only runs for the workspace on screen, so a checkout from a terminal or by
+/// an agent in any other worktree would go unnoticed. Reading `HEAD` costs no process. Every few
+/// seconds while someone could be looking (the window is on screen, focused or not, or the
+/// runner is on for a phone), else every half minute. At once when the window comes to the
+/// front, when the runner comes on, and when the diff watcher sees the open worktree's `HEAD`
+/// move, so the header never trails the diff.
+async fn watch_branches(state: AppState, on_screen: impl Fn() -> bool) {
+    loop {
+        let every = if on_screen() || state.remote.is_on() {
+            BRANCH_WATCH_INTERVAL
+        } else {
+            BRANCH_WATCH_BACKGROUND
+        };
+        tokio::select! {
+            () = tokio::time::sleep(every) => {}
+            () = state.workspace_git.look_now.notified() => {}
+            () = state.diffs.head_moved() => {}
+            () = state.remote.turned_on() => {}
+        }
+        #[cfg(test)]
+        state
+            .workspace_git
+            .watch_passes
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        adopt_outside_checkouts(&state).await;
+    }
+}
+
+/// Fetches every repo and recounts. A call while one is running waits for it instead.
 pub async fn fetch_all(state: &AppState) {
+    let flight = state.workspace_git.fetching.clone();
+    flight.run(fetch_all_now(state)).await;
+}
+
+async fn fetch_all_now(state: &AppState) {
     let targets = match fetch_targets(state).await {
         Ok(targets) => targets,
         Err(error) => {
@@ -228,20 +268,75 @@ async fn fetch_repo(git: &Git, repo: RepoFetchTarget) -> Vec<BehindUpdate> {
         log::warn!("fetch {} failed: {error}", repo.repo_path.display());
         return Vec::new();
     }
-    let mut updates = Vec::with_capacity(repo.workspaces.len());
+    behind_counts(git, repo).await
+}
+
+/// Each workspace's behind count. Worktrees share the repo's refs, so each base's freshest ref
+/// is picked once, and the branches checked out on it are counted in one `for-each-ref`. A
+/// worktree with a detached `HEAD`, or a git too old for that, is counted on its own.
+async fn behind_counts(git: &Git, repo: RepoFetchTarget) -> Vec<BehindUpdate> {
+    let mut by_base: HashMap<String, Vec<WorkspaceFetchTarget>> = HashMap::new();
     for workspace in repo.workspaces {
-        match git
-            .behind_count(&workspace.worktree_path, &workspace.base)
+        by_base
+            .entry(workspace.base.clone())
+            .or_default()
+            .push(workspace);
+    }
+    let mut updates = Vec::new();
+    for (base, workspaces) in by_base {
+        let base_ref = match git.freshest_ref(&repo.repo_path, &base).await {
+            Ok(base_ref) => base_ref,
+            Err(error) => {
+                log::warn!("behind counts against {base}: {error}");
+                continue;
+            }
+        };
+        let heads = tokio::task::spawn_blocking({
+            let worktrees: Vec<PathBuf> = workspaces
+                .iter()
+                .map(|workspace| workspace.worktree_path.clone())
+                .collect();
+            move || {
+                worktrees
+                    .iter()
+                    .map(|worktree| {
+                        crate::git::checked_out_branch(worktree).filter(|b| !b.is_empty())
+                    })
+                    .collect::<Vec<_>>()
+            }
+        })
+        .await
+        .unwrap_or_default();
+        let branches: Vec<String> = heads.iter().flatten().cloned().collect();
+        let counted = match git
+            .behind_counts(&repo.repo_path, &base_ref, &branches)
             .await
         {
-            Ok(behind) => updates.push(BehindUpdate {
-                workspace_id: workspace.workspace_id,
-                behind,
-            }),
-            Err(error) => log::warn!(
-                "behind count {} failed: {error}",
-                workspace.worktree_path.display()
-            ),
+            Ok(counted) => counted.unwrap_or_default(),
+            Err(error) => {
+                log::warn!("behind counts against {base_ref}: {error}");
+                HashMap::new()
+            }
+        };
+        for (index, workspace) in workspaces.into_iter().enumerate() {
+            let head = heads.get(index).cloned().flatten();
+            let behind = match head.and_then(|branch| counted.get(&branch).copied()) {
+                Some(behind) => Ok(behind),
+                None => {
+                    git.rev_list_count(&workspace.worktree_path, &format!("HEAD..{base_ref}"))
+                        .await
+                }
+            };
+            match behind {
+                Ok(behind) => updates.push(BehindUpdate {
+                    workspace_id: workspace.workspace_id,
+                    behind,
+                }),
+                Err(error) => log::warn!(
+                    "behind count {} failed: {error}",
+                    workspace.worktree_path.display()
+                ),
+            }
         }
     }
     updates
@@ -489,15 +584,33 @@ async fn adopt_outside_checkouts(state: &AppState) {
             return;
         }
     };
-    for workspace in workspaces {
-        if !workspace.status.is_settled() {
-            continue;
+    let settled: Vec<WorkspaceRecord> = workspaces
+        .into_iter()
+        .filter(|workspace| workspace.status.is_settled())
+        .collect();
+    // Several file reads per worktree: off the async workers, all in one go.
+    let heads = tokio::task::spawn_blocking({
+        let worktrees: Vec<PathBuf> = settled.iter().map(WorkspaceRecord::worktree).collect();
+        move || {
+            worktrees
+                .iter()
+                .map(|worktree| {
+                    worktree
+                        .exists()
+                        .then(|| crate::git::checked_out_branch(worktree))
+                })
+                .collect::<Vec<_>>()
         }
+    })
+    .await
+    .unwrap_or_default();
+    for (workspace, head) in settled.into_iter().zip(heads) {
+        // `None`: the worktree is gone.
+        let Some(head) = head else {
+            continue;
+        };
         let worktree = workspace.worktree();
-        if !worktree.exists() {
-            continue;
-        }
-        let branch = match crate::git::checked_out_branch(&worktree) {
+        let branch = match head {
             Some(branch) => branch,
             None => match state.git.current_branch(&worktree).await {
                 Ok(branch) => branch,
@@ -760,6 +873,76 @@ mod tests {
         assert_eq!(pr(&state), None);
     }
 
+    /// The branch watcher read every worktree's `HEAD` and both tables every 3 seconds, window
+    /// focused or not. In the background it now looks every 30, and at once on focus.
+    #[tokio::test(start_paused = true)]
+    async fn the_branch_watcher_slows_down_in_the_background() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let dir = tempfile::tempdir().unwrap();
+        let (state, _repo) = workspace_in_a_repo(dir.path()).await;
+        let focused = Arc::new(AtomicBool::new(false));
+        let passes = |state: &AppState| state.workspace_git.watch_passes.load(Ordering::SeqCst);
+        tokio::spawn(watch_branches(state.clone(), {
+            let focused = focused.clone();
+            move || focused.load(Ordering::SeqCst)
+        }));
+        tokio::time::sleep(Duration::from_secs(61)).await;
+        assert_eq!(passes(&state), 2, "every 30s in the background");
+
+        focused.store(true, Ordering::SeqCst);
+        state.workspace_git.window_focused();
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        assert_eq!(passes(&state), 3, "a focus looks at once");
+        let before = passes(&state);
+        tokio::time::sleep(Duration::from_secs(9) + Duration::from_millis(1)).await;
+        assert_eq!(passes(&state) - before, 3, "every 3s while focused");
+    }
+
+    /// Bug: turning the runner on left a background watcher asleep for the rest of its 30s, so
+    /// a phone could see a branch up to half a minute late.
+    #[tokio::test(start_paused = true)]
+    async fn the_runner_coming_on_wakes_a_sleeping_branch_watcher() {
+        use std::sync::atomic::Ordering;
+        let dir = tempfile::tempdir().unwrap();
+        let (state, _repo) = workspace_in_a_repo(dir.path()).await;
+        let passes = |state: &AppState| state.workspace_git.watch_passes.load(Ordering::SeqCst);
+        tokio::spawn(watch_branches(state.clone(), || false));
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(passes(&state), 0);
+
+        state.remote.set_on(true);
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        assert_eq!(passes(&state), 1, "looks as the runner comes on");
+        let before = passes(&state);
+        tokio::time::sleep(Duration::from_secs(9) + Duration::from_millis(1)).await;
+        assert_eq!(passes(&state) - before, 3, "then every 3s");
+    }
+
+    /// Bug: with the window in the background (say on a second display) and the runner off,
+    /// a `git switch` in a terminal updated the open workspace's diff at once but its header's
+    /// branch, PR and stack only on the branch watcher's next 30s pass. The diff watcher now
+    /// wakes the branch watcher when the worktree's own `HEAD` moves.
+    #[tokio::test]
+    async fn an_outside_checkout_in_the_open_workspace_is_adopted_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, repo) = workspace_in_a_repo(dir.path()).await;
+        git(&repo, &["branch", "feat/b"]);
+        tokio::spawn(watch_branches(state.clone(), || false));
+        state.diffs.watch("w", &repo).unwrap();
+        let _subscription = state.diffs.subscribe("w");
+        tokio::time::sleep(Duration::from_millis(500)).await;
+
+        git(&repo, &["switch", "-q", "feat/b"]);
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        while state.workspaces.get("w").await.unwrap().branch != "feat/b" {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "still on feat/a 10s after the switch"
+            );
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
     #[tokio::test]
     async fn the_header_renames_a_branch_in_place_unless_it_has_a_pr() {
         let dir = tempfile::tempdir().unwrap();
@@ -834,7 +1017,17 @@ mod tests {
             ))
             .unwrap();
 
+        let before = state.git.spawns();
+        tokio::join!(fetch_all(&state), fetch_all(&state));
+        let one_fetch = state.git.spawns() - before;
+        let before = state.git.spawns();
         fetch_all(&state).await;
+        // Bug: launch's timer and first focus each fetched every repo, side by side.
+        assert_eq!(
+            one_fetch,
+            state.git.spawns() - before,
+            "two at once ran once"
+        );
 
         let runtime = state.workspace_git.snapshot(&["w".to_string()]).await;
         assert_eq!(runtime[0].behind, 1);
@@ -912,6 +1105,148 @@ mod tests {
         std::fs::remove_dir_all(repo.join(".git")).unwrap();
         refresh_stats(&state, &record).await;
         assert_eq!(behind(state.clone()).await, 1);
+    }
+
+    /// A repo whose `main` (and `origin/main`) is two commits past where worktrees `feat/1`…`feat/n` started, one
+    /// more worktree detached there, and a `feat/ahead` with main merged in.
+    fn repo_with_worktrees(root: &Path, n: usize) -> RepoFetchTarget {
+        let repo = root.join("repo");
+        std::fs::create_dir(&repo).unwrap();
+        git(&repo, &["init", "-qb", "main"]);
+        fetch_commit(&repo, "one.txt");
+        let target = |id: String, path: PathBuf| WorkspaceFetchTarget {
+            workspace_id: id,
+            worktree_path: path,
+            base: "main".into(),
+        };
+        let mut workspaces = Vec::new();
+        for i in 0..n {
+            let tree = root.join(format!("wt{i}"));
+            let branch = format!("feat/{i}");
+            git(
+                &repo,
+                &["worktree", "add", "-qb", &branch, &tree.to_string_lossy()],
+            );
+            workspaces.push(target(format!("w{i}"), tree));
+        }
+        let detached = root.join("detached");
+        git(
+            &repo,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "--detach",
+                &detached.to_string_lossy(),
+            ],
+        );
+        workspaces.push(target("detached".into(), detached));
+        fetch_commit(&repo, "two.txt");
+        fetch_commit(&repo, "three.txt");
+        // As a fetch leaves it: origin's main where the local one is.
+        git(&repo, &["update-ref", "refs/remotes/origin/main", "main"]);
+        let ahead = root.join("ahead");
+        git(
+            &repo,
+            &[
+                "worktree",
+                "add",
+                "-qb",
+                "feat/ahead",
+                &ahead.to_string_lossy(),
+            ],
+        );
+        workspaces.push(target("ahead".into(), ahead));
+        RepoFetchTarget {
+            repo_path: repo,
+            workspaces,
+        }
+    }
+
+    fn sorted_counts(updates: &[BehindUpdate]) -> Vec<(String, u32)> {
+        let mut counts: Vec<_> = updates
+            .iter()
+            .map(|update| (update.workspace_id.clone(), update.behind))
+            .collect();
+        counts.sort();
+        counts
+    }
+
+    /// Bug: each workspace's behind count was four git processes of its own, and its base's
+    /// freshest ref was worked out again for every one. Now each base's is worked out once and
+    /// the branches on it are counted in one `for-each-ref`.
+    #[tokio::test]
+    async fn behind_counts_are_made_in_one_go_per_repo() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = repo_with_worktrees(dir.path(), 5);
+        let git = crate::git::fixtures::client();
+
+        let mut one_by_one = Vec::new();
+        for workspace in &target.workspaces {
+            one_by_one.push(BehindUpdate {
+                workspace_id: workspace.workspace_id.clone(),
+                behind: git
+                    .behind_count(&workspace.worktree_path, &workspace.base)
+                    .await
+                    .unwrap(),
+            });
+        }
+        let before = git.spawns();
+        assert_eq!(before, 4 * 7);
+
+        let updates = behind_counts(&git, target).await;
+        let expected: Vec<(String, u32)> = (0..5)
+            .map(|i| (format!("w{i}"), 2))
+            .chain([("ahead".into(), 0), ("detached".into(), 2)])
+            .collect::<std::collections::BTreeMap<_, _>>()
+            .into_iter()
+            .collect();
+        assert_eq!(sorted_counts(&updates), expected);
+        assert_eq!(sorted_counts(&one_by_one), expected);
+        // The freshest ref (3), one for-each-ref, and a count for the detached worktree.
+        assert_eq!(git.spawns() - before, 5);
+    }
+
+    /// A git from before 2.41 has no `%(ahead-behind)`; each worktree is counted on its own then.
+    #[tokio::test]
+    async fn behind_counts_fall_back_on_a_git_without_ahead_behind() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let target = repo_with_worktrees(dir.path(), 2);
+        let bin = dir.path().join("bin");
+        std::fs::create_dir(&bin).unwrap();
+        let real = String::from_utf8(
+            std::process::Command::new("/bin/sh")
+                .args(["-c", "command -v git"])
+                .output()
+                .unwrap()
+                .stdout,
+        )
+        .unwrap();
+        std::fs::write(
+            bin.join("git"),
+            format!(
+                "#!/bin/sh\nfor a in \"$@\"; do case \"$a\" in *ahead-behind*) echo \"fatal: unknown field name: ahead-behind:x\" >&2; exit 128;; esac; done\nexec {} \"$@\"\n",
+                real.trim()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(bin.join("git"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+        let old_git = Git::new(crate::shell_env::SharedEnv::loaded(ShellEnv::from_vars([
+            ("PATH".to_string(), path),
+        ])));
+
+        let updates = behind_counts(&old_git, target).await;
+        assert_eq!(
+            sorted_counts(&updates),
+            [
+                ("ahead".to_string(), 0),
+                ("detached".into(), 2),
+                ("w0".into(), 2),
+                ("w1".into(), 2),
+            ]
+        );
     }
 
     fn fetch_commit(repo: &Path, file: &str) {

@@ -343,6 +343,10 @@ async fn only_files_in_the_media_folder_are_served_and_a_range_gets_its_bytes() 
     assert_eq!(whole.status(), 200);
     assert_eq!(whole.headers()["content-type"], "video/mp4");
     assert_eq!(whole.headers()["accept-ranges"], "bytes");
+    assert_eq!(
+        whole.headers()["cache-control"],
+        "private, max-age=31536000, immutable"
+    );
     assert_eq!(whole.bytes().await.unwrap().as_ref(), b"0123456789");
 
     let part = self::ranged(&runner, "bytes=2-5").await;
@@ -388,6 +392,8 @@ async fn a_shared_screenshot_resolves_to_somewhere_the_phone_can_load_it() {
         .await
         .unwrap();
     assert_eq!(resolved["name"], "after.png");
+    // It was sent inline as a data URL too, a third bigger than the file the phone loads anyway.
+    assert!(resolved["previewUrl"].is_null(), "{resolved}");
     let loaded = runner.get(resolved["url"].as_str().unwrap()).await;
     assert_eq!(loaded.status(), 200);
     assert_eq!(loaded.bytes().await.unwrap().as_ref(), PNG);

@@ -11,7 +11,8 @@ const POLL_MS = 120_000
  * Keeps the sidebar's PR icons current. Whether a PR merged or joined the merge queue comes from
  * its workspace's stack, which is otherwise only read when you open the workspace. So every
  * couple of minutes, and whenever the window regains focus, each workspace with a PR still in
- * flight reads its stack again, one at a time and quietly. Returns the uninstall.
+ * flight reads its stack's PR states again (`gh stack view` alone, not the whole stack's git
+ * work), one at a time. Returns the uninstall.
  */
 export async function installPrRefresh(win: Window): Promise<() => void> {
   let running = false
@@ -22,10 +23,10 @@ export async function installPrRefresh(win: Window): Promise<() => void> {
       for (const workspace of workspaces.liveItems) {
         const pr = workspacePr(workspace)
         if (!pr || pr.state === 'merged') continue
-        await stacks.load(workspace.id, { quiet: true })
+        await stacks.loadPrs(workspace.id)
         // A branch outside a stack has no stack to say it merged, so GitHub is asked directly;
         // the core keeps a merge on the workspace, and it comes back with the next snapshot.
-        if (stacks.get(workspace.id)?.status !== 'stacked') {
+        if (!stacks.isStacked(workspace.id)) {
           await commands.checkWorkspaceMerged(workspace.id)
         }
       }

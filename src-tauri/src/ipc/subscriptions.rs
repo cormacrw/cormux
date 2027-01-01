@@ -27,7 +27,8 @@ pub struct PtyChunk {
 #[serde(rename_all = "camelCase")]
 pub struct DiffUpdate {
     pub workspace_id: String,
-    pub diff: Option<WorktreeDiff>,
+    /// Shared with the engine's stored diff, which can be megabytes: serialised, not copied.
+    pub diff: Option<Arc<WorktreeDiff>>,
 }
 
 /// High-volume ordered stream of normalised agent events for one thread.
@@ -180,7 +181,7 @@ fn stream_pty(
     tauri::async_runtime::spawn(async move {
         // From the start, so reopening the Output tab shows what already ran.
         let mut cursor = 0;
-        let activity = process.activity();
+        let activity = process.activity(&workspace_id);
         let mut sub = sub;
         'feed: while !sub.is_stopped() {
             // Armed first, so a line landing just after the read still wakes this loop.
@@ -231,7 +232,7 @@ async fn stream_diffs(
             {
                 let update = DiffUpdate {
                     workspace_id: workspace_id.clone(),
-                    diff: Some((*diff).clone()),
+                    diff: Some(diff.clone()),
                 };
                 if channel.send(update).is_err() {
                     break;

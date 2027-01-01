@@ -27,8 +27,9 @@ pub struct ThreadMedia {
     pub name: String,
     /// The copy inside the media folder, loaded through the asset protocol.
     pub path: String,
-    /// A data URL for images small enough to show directly, for the phone; `None` otherwise,
-    /// and always for the desktop webview, which loads `path`.
+    /// No longer filled: the desktop loads `path`, and the phone loads the copy from the
+    /// runner, which is a third smaller than the data URL it was sent inline. Kept, always
+    /// `None`, for phones built when it was.
     pub preview_url: Option<String>,
     /// An image's size in pixels, so its box is reserved before it loads; `None` for a
     /// recording or a header that couldn't be read.
@@ -120,23 +121,19 @@ pub fn resolve(
     source: &str,
     workdir: Option<&Path>,
 ) -> Result<Option<ThreadMedia>> {
-    resolve_with(media_dir, source, workdir, true)
+    resolve_with(media_dir, source, workdir)
 }
 
-/// `resolve`, with or without the inline data URL. The desktop webview loads the copy through
-/// the asset protocol instead: a data URL is read, encoded and parsed on every resolve, up to
-/// megabytes per screenshot, on the thread that also scrolls the conversation.
 #[cfg(test)]
 fn resolve_with(
     media_dir: &Path,
     source: &str,
     workdir: Option<&Path>,
-    inline_preview: bool,
 ) -> Result<Option<ThreadMedia>> {
     let Some(path) = resolve_path(source, workdir) else {
         return Ok(None);
     };
-    copy_in_with(media_dir, &path, inline_preview)
+    copy_in_with(media_dir, &path)
 }
 
 /// The media a reply written at `as_of` (Unix ms) showed for `source`: the file as it is if it
@@ -149,7 +146,6 @@ pub fn resolve_at(
     source: &str,
     workdir: Option<&Path>,
     as_of: Option<i64>,
-    inline_preview: bool,
 ) -> Result<Option<ThreadMedia>> {
     let Some(key) = absolute(source, workdir) else {
         return Ok(None);
@@ -162,25 +158,16 @@ pub fn resolve_at(
     if let Some((path, (modified_ms, size))) = &current
         && as_of.is_none_or(|as_of| *modified_ms <= as_of)
     {
-        return copy_and_record(
-            store,
-            media_dir,
-            &key,
-            path,
-            (*modified_ms, *size),
-            inline_preview,
-        );
+        return copy_and_record(store, media_dir, &key, path, (*modified_ms, *size));
     }
     if let Some(as_of) = as_of
         && let Some(stored) = store.media_version_at(&key, as_of)?
-        && let Some(media) = from_stored(Path::new(&stored), &key, inline_preview)
+        && let Some(media) = from_stored(Path::new(&stored), &key)
     {
         return Ok(Some(media));
     }
     match current {
-        Some((path, version)) => {
-            copy_and_record(store, media_dir, &key, &path, version, inline_preview)
-        }
+        Some((path, version)) => copy_and_record(store, media_dir, &key, &path, version),
         None => Ok(None),
     }
 }
@@ -203,21 +190,25 @@ fn copy_and_record(
     key: &str,
     path: &Path,
     (modified_ms, size): (i64, i64),
-    inline_preview: bool,
 ) -> Result<Option<ThreadMedia>> {
-    let media = copy_in_with(media_dir, path, inline_preview)?;
-    if let Some(media) = &media
-        && let Err(error) = store.record_media_version(key, modified_ms, size, &media.path)
-    {
+    let Some(copied) = copy_version(media_dir, path)? else {
+        return Ok(None);
+    };
+    // The version copied, which is the one looked at unless the file changed since.
+    let (modified_ms, size) = copied.version.unwrap_or((modified_ms, size));
+    if let Err(error) = store.record_media_version(key, modified_ms, size, &copied.media.path) {
         log::warn!("recording a version of {key}: {error}");
     }
-    Ok(media)
+    Ok(Some(copied.media))
 }
 
 /// A copy already in the media folder, shown under the name it was referenced by.
-fn from_stored(stored: &Path, source: &str, inline_preview: bool) -> Option<ThreadMedia> {
+fn from_stored(stored: &Path, source: &str) -> Option<ThreadMedia> {
     let format = media::sniff(stored)?;
-    let size = media::image_size(stored);
+    let size = match format.kind {
+        MediaKind::Image => media::image_size(stored),
+        MediaKind::Video => None,
+    };
     Some(ThreadMedia {
         kind: format.kind,
         name: Path::new(source)
@@ -225,9 +216,7 @@ fn from_stored(stored: &Path, source: &str, inline_preview: bool) -> Option<Thre
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default(),
         path: stored.display().to_string(),
-        preview_url: inline_preview
-            .then(|| media::image_data_url(stored))
-            .flatten(),
+        preview_url: None,
         width: size.map(|(width, _)| width),
         height: size.map(|(_, height)| height),
     })
@@ -239,14 +228,62 @@ pub fn copy_in(media_dir: &Path, path: &Path) -> Result<Option<ThreadMedia>> {
     let Ok(path) = path.canonicalize() else {
         return Ok(None);
     };
-    copy_in_with(media_dir, &path, false)
+    copy_in_with(media_dir, &path)
 }
 
-fn copy_in_with(
-    media_dir: &Path,
-    path: &Path,
-    inline_preview: bool,
-) -> Result<Option<ThreadMedia>> {
+fn copy_in_with(media_dir: &Path, path: &Path) -> Result<Option<ThreadMedia>> {
+    Ok(copy_version(media_dir, path)?.map(|copied| copied.media))
+}
+
+struct Copied {
+    media: ThreadMedia,
+    /// The copied file's modified time in Unix ms and its size, as `media_versions` keys it.
+    version: Option<(i64, i64)>,
+}
+
+/// What a stored copy's name is keyed on besides the path: the size, and the modified and
+/// changed times to the nanosecond. `cp -p`, `touch -r` and `rsync -t` set a modified time back,
+/// so two contents at one path can share one; the changed time moves on every write and can't be
+/// set, so no two do. The runner tells the phone a stored name never changes, so a name must
+/// never be given other bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct FileVersion {
+    len: u64,
+    modified: (i64, i64),
+    changed: (i64, i64),
+}
+
+impl FileVersion {
+    fn of(metadata: &std::fs::Metadata) -> Self {
+        use std::os::unix::fs::MetadataExt;
+        Self {
+            len: metadata.len(),
+            modified: (metadata.mtime(), metadata.mtime_nsec()),
+            changed: (metadata.ctime(), metadata.ctime_nsec()),
+        }
+    }
+
+    fn as_recorded(self) -> Option<(i64, i64)> {
+        let ms = self.modified.0.checked_mul(1000)? + self.modified.1 / 1_000_000;
+        Some((ms, i64::try_from(self.len).ok()?))
+    }
+}
+
+/// Copies a file still being written are retried this many times before giving up.
+const COPY_ATTEMPTS: usize = 3;
+
+/// Changes the file being copied, for a test.
+#[cfg(test)]
+type Change = Box<dyn FnOnce(&Path)>;
+
+#[cfg(test)]
+thread_local! {
+    /// Runs once between a copy and the check after it, for a test to change the file there.
+    static WHILE_COPYING: std::cell::RefCell<Option<Change>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+fn copy_version(media_dir: &Path, path: &Path) -> Result<Option<Copied>> {
     if !path.is_file() {
         return Ok(None);
     }
@@ -257,49 +294,74 @@ fn copy_in_with(
     let Some(format) = media::sniff(path) else {
         return Ok(None);
     };
-    let Ok(metadata) = std::fs::metadata(path) else {
-        return Ok(None);
-    };
-    if metadata.len() > format.kind.shown_limit() {
-        return Ok(None);
-    }
-
-    // One copy per file version: re-renders of a thread reuse it, an overwritten
-    // screenshot (new mtime or size) lands as a fresh copy.
-    let modified = metadata
-        .modified()
-        .ok()
-        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|duration| (duration.as_secs(), duration.subsec_nanos()))
-        .unwrap_or_default();
-    let mut hasher = DefaultHasher::new();
-    path.hash(&mut hasher);
-    metadata.len().hash(&mut hasher);
-    modified.hash(&mut hasher);
-    let stored_name = format!(
-        "{:016x}-{}.{}",
-        hasher.finish(),
-        safe_stem(&name),
-        format.canonical
-    );
     std::fs::create_dir_all(media_dir)
         .map_err(|error| crate::error::Error::Workspace(error.to_string()))?;
-    let stored = media_dir.join(&stored_name);
-    let already = std::fs::metadata(&stored).is_ok_and(|meta| meta.len() == metadata.len());
-    if !already {
-        std::fs::copy(path, &stored)
-            .map_err(|error| crate::error::Error::Workspace(error.to_string()))?;
-    }
-    let size = media::image_size(&stored);
-    Ok(Some(ThreadMedia {
-        preview_url: inline_preview
-            .then(|| media::image_data_url(&stored))
-            .flatten(),
-        width: size.map(|(width, _)| width),
-        height: size.map(|(_, height)| height),
-        kind: format.kind,
-        name,
-        path: stored.display().to_string(),
+
+    // One copy per file version: re-renders of a thread reuse it, an overwritten screenshot
+    // lands as a fresh copy. The name is settled from the version before the copy, and the
+    // copy only takes it if the file is still that version after, so a file rewritten
+    // mid-copy can't leave another version's bytes, or a mix, under it.
+    let mut attempt = 0;
+    let (stored, version) = loop {
+        let Ok(metadata) = std::fs::metadata(path) else {
+            return Ok(None);
+        };
+        if metadata.len() > format.kind.shown_limit() {
+            return Ok(None);
+        }
+        let version = FileVersion::of(&metadata);
+        let mut hasher = DefaultHasher::new();
+        path.hash(&mut hasher);
+        version.hash(&mut hasher);
+        let stored = media_dir.join(format!(
+            "{:016x}-{}.{}",
+            hasher.finish(),
+            safe_stem(&name),
+            format.canonical
+        ));
+        if std::fs::metadata(&stored).is_ok_and(|meta| meta.len() == version.len) {
+            break (stored, version);
+        }
+        let copied = media::put_whole(&stored, |temp| {
+            std::fs::copy(path, temp)?;
+            #[cfg(test)]
+            if let Some(change) = WHILE_COPYING.with(|hook| hook.borrow_mut().take()) {
+                change(path);
+            }
+            let after = std::fs::metadata(path).map(|metadata| FileVersion::of(&metadata))?;
+            if after == version {
+                Ok(())
+            } else {
+                Err(std::io::Error::other("it changed while being copied"))
+            }
+        });
+        match copied {
+            Ok(()) => break (stored, version),
+            Err(error) => {
+                attempt += 1;
+                if attempt == COPY_ATTEMPTS {
+                    return Err(crate::error::Error::Workspace(format!(
+                        "copying {}: {error}",
+                        path.display()
+                    )));
+                }
+            }
+        }
+    };
+    let size = match format.kind {
+        MediaKind::Image => media::image_size(&stored),
+        MediaKind::Video => None,
+    };
+    Ok(Some(Copied {
+        media: ThreadMedia {
+            preview_url: None,
+            width: size.map(|(width, _)| width),
+            height: size.map(|(_, height)| height),
+            kind: format.kind,
+            name,
+            path: stored.display().to_string(),
+        },
+        version: version.as_recorded(),
     }))
 }
 
@@ -324,7 +386,6 @@ pub async fn resolve_thread_media(
             &source,
             workdir.as_deref().map(Path::new),
             as_of_ms.map(|ms| ms as i64),
-            false,
         )
     })
     .await?
@@ -407,8 +468,7 @@ async fn record_turn(state: &AppState, thread_id: &str, span: crate::bus::TurnSp
     // Apart from the bus, so a long recording being copied doesn't hold up other listeners.
     tokio::task::spawn_blocking(move || {
         for source in sources {
-            if let Err(error) = resolve_at(&store, &media_dir, &source, Some(&workdir), None, false)
-            {
+            if let Err(error) = resolve_at(&store, &media_dir, &source, Some(&workdir), None) {
                 log::warn!("recording a version of {source}: {error}");
             }
         }
@@ -475,9 +535,8 @@ mod tests {
         assert_eq!(by_absolute.name, "after.png");
         assert!(Path::new(&by_absolute.path).starts_with(&media_dir));
         assert!(
-            by_absolute
-                .preview_url
-                .is_some_and(|url| url.starts_with("data:image/png"))
+            by_absolute.preview_url.is_none(),
+            "the phone loads the copy"
         );
 
         // Relative references resolve against the worktree, and reuse the same copy.
@@ -495,6 +554,52 @@ mod tests {
         assert_eq!(by_file_url.path, by_absolute.path);
     }
 
+    /// Bug: a stored copy left part-written (a crash, a second resolve racing a slow copy) was
+    /// truncated and rewritten in place, so a phone reading it, which keeps media for a year,
+    /// could cache half a file. The new copy now takes the name whole; the old file, and a
+    /// reader partway through it, are left alone.
+    #[test]
+    fn a_partial_copy_is_replaced_whole_not_rewritten_in_place() {
+        use std::io::Read;
+        use std::os::unix::fs::MetadataExt;
+        let (_dir, root) = root();
+        let source = root.join("shot.png");
+        let mut png = PNG.to_vec();
+        png.resize(64 * 1024, 7);
+        std::fs::write(&source, &png).unwrap();
+        let media = root.join("media");
+        let first = resolve_with(&media, source.to_str().unwrap(), None)
+            .unwrap()
+            .unwrap();
+        let stored = PathBuf::from(&first.path);
+        std::fs::write(&stored, &png[..1000]).unwrap();
+        let partial = std::fs::metadata(&stored).unwrap().ino();
+        let mut reader = std::fs::File::open(&stored).unwrap();
+
+        let again = resolve_with(&media, source.to_str().unwrap(), None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(again.path, first.path);
+        assert_eq!(std::fs::read(&stored).unwrap(), png);
+        assert_ne!(
+            std::fs::metadata(&stored).unwrap().ino(),
+            partial,
+            "rewritten in place"
+        );
+        let mut read = Vec::new();
+        reader.read_to_end(&mut read).unwrap();
+        assert_eq!(
+            read,
+            &png[..1000],
+            "a reader partway through keeps its file"
+        );
+        assert_eq!(
+            std::fs::read_dir(&media).unwrap().count(),
+            1,
+            "no temp left"
+        );
+    }
+
     #[test]
     fn the_desktop_gets_a_path_and_a_size_but_no_data_url() {
         let (_dir, root) = root();
@@ -505,7 +610,7 @@ mod tests {
         png.extend_from_slice(&900u32.to_be_bytes());
         std::fs::write(root.join("shot.png"), &png).unwrap();
         let source = root.join("shot.png");
-        let media = resolve_with(&root.join("media"), source.to_str().unwrap(), None, false)
+        let media = resolve_with(&root.join("media"), source.to_str().unwrap(), None)
             .unwrap()
             .unwrap();
         assert!(media.preview_url.is_none());
@@ -571,7 +676,7 @@ mod tests {
         let first = [PNG, b"first"].concat();
         let second = [PNG, b"second!"].concat();
         let shown = |as_of| {
-            let media = resolve_at(&store, &media_dir, source, None, as_of, false)
+            let media = resolve_at(&store, &media_dir, source, None, as_of)
                 .unwrap()
                 .unwrap();
             std::fs::read(media.path).unwrap()
@@ -592,11 +697,73 @@ mod tests {
         assert_eq!(shown(Some(2_000)), first, "the worktree is gone");
         assert_eq!(shown(Some(4_000)), second);
         assert!(
-            resolve_at(&store, &media_dir, source, None, Some(500), false)
+            resolve_at(&store, &media_dir, source, None, Some(500))
                 .unwrap()
                 .is_none(),
             "nothing was there yet"
         );
+    }
+
+    /// Bug: a stored copy's name was keyed on the path, size and modified time, which `cp -p`
+    /// or `touch -r` can repeat for other bytes. The second content then resolved to the first's
+    /// copy, and a phone told the name never changes kept the wrong picture.
+    #[test]
+    fn other_bytes_with_the_same_size_and_modified_time_get_their_own_copy() {
+        let (_dir, root) = root();
+        let media_dir = root.join("media");
+        let shot = root.join("shot.png");
+        let first = [PNG, b"first"].concat();
+        let other = [PNG, b"other"].concat();
+        write_at(&shot, &first, 1_000);
+        let one = resolve_with(&media_dir, shot.to_str().unwrap(), None)
+            .unwrap()
+            .unwrap();
+        write_at(&shot, &other, 1_000);
+        let two = resolve_with(&media_dir, shot.to_str().unwrap(), None)
+            .unwrap()
+            .unwrap();
+        assert_ne!(one.path, two.path);
+        assert_eq!(std::fs::read(&one.path).unwrap(), first);
+        assert_eq!(std::fs::read(&two.path).unwrap(), other);
+    }
+
+    /// Bug: a file rewritten while it was being copied left the new bytes under the name of
+    /// the version stat'd before the copy, and that version was recorded for them, so a reply
+    /// from before the rewrite could show the rewrite. The copy now only lands if the file is
+    /// the version it was named for, and what's recorded is the version copied.
+    #[test]
+    fn a_file_rewritten_mid_copy_is_stored_under_its_own_version() {
+        let (_dir, root) = root();
+        let store = Store::in_memory().unwrap();
+        let media_dir = root.join("media");
+        let shot = root.join("shot.png");
+        let source = shot.to_str().unwrap();
+        let first = [PNG, b"first"].concat();
+        let second = [PNG, b"second!"].concat();
+        write_at(&shot, &first, 1_000);
+        let rewrite = second.clone();
+        WHILE_COPYING.with(|hook| {
+            *hook.borrow_mut() = Some(Box::new(move |path: &Path| write_at(path, &rewrite, 3_000)));
+        });
+
+        let media = resolve_at(&store, &media_dir, source, None, None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(std::fs::read(&media.path).unwrap(), second);
+        assert_eq!(
+            store.media_version_at(source, 2_000).unwrap(),
+            None,
+            "the rewrite isn't recorded as the version from before it"
+        );
+        assert_eq!(
+            store.media_version_at(source, 3_000).unwrap(),
+            Some(media.path.clone())
+        );
+        let names: Vec<_> = std::fs::read_dir(&media_dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(names.len(), 1, "one copy, no temp: {names:?}");
     }
 
     #[test]
@@ -611,7 +778,6 @@ mod tests {
             "shot.png",
             Some(&root),
             Some(1_000),
-            false,
         )
         .unwrap()
         .unwrap();

@@ -302,3 +302,24 @@ fn only_a_workspaces_own_threads_schedule_counts_for_it() {
     assert_eq!(waiting.get("w1"), Some(&1));
     assert_eq!(waiting.len(), 1);
 }
+
+/// Bug: the scheduler opened a write transaction every 5 seconds with nothing scheduled. Now it
+/// sleeps until something is, then ticks as before.
+#[tokio::test(start_paused = true)]
+async fn with_nothing_scheduled_the_ticker_sleeps_until_something_is() {
+    use std::sync::atomic::Ordering;
+    let (state, fake) = faked();
+    add_thread(&state, "t1", ThreadStatus::Idle);
+    let mut engine = fake.engine("t1");
+    let ticks = |state: &AppState| state.schedule.ticks.load(Ordering::SeqCst);
+    tokio::spawn(super::run(state.clone()));
+    tokio::time::sleep(TICK * 12).await;
+    assert_eq!(ticks(&state), 1, "one look at start, then asleep");
+
+    schedule_wakeup(&state, "t1", Some(1.0), None, "check CI".into()).unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+    assert_eq!(ticks(&state), 2, "woken by the new timer");
+    tokio::time::sleep(TICK * 2 + std::time::Duration::from_millis(1)).await;
+    assert_eq!(ticks(&state), 4, "ticking while it waits");
+    assert!(prompt_text(&mut engine).is_none(), "not due yet");
+}

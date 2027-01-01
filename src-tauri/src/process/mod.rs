@@ -4,10 +4,10 @@
 
 mod session;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
@@ -43,8 +43,13 @@ pub struct ProcessSupervisor {
     env: SharedEnv,
     sessions: Arc<Mutex<HashMap<SessionId, RunningApp>>>,
     logs: Arc<Mutex<HashMap<String, Arc<Lines>>>>,
-    /// Woken on every new line of any session or log.
-    activity: Arc<Notify>,
+    /// Per workspace, woken on each new line of its log, so a workspace's Output stream isn't
+    /// woken by every other one's.
+    activity: Arc<Mutex<HashMap<String, Arc<Notify>>>>,
+    /// Log file names opened this run. Opening one for append leaves its modified time alone,
+    /// so a workspace's log from an earlier run, opened again before the sweep gets to it,
+    /// would look stale; the sweep skips these.
+    opened_logs: Arc<Mutex<HashSet<String>>>,
 }
 
 /// One line of a workspace's log: what a command printed, or what Cormux says about the run.
@@ -106,7 +111,8 @@ struct Lines {
     /// The workspace log that gets a copy of every line.
     forward: Option<Arc<Lines>>,
     state: watch::Sender<SessionState>,
-    activity: Arc<Notify>,
+    /// A workspace log's readers; a session's own lines have none, it's read through its log.
+    activity: Option<Arc<Notify>>,
 }
 
 struct RunningApp {
@@ -160,10 +166,18 @@ pub enum Exit {
 }
 
 fn log_path(name: &str) -> PathBuf {
-    std::env::temp_dir().join(format!("{LOG_FILE_PREFIX}{name}.log"))
+    std::env::temp_dir().join(log_file_name(name))
 }
 
-fn open_log(name: &str) -> Result<File> {
+fn log_file_name(name: &str) -> String {
+    format!("{LOG_FILE_PREFIX}{name}.log")
+}
+
+/// Opens `name`'s log, noting it in `opened` first, under the lock the sweep holds to remove a
+/// file, so the sweep never unlinks one this run has open.
+fn open_log(opened: &Mutex<HashSet<String>>, name: &str) -> Result<File> {
+    let mut opened = crate::sync::lock(opened);
+    opened.insert(log_file_name(name));
     OpenOptions::new()
         .create(true)
         .append(true)
@@ -177,41 +191,72 @@ impl ProcessSupervisor {
             env,
             sessions: Arc::new(Mutex::new(HashMap::new())),
             logs: Arc::new(Mutex::new(HashMap::new())),
-            activity: Arc::new(Notify::new()),
+            activity: Arc::default(),
+            opened_logs: Arc::default(),
         }
     }
 
-    pub fn activity(&self) -> Arc<Notify> {
-        self.activity.clone()
+    /// Woken on each new line of `workspace_id`'s log, whether or not it has one yet.
+    pub fn activity(&self, workspace_id: &str) -> Arc<Notify> {
+        self.activity
+            .lock()
+            .unwrap()
+            .entry(workspace_id.to_string())
+            .or_default()
+            .clone()
     }
 
     /// Logs left by earlier runs; a live session's file stays open under it if it's a second app.
-    pub fn remove_stale_logs(&self) {
-        let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else {
+    /// Reads the whole temp folder, so it's kept off launch's main thread.
+    /// Only logs untouched since launch and not opened by this run go.
+    pub fn remove_stale_logs_later(&self) {
+        let launched = std::time::SystemTime::now();
+        let opened = self.opened_logs.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            remove_stale_logs(&std::env::temp_dir(), launched, &opened);
+        });
+    }
+}
+
+fn remove_stale_logs(dir: &Path, before: std::time::SystemTime, opened: &Mutex<HashSet<String>>) {
+    {
+        let Ok(entries) = std::fs::read_dir(dir) else {
             return;
         };
         for entry in entries.flatten() {
             let name = entry.file_name();
             let name = name.to_string_lossy();
-            if name.starts_with(LOG_FILE_PREFIX)
-                && name.ends_with(".log")
+            let stale = || {
+                entry
+                    .metadata()
+                    .and_then(|meta| meta.modified())
+                    .is_ok_and(|modified| modified < before)
+            };
+            if !name.starts_with(LOG_FILE_PREFIX) || !name.ends_with(".log") {
+                continue;
+            }
+            let opened = crate::sync::lock(opened);
+            if !opened.contains(name.as_ref())
+                && stale()
                 && let Err(error) = std::fs::remove_file(entry.path())
             {
                 log::debug!("removing stale log {name}: {error}");
             }
         }
     }
+}
 
+impl ProcessSupervisor {
     fn workspace_log(&self, workspace_id: &str) -> Arc<Lines> {
         let mut logs = self.logs.lock().unwrap();
         if let Some(lines) = logs.get(workspace_id) {
             return lines.clone();
         }
-        let file = open_log(workspace_id).unwrap_or_else(|error| {
+        let file = open_log(&self.opened_logs, workspace_id).unwrap_or_else(|error| {
             log::warn!("{error}; writing it nowhere");
             File::create("/dev/null").expect("/dev/null opens")
         });
-        let lines = Arc::new(Lines::new(file, None, self.activity.clone()));
+        let lines = Arc::new(Lines::new(file, None, Some(self.activity(workspace_id))));
         logs.insert(workspace_id.to_string(), lines.clone());
         lines
     }
@@ -314,9 +359,9 @@ impl ProcessSupervisor {
 
         let forward = forward_to.map(|workspace_id| self.workspace_log(workspace_id));
         let lines = Arc::new(Lines::new(
-            open_log(&id.to_string())?,
+            open_log(&self.opened_logs, &id.to_string())?,
             forward,
-            self.activity.clone(),
+            None,
         ));
         let events = SessionEvents {
             state: lines.state.subscribe(),
@@ -362,7 +407,6 @@ impl ProcessSupervisor {
             // The last lines can still be in the terminal; whoever waits on the exit wants them.
             let _ = eof_rx.recv_timeout(OUTPUT_DRAIN);
             lines.state.send_modify(|state| state.exit = Some(code));
-            lines.activity.notify_waiters();
             // The record stays for its exit code; the descriptors needn't. `pty` can already
             // belong to a newer session under this id, hence the check.
             if let Some(app) = sessions
@@ -563,7 +607,7 @@ impl ProcessSupervisor {
 }
 
 impl Lines {
-    fn new(log: File, forward: Option<Arc<Lines>>, activity: Arc<Notify>) -> Self {
+    fn new(log: File, forward: Option<Arc<Lines>>, activity: Option<Arc<Notify>>) -> Self {
         Self {
             ring: Mutex::new(VecDeque::new()),
             pushed: AtomicU64::new(0),
@@ -612,16 +656,16 @@ impl Lines {
         }
         let mut fragment = self.fragment.lock().unwrap();
         fragment.push_str(text);
-        while let Some(index) = fragment.find('\n') {
-            let mut line = fragment.drain(..=index).collect::<String>();
-            if line.ends_with('\n') {
-                line.pop();
-            }
-            if line.ends_with('\r') {
-                line.pop();
-            }
+        // Cut every whole line, then drop them from the front at once: draining one at a time
+        // moved what's left (up to `FRAGMENT_CAP`) once per line.
+        let mut start = 0;
+        while let Some(end) = fragment[start..].find('\n').map(|at| start + at) {
+            let line = &fragment[start..end];
+            let line = line.strip_suffix('\r').unwrap_or(line);
             self.push_entry(LogEntry::new(LogKind::Output, line));
+            start = end + 1;
         }
+        fragment.drain(..start);
         keep_tail(&mut fragment, FRAGMENT_CAP);
     }
 
@@ -642,7 +686,9 @@ impl Lines {
             forward.push_entry(line);
         }
         self.state.send_modify(|state| state.lines += 1);
-        self.activity.notify_waiters();
+        if let Some(activity) = &self.activity {
+            activity.notify_waiters();
+        }
     }
 }
 
@@ -682,10 +728,22 @@ fn keep_tail(text: &mut String, cap: usize) {
 /// Removes ANSI escape sequences (CSI like `\x1b[1m`, and OSC like hyperlinks).
 pub fn strip_ansi(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
+    visible_chars(text, |c| {
+        out.push(c);
+        true
+    });
+    out
+}
+
+/// Calls `visit` with each character of `text` outside ANSI escape sequences, until it returns
+/// false.
+fn visible_chars(text: &str, mut visit: impl FnMut(char) -> bool) {
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
         if c != '\x1b' {
-            out.push(c);
+            if !visit(c) {
+                return;
+            }
             continue;
         }
         match chars.next() {
@@ -710,11 +768,17 @@ pub fn strip_ansi(text: &str) -> String {
             _ => {}
         }
     }
-    out
 }
 
+/// Whether `line` shows nothing but whitespace, without building the stripped copy: it's asked
+/// of every line.
 fn is_blank(line: &str) -> bool {
-    strip_ansi(line).trim().is_empty()
+    let mut blank = true;
+    visible_chars(line, |c| {
+        blank = c.is_whitespace();
+        blank
+    });
+    blank
 }
 
 /// Signals the session's process group, so its children go too.
@@ -994,5 +1058,219 @@ mod tests {
         assert_eq!(code, Some(17));
         assert_eq!(proc.output(&id), "crashed");
         assert!(!proc.was_killed(&id));
+    }
+
+    /// What `push_text` did before it cut lines in one pass, kept to check the new one against.
+    fn lines_the_old_way(chunks: &[&str]) -> Vec<String> {
+        let mut fragment = String::new();
+        let mut lines = Vec::new();
+        for text in chunks {
+            fragment.push_str(text);
+            while let Some(index) = fragment.find('\n') {
+                let mut line = fragment.drain(..=index).collect::<String>();
+                if line.ends_with('\n') {
+                    line.pop();
+                }
+                if line.ends_with('\r') {
+                    line.pop();
+                }
+                lines.push(line);
+            }
+            keep_tail(&mut fragment, FRAGMENT_CAP);
+        }
+        lines
+    }
+
+    fn lines_now(chunks: &[&str]) -> Vec<String> {
+        let lines = Lines::new(File::create("/dev/null").unwrap(), None, None);
+        for text in chunks {
+            lines.push_text(text);
+        }
+        let ring = lines.ring.lock().unwrap();
+        ring.iter().map(|entry| entry.text.clone()).collect()
+    }
+
+    /// The old way, minus the blank runs the ring folds into one.
+    fn folded(lines: Vec<String>) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for line in lines {
+            if is_blank(&line) && out.last().is_some_and(|last| is_blank(last)) {
+                continue;
+            }
+            out.push(line);
+        }
+        let skip = out.len().saturating_sub(OUTPUT_LINE_CAP);
+        out.split_off(skip)
+    }
+
+    /// Cutting every line in one pass gives exactly the lines cutting one at a time did, however
+    /// the output is split into reads.
+    #[test]
+    fn lines_cut_in_one_pass_match_cutting_one_at_a_time() {
+        let pieces = [
+            "plain",
+            "\n",
+            "\r\n",
+            "\r",
+            "é→",
+            "\x1b[1mbold\x1b[0m",
+            "\x1b]8;;http://x\x07",
+            "   ",
+            "\t",
+            "\n\n\n",
+            "12%\r",
+            "✓ done",
+        ];
+        let mut seed = 0x2545_f491_4f6c_dd1du64;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        for _ in 0..300 {
+            let count = 1 + (next() % 60) as usize;
+            let joined: String = (0..count)
+                .map(|_| pieces[(next() % pieces.len() as u64) as usize])
+                .collect();
+            // Split at random character boundaries into reads.
+            let mut chunks = Vec::new();
+            let mut rest = joined.as_str();
+            while !rest.is_empty() {
+                let mut at = 1 + (next() % 24) as usize;
+                at = at.min(rest.len());
+                while !rest.is_char_boundary(at) {
+                    at += 1;
+                }
+                let (chunk, after) = rest.split_at(at);
+                chunks.push(chunk);
+                rest = after;
+            }
+            assert_eq!(
+                lines_now(&chunks),
+                folded(lines_the_old_way(&chunks)),
+                "{chunks:?}"
+            );
+        }
+        // A line longer than the fragment keeps, then many lines in one read.
+        let long = "x".repeat(FRAGMENT_CAP * 2);
+        let many = "line\n".repeat(2_000);
+        let chunks = [long.as_str(), many.as_str()];
+        assert_eq!(lines_now(&chunks), folded(lines_the_old_way(&chunks)));
+    }
+
+    #[test]
+    fn blank_means_nothing_visible() {
+        for (line, blank) in [
+            ("", true),
+            ("  \t", true),
+            ("\x1b[2J\x1b[H", true),
+            ("\x1b]8;;http://x\x07\x1b]8;;\x07 ", true),
+            ("\x1b[1m x", false),
+            ("é", false),
+        ] {
+            assert_eq!(is_blank(line), blank, "{line:?}");
+            assert_eq!(is_blank(line), strip_ansi(line).trim().is_empty());
+        }
+    }
+
+    /// The cutting loop `push_text` runs now, without the ring, to time against the old one.
+    fn lines_the_new_way(chunks: &[&str]) -> Vec<String> {
+        let mut fragment = String::new();
+        let mut lines = Vec::new();
+        for text in chunks {
+            fragment.push_str(text);
+            let mut start = 0;
+            while let Some(end) = fragment[start..].find('\n').map(|at| start + at) {
+                let line = &fragment[start..end];
+                lines.push(line.strip_suffix('\r').unwrap_or(line).to_string());
+                start = end + 1;
+            }
+            fragment.drain(..start);
+            keep_tail(&mut fragment, FRAGMENT_CAP);
+        }
+        lines
+    }
+
+    /// `cargo test --release -- --ignored --nocapture line_cutting_cost`
+    #[test]
+    #[ignore = "a measurement, not a check"]
+    fn line_cutting_cost() {
+        // 1 MiB of short lines (a test runner's dots, a build's file list), in 4 KiB reads.
+        let output = "ok\n".repeat(1024 * 1024 / 3);
+        let reads: Vec<&str> = output
+            .as_bytes()
+            .chunks(4096)
+            .map(|chunk| std::str::from_utf8(chunk).unwrap())
+            .collect();
+        assert_eq!(lines_the_old_way(&reads), lines_the_new_way(&reads));
+        let runs = 20;
+        let time = |cut: fn(&[&str]) -> Vec<String>| {
+            let started = std::time::Instant::now();
+            for _ in 0..runs {
+                std::hint::black_box(cut(std::hint::black_box(&reads)));
+            }
+            started.elapsed() / runs
+        };
+        let (old, new) = (time(lines_the_old_way), time(lines_the_new_way));
+        let text = "\x1b[32m  compiled module\x1b[0m";
+        let started = std::time::Instant::now();
+        for _ in 0..100_000 {
+            std::hint::black_box(strip_ansi(std::hint::black_box(text)).trim().is_empty());
+        }
+        let strip = started.elapsed() / 100_000;
+        let started = std::time::Instant::now();
+        for _ in 0..100_000 {
+            std::hint::black_box(is_blank(std::hint::black_box(text)));
+        }
+        let blank = started.elapsed() / 100_000;
+        println!(
+            "1 MiB of short lines: cut one at a time {old:?}, in one pass {new:?}; \
+             blank check: strip and trim {strip:?}, walk {blank:?}"
+        );
+    }
+
+    #[test]
+    fn only_logs_from_before_launch_are_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = dir.path().join(format!("{LOG_FILE_PREFIX}old.log"));
+        let other = dir.path().join("someone-else.log");
+        std::fs::write(&old, "x").unwrap();
+        std::fs::write(&other, "x").unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+        let launched = std::time::SystemTime::now();
+        std::thread::sleep(Duration::from_millis(20));
+        let new = dir.path().join(format!("{LOG_FILE_PREFIX}new.log"));
+        std::fs::write(&new, "x").unwrap();
+        remove_stale_logs(dir.path(), launched, &Mutex::default());
+        assert!(!old.exists());
+        assert!(other.exists());
+        assert!(new.exists(), "opened since launch, so kept");
+    }
+
+    /// Bug: a workspace's log keeps its name across runs, and opening it for append leaves its
+    /// modified time alone, so one reopened at launch (a session started, nothing printed yet)
+    /// looked stale to the sweep and was unlinked from under its writer.
+    #[test]
+    fn a_log_this_run_opened_survives_the_sweep() {
+        let proc = supervisor();
+        let id = format!("sweep-{}", uuid::Uuid::new_v4());
+        let dir = tempfile::tempdir().unwrap();
+        let earlier = dir.path().join(log_file_name(&id));
+        std::fs::write(&earlier, "from the last run\n").unwrap();
+        let hour_ago = std::time::SystemTime::now() - Duration::from_secs(3600);
+        File::options()
+            .write(true)
+            .open(&earlier)
+            .unwrap()
+            .set_modified(hour_ago)
+            .unwrap();
+        proc.workspace_log(&id);
+        let launched = std::time::SystemTime::now();
+
+        remove_stale_logs(dir.path(), launched, &proc.opened_logs);
+        let kept = earlier.exists();
+        let _ = std::fs::remove_file(log_path(&id));
+        assert!(kept, "opened this run, so kept");
     }
 }

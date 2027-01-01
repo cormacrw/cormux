@@ -48,6 +48,7 @@ commands.allow = [
   "create_workspace_branch",
   "rename_workspace_branch",
   "get_workspace_stack",
+  "get_workspace_stack_prs",
   "add_stack_branch",
   "push_stack",
   "sync_stack",

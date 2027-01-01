@@ -35,6 +35,9 @@ pub fn focus_changed(app: &AppHandle, focused: bool) {
     if !focused {
         return;
     }
+    if let Some(state) = app.try_state::<AppState>() {
+        state.workspace_git.window_focused();
+    }
     let Some(claim) = activity.begin_sync(Instant::now()) else {
         return;
     };
@@ -47,6 +50,14 @@ pub fn focus_changed(app: &AppHandle, focused: bool) {
             log::warn!("focus PR sync failed: {error}");
         }
     });
+}
+
+/// Whether the main window could be seen: shown and not minimized, focused or not (a window
+/// left open on a second display still shows branches changing).
+pub fn on_screen(app: &AppHandle) -> bool {
+    app.get_webview_window("main").is_some_and(|window| {
+        window.is_visible().unwrap_or(true) && !window.is_minimized().unwrap_or(false)
+    })
 }
 
 impl WindowActivity {

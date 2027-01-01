@@ -69,6 +69,7 @@ commands![
     workspace_git::commands::create_workspace_branch,
     workspace_git::commands::rename_workspace_branch,
     stack::commands::get_workspace_stack,
+    stack::commands::get_workspace_stack_prs,
     stack::commands::add_stack_branch,
     stack::commands::push_stack,
     stack::commands::sync_stack,
