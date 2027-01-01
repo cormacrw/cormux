@@ -182,3 +182,73 @@ test('a thread doesn’t take the row heights another thread measured', async ({
   await openBilling(page)
   expect(Math.abs((await timelineHeight(page)) - fresh)).toBeLessThan(50)
 })
+
+test('math scrolled back on screen draws typeset, not as TeX first', async ({
+  page,
+}) => {
+  const timeline = []
+  let seq = 1
+  for (let i = 0; i < 100; i++) {
+    timeline.push(chunk(seq++, 'user', `Question ${i}`))
+    timeline.push(
+      chunk(
+        seq++,
+        'agent',
+        `Answer ${i}\n\n$$E_{${i}} = mc^2 + \\frac{a}{b}$$\n\nInline $x_{${i}}$ too.`,
+      ),
+    )
+  }
+  await setScenario(page, { timeline })
+  await page.goto('/')
+  await page.getByRole('button', { name: /^OAuth login,/ }).click()
+  await expect(
+    page.locator('#timeline .reply-math .katex').last(),
+  ).toBeVisible()
+  await page.waitForTimeout(500)
+  // TeX drawn as text, then swapped for KaTeX once it loads: the row changes height.
+  await page.evaluate(() => {
+    const late = { count: 0 }
+    Object.assign(window, { lateMath: late })
+    new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of record.addedNodes) {
+          if (!(node instanceof Element)) continue
+          const lateBlock =
+            node.matches('.reply-math') && node.querySelector(':scope > code')
+          const lateInline =
+            node.classList.contains('katex') &&
+            record.target instanceof Element &&
+            record.target.isConnected &&
+            !record.target.closest('.reply-math')
+          if (lateBlock || lateInline) late.count += 1
+        }
+      }
+    }).observe(document.getElementById('timeline')!, {
+      subtree: true,
+      childList: true,
+    })
+  })
+  await page.locator('#thread-scroll').hover()
+  await page.mouse.wheel(0, -300)
+  await page.evaluate(async () => {
+    const scroller = document.getElementById('thread-scroll')!
+    const frame = () => new Promise((done) => requestAnimationFrame(done))
+    for (let i = 0; i < 12; i++) {
+      scroller.scrollTop -= scroller.clientHeight
+      await frame()
+      await frame()
+    }
+    for (let i = 0; i < 12; i++) {
+      scroller.scrollTop += scroller.clientHeight
+      await frame()
+      await frame()
+    }
+  })
+  await page.waitForTimeout(300)
+  expect(
+    await page.evaluate(
+      () =>
+        (window as unknown as { lateMath: { count: number } }).lateMath.count,
+    ),
+  ).toBe(0)
+})
