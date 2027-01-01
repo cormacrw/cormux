@@ -139,17 +139,15 @@ impl Workspaces {
         rows: &[WorkspaceRow],
         repos: &[RepoRecord],
     ) -> Vec<WorkspaceRecord> {
-        // Every snapshot asks, and almost always every record is already known: a read lock
-        // then, so snapshots don't queue behind each other or behind anyone reading one record.
+        let live = || rows.iter().filter(|row| row.archived_at.is_none());
+        // Every record is usually made already; reading them needn't queue behind writers.
         {
             let inner = self.inner.read().await;
-            let known: Option<Vec<WorkspaceRecord>> = rows
-                .iter()
-                .filter(|row| row.archived_at.is_none())
+            let cached: Option<Vec<WorkspaceRecord>> = live()
                 .map(|row| inner.records.get(&row.id).cloned())
                 .collect();
-            if let Some(known) = known {
-                return known;
+            if let Some(records) = cached {
+                return records;
             }
         }
         let mut inner = self.inner.write().await;

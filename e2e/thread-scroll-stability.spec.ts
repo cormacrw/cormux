@@ -113,3 +113,142 @@ test('activity in other threads leaves the open thread’s DOM alone', async ({
   ).toBe(0)
   expect(errors).toEqual([])
 })
+
+/** `turns` questions and answers in `threadId`, each answer `lines` lines tall. */
+function turnsIn(threadId: string, turns: number, lines: number) {
+  const rows = []
+  let seq = 1
+  const row = (role: string, text: string) => ({
+    id: (threadId === 'th-lead' ? 20_000 : 40_000) + seq,
+    threadId,
+    seq: seq++,
+    kind: 'message',
+    payload: JSON.stringify({ type: 'messageChunk', role, text }),
+    createdAt: '2026-09-29 12:00:00',
+  })
+  for (let i = 0; i < turns; i++) {
+    rows.push(row('user', `Question ${i}`))
+    const body = Array.from({ length: lines }, (_, l) => `Line ${l}.`)
+    rows.push(row('agent', `Answer ${i}\n\n${body.join('\n\n')}`))
+  }
+  return rows
+}
+
+const timelineHeight = (page: Page) =>
+  page.evaluate(
+    () =>
+      (document.querySelector('#timeline > div') as HTMLElement).offsetHeight,
+  )
+
+async function openBilling(page: Page) {
+  await page.getByRole('button', { name: /^Billing fix,/ }).click()
+  await expect(page.getByText('Short 199', { exact: true })).toBeInViewport()
+  await page.waitForTimeout(300)
+}
+
+test('a thread doesn’t take the row heights another thread measured', async ({
+  page,
+}) => {
+  test.setTimeout(60_000)
+  // Both threads' rows are keyed by their seq, so the same keys in both: the Lead's answers are
+  // tall and Billing's short.
+  const billing = turnsIn('th-billing', 200, 1).map((row) => ({
+    ...row,
+    payload: row.payload.replace('Answer', 'Short'),
+  }))
+  await setScenario(page, {
+    secondWorkspace: true,
+    timeline: [...turnsIn('th-lead', 200, 12), ...billing],
+  })
+  await page.goto('/')
+  await openBilling(page)
+  const fresh = await timelineHeight(page)
+
+  await page.reload()
+  await page.getByRole('button', { name: /^OAuth login,/ }).click()
+  await expect(page.getByText('Answer 199', { exact: true })).toBeInViewport()
+  // Draw, and so measure, the Lead's rows all the way up. A wheel first, as scrolling from code
+  // doesn't unpin the thread from its end.
+  await page.locator('#thread-scroll').hover()
+  await page.mouse.wheel(0, -300)
+  await page.evaluate(async () => {
+    const scroller = document.getElementById('thread-scroll')!
+    for (let i = 0; i < 400 && scroller.scrollTop > 0; i++) {
+      scroller.scrollTop -= scroller.clientHeight
+      await new Promise((done) => requestAnimationFrame(() => done(null)))
+      await new Promise((done) => requestAnimationFrame(() => done(null)))
+    }
+  })
+  await openBilling(page)
+  expect(Math.abs((await timelineHeight(page)) - fresh)).toBeLessThan(50)
+})
+
+test('math scrolled back on screen draws typeset, not as TeX first', async ({
+  page,
+}) => {
+  const timeline = []
+  let seq = 1
+  for (let i = 0; i < 100; i++) {
+    timeline.push(chunk(seq++, 'user', `Question ${i}`))
+    timeline.push(
+      chunk(
+        seq++,
+        'agent',
+        `Answer ${i}\n\n$$E_{${i}} = mc^2 + \\frac{a}{b}$$\n\nInline $x_{${i}}$ too.`,
+      ),
+    )
+  }
+  await setScenario(page, { timeline })
+  await page.goto('/')
+  await page.getByRole('button', { name: /^OAuth login,/ }).click()
+  await expect(
+    page.locator('#timeline .reply-math .katex').last(),
+  ).toBeVisible()
+  await page.waitForTimeout(500)
+  // TeX drawn as text, then swapped for KaTeX once it loads: the row changes height.
+  await page.evaluate(() => {
+    const late = { count: 0 }
+    Object.assign(window, { lateMath: late })
+    new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of record.addedNodes) {
+          if (!(node instanceof Element)) continue
+          const lateBlock =
+            node.matches('.reply-math') && node.querySelector(':scope > code')
+          const lateInline =
+            node.classList.contains('katex') &&
+            record.target instanceof Element &&
+            record.target.isConnected &&
+            !record.target.closest('.reply-math')
+          if (lateBlock || lateInline) late.count += 1
+        }
+      }
+    }).observe(document.getElementById('timeline')!, {
+      subtree: true,
+      childList: true,
+    })
+  })
+  await page.locator('#thread-scroll').hover()
+  await page.mouse.wheel(0, -300)
+  await page.evaluate(async () => {
+    const scroller = document.getElementById('thread-scroll')!
+    const frame = () => new Promise((done) => requestAnimationFrame(done))
+    for (let i = 0; i < 12; i++) {
+      scroller.scrollTop -= scroller.clientHeight
+      await frame()
+      await frame()
+    }
+    for (let i = 0; i < 12; i++) {
+      scroller.scrollTop += scroller.clientHeight
+      await frame()
+      await frame()
+    }
+  })
+  await page.waitForTimeout(300)
+  expect(
+    await page.evaluate(
+      () =>
+        (window as unknown as { lateMath: { count: number } }).lateMath.count,
+    ),
+  ).toBe(0)
+})

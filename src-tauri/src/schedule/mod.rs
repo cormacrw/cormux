@@ -141,6 +141,11 @@ impl ScheduledRow {
 pub struct Schedule {
     checking: Mutex<HashSet<String>>,
     delivering: tokio::sync::Mutex<()>,
+    /// Something was scheduled, so a ticker sleeping with nothing to do should look again.
+    wake: tokio::sync::Notify,
+    /// Ticks run, for tests to count.
+    #[cfg(test)]
+    ticks: std::sync::atomic::AtomicUsize,
 }
 
 impl Schedule {
@@ -230,6 +235,7 @@ pub fn schedule_wakeup(
         created_at_ms: now,
     };
     state.store.insert_scheduled(&row)?;
+    state.schedule.wake.notify_one();
     state.out.changed();
     Ok(json!({
         "id": row.id,
@@ -308,6 +314,7 @@ pub async fn watch(state: &AppState, caller: &str, input: WatchInput) -> Result<
         }));
     }
     state.store.insert_scheduled(&row)?;
+    state.schedule.wake.notify_one();
     state.out.changed();
     Ok(json!({
         "watching": true,
@@ -380,19 +387,34 @@ fn new_id() -> String {
 
 /// Ticks for the life of the app.
 pub fn start(state: &AppState) {
-    let state = state.clone();
-    tauri::async_runtime::spawn(async move {
-        let mut interval = tokio::time::interval(TICK);
-        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        loop {
-            interval.tick().await;
-            tick(&state).await;
-        }
-    });
+    tauri::async_runtime::spawn(run(state.clone()));
 }
 
-/// Fires what is due, starts the checks that are due, and delivers what went off.
-pub(crate) async fn tick(state: &AppState) {
+/// Ticks every few seconds while anything is scheduled. With nothing, it sleeps until
+/// something is, rather than opening a write transaction every few seconds for nothing. The
+/// ticks stay short while something waits, rather than sleeping until it's due, since a Mac
+/// asleep doesn't move the clock a sleep counts by.
+async fn run(state: AppState) {
+    loop {
+        #[cfg(test)]
+        state
+            .schedule
+            .ticks
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        if tick(&state).await {
+            tokio::select! {
+                () = tokio::time::sleep(TICK) => {}
+                () = state.schedule.wake.notified() => {}
+            }
+        } else {
+            state.schedule.wake.notified().await;
+        }
+    }
+}
+
+/// Fires what is due, starts the checks that are due, and delivers what went off. Returns
+/// whether anything was scheduled.
+pub(crate) async fn tick(state: &AppState) -> bool {
     if let Err(error) = state.store.drop_dead_scheduled() {
         log::warn!("dropping torn-down threads' timers: {error}");
     }
@@ -400,9 +422,12 @@ pub(crate) async fn tick(state: &AppState) {
         Ok(rows) => rows,
         Err(error) => {
             log::warn!("reading timers and watches: {error}");
-            return;
+            return true;
         }
     };
+    if rows.is_empty() {
+        return false;
+    }
     let now = crate::time::unix_ms();
     let mut deliver_to = HashSet::new();
     let mut changed = false;
@@ -444,6 +469,7 @@ pub(crate) async fn tick(state: &AppState) {
     for thread_id in deliver_to {
         deliver(state, &thread_id).await;
     }
+    true
 }
 
 async fn check(state: &AppState, mut row: ScheduledRow) {

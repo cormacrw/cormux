@@ -165,8 +165,9 @@ pub fn run() {
                     log::warn!("shell env load failed: {error}");
                 }
             });
-            state.process.remove_stale_logs();
-            workspace_git::start(&state);
+            state.process.remove_stale_logs_later();
+            let seen = app.handle().clone();
+            workspace_git::start(&state, move || window_activity::on_screen(&seen));
             github::start(&state);
             merge_cleanup::start(&state);
             schedule::start(&state);

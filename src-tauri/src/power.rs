@@ -132,6 +132,9 @@ impl Power {
 /// What the keeper is asked for, read fresh on each pass.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Wanted {
+    /// The runner is on, so a phone may show the power source. While it's off nothing reads
+    /// it, and the keeper sleeps until a setting changes rather than spawning `pmset`.
+    pub watch: bool,
     pub keep_awake: bool,
     pub floor: u8,
 }
@@ -145,40 +148,63 @@ pub fn start(
     wanted: impl Fn() -> Wanted + Send + 'static,
     changed: impl Fn() + Send + 'static,
 ) {
-    tauri::async_runtime::spawn(async move {
-        let mut held: Option<Child> = None;
-        loop {
-            let wanted = wanted();
-            let source = read_source().await;
-            // A caffeinate that died on its own isn't holding anything.
-            if let Some(child) = &mut held
-                && !matches!(child.try_wait(), Ok(None))
-            {
-                held = None;
-            }
-            let hold = wanted.keep_awake && should_hold(held.is_some(), source, wanted.floor);
-            if hold && held.is_none() {
-                match caffeinate() {
-                    Ok(child) => held = Some(child),
-                    Err(error) => log::warn!("keeping the Mac awake: {error}"),
-                }
-            } else if !hold {
-                held = None;
-            }
-            let moved = power.set(PowerStatus {
-                keeping_awake: held.is_some(),
-                on_ac: source.on_ac,
-                battery_percent: source.percent,
-            });
-            if moved {
+    tauri::async_runtime::spawn(keep(power, wake, wanted, changed, read_source));
+}
+
+async fn keep<Read, Reading>(
+    power: Power,
+    wake: Arc<tokio::sync::Notify>,
+    wanted: impl Fn() -> Wanted,
+    changed: impl Fn(),
+    read_source: Read,
+) where
+    Read: Fn() -> Reading,
+    Reading: Future<Output = PowerSource>,
+{
+    let mut held: Option<Child> = None;
+    loop {
+        let wanted = wanted();
+        if !wanted.watch {
+            // Nothing to keep awake for, and nobody to show the battery to.
+            held = None;
+            if power.set(PowerStatus {
+                keeping_awake: false,
+                ..power.status()
+            }) {
                 changed();
             }
-            tokio::select! {
-                () = tokio::time::sleep(POLL) => {}
-                () = wake.notified() => {}
-            }
+            wake.notified().await;
+            continue;
         }
-    });
+        let source = read_source().await;
+        // A caffeinate that died on its own isn't holding anything.
+        if let Some(child) = &mut held
+            && !matches!(child.try_wait(), Ok(None))
+        {
+            held = None;
+        }
+        let hold = wanted.keep_awake && should_hold(held.is_some(), source, wanted.floor);
+        if hold && held.is_none() {
+            match caffeinate() {
+                Ok(child) => held = Some(child),
+                Err(error) => log::warn!("keeping the Mac awake: {error}"),
+            }
+        } else if !hold {
+            held = None;
+        }
+        let moved = power.set(PowerStatus {
+            keeping_awake: held.is_some(),
+            on_ac: source.on_ac,
+            battery_percent: source.percent,
+        });
+        if moved {
+            changed();
+        }
+        tokio::select! {
+            () = tokio::time::sleep(POLL) => {}
+            () = wake.notified() => {}
+        }
+    }
 }
 
 #[cfg(test)]
@@ -190,6 +216,53 @@ mod tests {
             on_ac: false,
             percent: Some(percent),
         }
+    }
+
+    /// Bug: with the runner off, `pmset` was still spawned every 30 seconds for a reading
+    /// nothing showed. Now the keeper sleeps until a setting changes.
+    #[tokio::test(start_paused = true)]
+    async fn with_the_runner_off_the_power_source_is_not_read() {
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        let reads = Arc::new(AtomicUsize::new(0));
+        let on = Arc::new(AtomicBool::new(false));
+        let wake = Arc::new(tokio::sync::Notify::new());
+        let power = Power::default();
+        tokio::spawn(keep(
+            power.clone(),
+            wake.clone(),
+            {
+                let on = on.clone();
+                move || Wanted {
+                    watch: on.load(Ordering::SeqCst),
+                    keep_awake: false,
+                    floor: 20,
+                }
+            },
+            || {},
+            {
+                let reads = reads.clone();
+                move || {
+                    reads.fetch_add(1, Ordering::SeqCst);
+                    std::future::ready(battery(48))
+                }
+            },
+        ));
+
+        tokio::time::sleep(POLL * 10).await;
+        assert_eq!(reads.load(Ordering::SeqCst), 0, "off: never read");
+
+        on.store(true, Ordering::SeqCst);
+        wake.notify_one();
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        assert_eq!(reads.load(Ordering::SeqCst), 1, "turned on: read at once");
+        assert_eq!(power.status().battery_percent, Some(48));
+        tokio::time::sleep(POLL * 2 + Duration::from_millis(1)).await;
+        assert_eq!(reads.load(Ordering::SeqCst), 3, "on: read every POLL");
+
+        on.store(false, Ordering::SeqCst);
+        wake.notify_one();
+        tokio::time::sleep(POLL * 10).await;
+        assert_eq!(reads.load(Ordering::SeqCst), 3, "off again: not read");
     }
 
     #[test]

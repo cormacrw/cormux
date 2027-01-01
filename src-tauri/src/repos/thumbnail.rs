@@ -77,7 +77,8 @@ pub fn make(media_dir: &Path, source: &Path) -> Result<String> {
     std::fs::create_dir_all(media_dir).map_err(|error| Error::Workspace(error.to_string()))?;
     let stored = media_dir.join(&name);
     if !stored.exists() {
-        std::fs::write(&stored, &png).map_err(|error| Error::Workspace(error.to_string()))?;
+        media::put_whole(&stored, |temp| std::fs::write(temp, &png))
+            .map_err(|error| Error::Workspace(error.to_string()))?;
     }
     Ok(name)
 }

@@ -29,8 +29,11 @@
     <div
       class="mt-1 border-l-2 border-border pl-3 text-sm text-muted-foreground"
     >
+      <!-- No cursor: a thought shows Thinking… above it instead. -->
       <ReplyMarkdown
         text={item.text}
+        streaming={item.id === ctx.activeIds.thought}
+        cursor={false}
         workdir={ctx.workspace.workdir}
         asOfMs={item.atMs || undefined}
         findPr={ctx.findPr}

@@ -6,6 +6,18 @@ export type OutputLine = { id: number } & LogEntry
 /** As many lines as the core keeps for a late reader. */
 export { OUTPUT_LINE_CAP }
 
+/**
+ * Adds a line to those waiting for the log. Only the last `OUTPUT_LINE_CAP` can ever show, so
+ * older ones are dropped, in bulk once the queue holds twice that: dropping one per line
+ * shifted the whole queue for every line a chatty server printed while the tray was closed.
+ */
+export function queueOutputLine(pending: OutputLine[], line: OutputLine) {
+  pending.push(line)
+  if (pending.length >= OUTPUT_LINE_CAP * 2) {
+    pending.splice(0, pending.length - OUTPUT_LINE_CAP)
+  }
+}
+
 export function appendOutputLines(
   lines: OutputLine[],
   added: OutputLine[],

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { animate } from 'motion'
+  import { countFormatter } from './format'
 
   type Props = {
     to: number
@@ -43,25 +44,12 @@
     Math.max(getDecimalPlaces(from), getDecimalPlaces(to)),
   )
 
-  function formatValue(latest: number, decimals: number, sep: string): string {
-    const hasDecimals = decimals > 0
-    const options: Intl.NumberFormatOptions = {
-      useGrouping: !!sep,
-      minimumFractionDigits: hasDecimals ? decimals : 0,
-      maximumFractionDigits: hasDecimals ? decimals : 0,
-    }
-    const formatted = Intl.NumberFormat('en-US', options).format(latest)
-    return sep ? formatted.replace(/,/g, sep) : formatted
-  }
+  const format = $derived(countFormatter(maxDecimals, separator))
 
   $effect(() => {
     if (spanEl) {
       // eslint-disable-next-line svelte/no-dom-manipulating -- the span has no Svelte children
-      spanEl.textContent = formatValue(
-        direction === 'down' ? to : from,
-        maxDecimals,
-        separator,
-      )
+      spanEl.textContent = format(direction === 'down' ? to : from)
     }
   })
 
@@ -85,8 +73,7 @@
     if (!inView || !startWhen || !spanEl) return
 
     const el = spanEl
-    const decimals = maxDecimals
-    const sep = separator
+    const formatLatest = format
     const damping = 20 + 40 * (1 / duration)
     const stiffness = 100 * (1 / duration)
     const startValue = direction === 'down' ? to : from
@@ -103,7 +90,7 @@
         damping,
         stiffness,
         onUpdate: (latest: number) => {
-          if (el) el.textContent = formatValue(latest, decimals, sep)
+          if (el) el.textContent = formatLatest(latest)
         },
       })
       stopFn = () => controls.stop()

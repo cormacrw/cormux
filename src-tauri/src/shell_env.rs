@@ -2,12 +2,16 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::process::Stdio;
 use std::sync::Arc;
+use std::time::Duration;
 
 use portable_pty::CommandBuilder;
 use tokio::process::Command;
 use tokio::sync::{RwLock, RwLockReadGuard, watch};
 
 use crate::error::{Error, Result};
+
+/// A login shell slower than this is given up on: reads would wait on it.
+const LOAD_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// Cached login-shell environment (`$SHELL -l -i -c 'env -0'`).
 /// GUI apps on macOS do not inherit PATH, so every child process uses this.
@@ -63,12 +67,21 @@ impl ShellEnv {
     }
 
     pub async fn load(&mut self) -> Result<()> {
+        self.load_within(LOAD_TIMEOUT).await
+    }
+
+    /// A login shell that hangs (an rc file waiting on the network) gives up after `limit`, and
+    /// is killed rather than left running.
+    async fn load_within(&mut self, limit: Duration) -> Result<()> {
         let shell = self.shell();
         let output = Command::new(&shell)
             .args(["-l", "-i", "-c", "env -0"])
             .stdin(Stdio::null())
-            .output()
+            .kill_on_drop(true)
+            .output();
+        let output = tokio::time::timeout(limit, output)
             .await
+            .map_err(|_| Error::ShellEnv(format!("{shell} -l -i took over {limit:?}")))?
             .map_err(|error| Error::ShellEnv(error.to_string()))?;
         if !output.status.success() {
             return Err(Error::ShellEnv(format!(
@@ -76,10 +89,11 @@ impl ShellEnv {
                 output.status
             )));
         }
-        self.vars = parse_env0(&output.stdout)?;
-        if self.vars.is_empty() {
+        let vars = parse_env0(&output.stdout)?;
+        if vars.is_empty() {
             return Err(Error::ShellEnv("login shell returned an empty env".into()));
         }
+        self.vars = vars;
         Ok(())
     }
 
@@ -224,14 +238,23 @@ impl SharedEnv {
 
     /// The first load, at startup. Whatever it finds, reads go ahead after it: with neither the
     /// login shell's env nor the app's they'd otherwise wait for good.
+    /// The login shell runs on a copy; the lock is only taken to swap the result in, so a slow
+    /// shell holds up nothing that reads the env meanwhile.
     pub async fn load_or_inherit(&self) -> Result<()> {
-        let loaded = self.env.write().await.load_or_inherit().await;
+        let mut env = self.env.read().await.clone();
+        let loaded = env.load_or_inherit().await;
+        *self.env.write().await = env;
         self.loaded.send_replace(true);
         loaded
     }
 
+    /// Reads the login shell's env again. Every git, gh and engine call keeps the one it had
+    /// until the new one is in.
     pub async fn reload(&self) -> Result<()> {
-        self.env.write().await.load().await
+        let mut env = self.env.read().await.clone();
+        env.load().await?;
+        *self.env.write().await = env;
+        Ok(())
     }
 
     /// For agents, which launch only on the user's word: they take the env as it is.
@@ -322,5 +345,44 @@ mod tests {
 
         shared.load_or_inherit().await.unwrap();
         assert_eq!(reading.await.unwrap(), std::env::var("PATH").ok());
+    }
+
+    /// Bug: a reload held the env's write lock while the login shell ran, so every git, gh and
+    /// engine call waited on it. Reads now get the env they had until the new one is in.
+    #[tokio::test]
+    async fn a_reload_holds_up_no_reads() {
+        let dir = tempfile::tempdir().unwrap();
+        let shared =
+            SharedEnv::loaded(fake_shell(dir.path(), r"sleep 2; printf 'PATH=/new/bin\0'"));
+        let reloading = tokio::spawn({
+            let shared = shared.clone();
+            async move { shared.reload().await }
+        });
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let started = std::time::Instant::now();
+        let env = shared.current().await;
+        assert!(
+            started.elapsed() < Duration::from_millis(500),
+            "{:?}",
+            started.elapsed()
+        );
+        assert_eq!(env.get("PATH"), None, "still the one it had");
+        reloading.await.unwrap().unwrap();
+        assert_eq!(shared.current().await.get("PATH"), Some("/new/bin"));
+    }
+
+    /// A login shell that never finishes gives up rather than holding every read for good.
+    #[tokio::test]
+    async fn a_hung_login_shell_gives_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut env = fake_shell(dir.path(), "sleep 30");
+        let started = std::time::Instant::now();
+        let error = env
+            .load_within(Duration::from_millis(300))
+            .await
+            .unwrap_err();
+        assert!(started.elapsed() < Duration::from_secs(5));
+        assert!(error.to_string().contains("took over"), "{error}");
+        assert!(env.get("SHELL").is_some(), "the env it had is kept");
     }
 }

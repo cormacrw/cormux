@@ -17,7 +17,7 @@ export function workspacePr(
     repoId: workspace.repoId,
     branch,
     opened,
-    stackPr: stacks.branchFor(workspace.id, branch)?.pr,
+    stackPr: stacks.prFor(workspace.id, branch),
     // GitHub's answer is for the checked-out branch only.
     mergedNumber:
       branch === workspace.branch

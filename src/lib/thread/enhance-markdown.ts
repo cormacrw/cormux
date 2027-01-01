@@ -1,5 +1,5 @@
 import { findFileRefs, wholeFileRef, worktreePath } from './file-refs'
-import { renderMath } from './render-math'
+import { mathNow, renderMath } from './render-math'
 import type {
   PrChecksState,
   PrReviewState,
@@ -75,8 +75,13 @@ function fileRefButton(path: string, line: number | null, workdir?: string) {
 
 function mathSpan(tex: string) {
   const span = document.createElement('span')
-  span.textContent = tex
-  void renderMath(tex, false).then((html) => (span.innerHTML = html))
+  const now = mathNow(tex, false)
+  if (now !== null) {
+    span.innerHTML = now
+  } else {
+    span.textContent = tex
+    void renderMath(tex, false).then((html) => (span.innerHTML = html))
+  }
   return span
 }
 
