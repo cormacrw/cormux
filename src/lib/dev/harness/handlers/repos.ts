@@ -38,6 +38,24 @@ export function repoHandlers({ db, emitStateChanged }: HarnessRuntime) {
       emitStateChanged(CHANGE.repoGit)
       return null
     },
+    // The harness has no media folder: the picked "file" is shown as it is, which is how a spec
+    // passes a data URL through `pickedFile`.
+    set_repo_thumbnail: ({ input }: Input<'set_repo_thumbnail'>) => {
+      const repo = findRepo(input.repoId)
+      if (!repo) return null
+      repo.thumbnail = input.path ? `repo-thumbnail-${input.repoId}.png` : null
+      db.snapshot.repoThumbnails = db.snapshot.repoThumbnails.filter(
+        (row) => row.repoId !== input.repoId,
+      )
+      if (input.path) {
+        db.snapshot.repoThumbnails.push({
+          repoId: input.repoId,
+          path: input.path,
+        })
+      }
+      emitStateChanged(CHANGE.state)
+      return null
+    },
     list_repo_skills: () => [
       { name: 'deploy', description: 'Ship it', source: 'project' },
       { name: 'review', description: 'Review the diff', source: 'user' },

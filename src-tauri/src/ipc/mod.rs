@@ -98,6 +98,7 @@ commands![
     repos::commands::set_repo_single_instance,
     repos::commands::set_repo_setup_commands,
     repos::commands::set_repo_default_branch,
+    repos::commands::set_repo_thumbnail,
     repos::commands::get_repo_git,
     repos::commands::add_repo,
     repos::commands::remove_repo,

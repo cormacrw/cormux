@@ -14,6 +14,7 @@ pub fn repo(id: &str) -> RepoRecord {
         setup_commands: String::new(),
         run_command: None,
         single_instance: false,
+        thumbnail: None,
     }
 }
 
