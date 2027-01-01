@@ -12,7 +12,14 @@ function loadKatex(): Promise<Katex> {
   loading ??= Promise.all([
     import('katex'),
     import('katex/dist/katex.min.css'),
-  ]).then(([module]) => (katex = module.default))
+  ]).then(
+    ([module]) => (katex = module.default),
+    (error: unknown) => {
+      // A load that failed (a chunk that didn't arrive) is tried again by the next math.
+      loading = null
+      throw error
+    },
+  )
   return loading
 }
 
