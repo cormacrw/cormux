@@ -43,11 +43,12 @@ enum AppTheme: String, CaseIterable, Identifiable {
             : dynamic(light.tint, dark: shade(0.5, towards: .white))
     }
 
-    /// Behind a button that carries white text.
+    /// Behind a button that carries white text. Dark mode lifts it only a little: at 12% Green
+    /// and Teal fell below WCAG AA (4.5:1) against white; at 5% every theme clears 4.7:1.
     var fill: Color {
         self == .neutral
             ? dynamic(light.fill, dark: UIColor(hex: 0x2f7fe6))
-            : dynamic(light.fill, dark: shade(0.12, towards: .white))
+            : dynamic(light.fill, dark: shade(0.05, towards: .white))
     }
 
     var secondary: Color {

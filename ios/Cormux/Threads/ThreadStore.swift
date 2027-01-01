@@ -16,7 +16,8 @@ final class ThreadStore {
     private(set) var loaded = false
     private(set) var hasOlder = false
     private(set) var loadingOlder = false
-    private(set) var loadError: String?
+    /// Why the last read of the history failed, while nothing has been read.
+    private(set) var loadError: Error?
     /// A message sent from here that the stream hasn't echoed yet.
     private(set) var sending: String?
 
@@ -81,7 +82,7 @@ final class ThreadStore {
             loadError = nil
         } catch is CancellationError {
         } catch {
-            loadError = error.localizedDescription
+            loadError = error
         }
     }
 

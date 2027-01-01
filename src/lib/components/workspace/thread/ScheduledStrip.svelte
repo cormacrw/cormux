@@ -64,7 +64,7 @@
     >
       <Icon
         class={[
-          'size-3 shrink-0 text-primary',
+          'size-3 shrink-0 text-primary-ink',
           row.kind === 'watch' && !row.fired && 'animate-pulse',
         ]}
         aria-hidden="true"

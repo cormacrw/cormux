@@ -37,7 +37,10 @@ struct ThreadListView: View {
                 }
                 bottomBar
             }
-            .safeAreaInset(edge: .top, spacing: 0) { ConnectionNotice() }
+            // With nothing read yet, the skeleton or the error in the list's place says it.
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if client.home != nil { ConnectionNotice() }
+            }
             .refreshable {
                 client.cameToForeground()
                 try? await Task.sleep(nanoseconds: 600_000_000)
@@ -77,16 +80,18 @@ struct ThreadListView: View {
                 list(home, nowMs: context.date.epochMs)
             }
         } else if client.link == .connecting || client.link == .connected {
-            ProgressView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            ThreadListSkeleton()
         } else {
-            // Nothing was ever read, and the notice above says why.
-            ContentUnavailableView(
-                client.link == .notPaired ? "Not paired" : "Your Mac isn’t answering",
-                systemImage: client.link == .notPaired ? "link.badge.plus" : "moon.zzz",
-                description: Text(client.link == .notPaired
-                    ? "Pair this phone again from Settings › Remote on your Mac."
-                    : "Threads show here once Cormux on \(client.macName) can be reached.")
+            // Nothing was ever read: say why, in place of the list.
+            ErrorStateView(
+                failure: client.link == .notPaired ? .notPaired : .unreachable,
+                retry: {
+                    client.reconnectNow()
+                    try? await Task.sleep(nanoseconds: 800_000_000)
+                },
+                secondary: client.link == .notPaired
+                    ? ("Open Settings", { router.path.append(.settings) })
+                    : nil
             )
         }
     }

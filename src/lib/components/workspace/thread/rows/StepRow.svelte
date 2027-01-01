@@ -63,7 +63,7 @@
       {@const file = ctx.workspace.diffFile(edit.path)}
       <button
         type="button"
-        class="min-w-0 truncate font-mono text-[11px] text-primary underline-offset-2 hover:underline disabled:cursor-default disabled:no-underline"
+        class="min-w-0 truncate font-mono text-[11px] text-primary-ink underline-offset-2 hover:underline disabled:cursor-default disabled:no-underline"
         title={edit.path}
         aria-label="View diff for {edit.path}"
         onclick={() => ctx.workspace.revealFile(edit.path)}
