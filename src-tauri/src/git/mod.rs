@@ -30,6 +30,9 @@ const BASE_FETCH_TIMEOUT: Duration = Duration::from_secs(20);
 const BACKGROUND_FETCH_TIMEOUT: Duration = Duration::from_secs(120);
 /// New threads off the same base within this long share one fetch.
 const BASE_FETCH_TTL: Duration = Duration::from_secs(30);
+/// A new branch starts from a base fetched this recently without fetching again, which covers
+/// the fetch the new thread page made while its first message was being written.
+const NEW_BRANCH_FETCH_TTL: Duration = Duration::from_secs(120);
 
 /// `git diff` with a stable header, whatever the user's diff settings, for `split_patches`.
 const PATCH_ARGS: [&str; 8] = [
@@ -277,13 +280,26 @@ impl Git {
     /// Where a new branch off `base` should start: the freshest of local and origin's, fetched
     /// now. A fetch that fails (offline, no remote) falls back to what's already here.
     pub async fn latest_base(&self, repo: &Path, base: &str) -> Result<String> {
-        self.fetch_base(repo, base).await;
+        self.fetch_base(repo, base, BASE_FETCH_TTL).await;
         self.freshest_ref(repo, base).await
     }
 
-    /// Fetch `base` unless that just happened. Threads started together wait on one fetch,
-    /// outside the repo's queue, so nothing else on the repo waits for the network.
-    async fn fetch_base(&self, repo: &Path, base: &str) {
+    /// Where a new branch off `base` starts: like [`Self::latest_base`], but a fetch from
+    /// [`Self::prefetch_base`] a minute or two ago is fresh enough.
+    pub async fn new_branch_base(&self, repo: &Path, base: &str) -> Result<String> {
+        self.fetch_base(repo, base, NEW_BRANCH_FETCH_TTL).await;
+        self.freshest_ref(repo, base).await
+    }
+
+    /// Fetch `base` ahead of a new thread off it, so making its branch needn't wait on the
+    /// network. A fetch that fails is only logged: the thread's own tries again.
+    pub async fn prefetch_base(&self, repo: &Path, base: &str) {
+        self.fetch_base(repo, base, BASE_FETCH_TTL).await;
+    }
+
+    /// Fetch `base` unless that happened within `fresh_for`. Threads started together wait on
+    /// one fetch, outside the repo's queue, so nothing else on the repo waits for the network.
+    async fn fetch_base(&self, repo: &Path, base: &str, fresh_for: Duration) {
         let key = format!("{}\0{base}", WorktreeQueue::key(repo));
         let slot = {
             let Ok(mut fetches) = self.inner.base_fetches.lock() else {
@@ -292,7 +308,7 @@ impl Git {
             fetches.entry(key).or_default().clone()
         };
         let mut fetched = slot.lock().await;
-        if fetched.is_some_and(|at| at.elapsed() < BASE_FETCH_TTL) {
+        if fetched.is_some_and(|at| at.elapsed() < fresh_for) {
             return;
         }
         // `--` so a `base` that starts with `-` is a refspec, not an option.
@@ -334,6 +350,36 @@ impl Git {
             .await
             .map_err(|_| Error::Git("fetching the pull request timed out".into()))??;
         Self::require_success(&output, "fetch pull ref")
+    }
+
+    /// The folders git ignores in `checkout`, relative to it, without looking inside them:
+    /// what a build or install left there. Outside the repo's queue, since nothing changes.
+    pub async fn ignored_folders(&self, checkout: &Path) -> Result<Vec<String>> {
+        let args = [
+            "ls-files",
+            "--others",
+            "--ignored",
+            "--exclude-standard",
+            "--directory",
+            "-z",
+        ];
+        let output = self.run_unlocked(Some(checkout), &args).await?;
+        Self::require_success(&output, "ls-files --ignored")?;
+        // `--directory` marks a folder with a trailing slash. It also lists an untracked folder
+        // that holds an ignored one, but never looks inside an ignored folder, so a folder with
+        // an entry below it isn't ignored itself.
+        let stdout = Self::stdout(&output);
+        let entries: Vec<&str> = stdout.split('\0').filter(|e| !e.is_empty()).collect();
+        Ok(entries
+            .iter()
+            .filter(|entry| entry.ends_with('/'))
+            .filter(|folder| {
+                !entries
+                    .iter()
+                    .any(|other| other.len() > folder.len() && other.starts_with(**folder))
+            })
+            .map(|folder| folder.trim_end_matches('/').to_string())
+            .collect())
     }
 
     /// The folders git has registered as `repo`'s worktrees, the main checkout included.
@@ -1285,6 +1331,21 @@ mod tests {
         commit(&origin, "landed.txt");
         git.fetch(&clone).await.unwrap();
         assert_eq!(git.behind_count(&clone, "main").await.unwrap(), 1);
+    }
+
+    #[tokio::test]
+    async fn ignored_folders_are_listed_without_their_insides_or_ignored_files() {
+        let git = git_with_env().await;
+        let (_dir, repo) = init_repo();
+        std::fs::write(repo.join(".gitignore"), "node_modules/\ntarget/\n*.log\n").unwrap();
+        std::fs::create_dir_all(repo.join("node_modules/pkg")).unwrap();
+        std::fs::write(repo.join("node_modules/pkg/a.js"), "").unwrap();
+        std::fs::create_dir_all(repo.join("app/target/debug")).unwrap();
+        std::fs::write(repo.join("app/target/debug/bin"), "").unwrap();
+        std::fs::write(repo.join("debug.log"), "").unwrap();
+        let mut folders = git.ignored_folders(&repo).await.unwrap();
+        folders.sort();
+        assert_eq!(folders, ["app/target", "node_modules"]);
     }
 
     #[tokio::test]

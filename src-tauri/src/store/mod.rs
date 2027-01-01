@@ -158,17 +158,18 @@ impl Store {
             )?;
             conn.execute(
                 "INSERT INTO repo_config
-                    (repo_id, setup_commands, run_command, single_instance, thumbnail)
-                 VALUES (?1, ?2, ?3, ?4, ?5)
+                    (repo_id, setup_commands, run_command, single_instance, thumbnail, copy_paths)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
                  ON CONFLICT(repo_id) DO UPDATE SET setup_commands = excluded.setup_commands,
                     run_command = excluded.run_command, single_instance = excluded.single_instance,
-                    thumbnail = excluded.thumbnail",
+                    thumbnail = excluded.thumbnail, copy_paths = excluded.copy_paths",
                 rusqlite::params![
                     repo.id,
                     repo.setup_commands,
                     repo.run_command,
                     repo.single_instance,
-                    repo.thumbnail
+                    repo.thumbnail,
+                    repo.copy_paths
                 ],
             )?;
             Ok(())
@@ -430,7 +431,7 @@ fn tune(conn: &Connection) -> Result<()> {
 
 const REPO_COLUMNS: &str = "SELECT r.id, r.path, r.name, r.default_branch,
         COALESCE(c.setup_commands, ''), c.run_command, COALESCE(c.single_instance, 0) != 0,
-        c.thumbnail
+        c.thumbnail, COALESCE(c.copy_paths, '')
      FROM repos r LEFT JOIN repo_config c ON c.repo_id = r.id";
 
 fn row_to_repo(row: &rusqlite::Row<'_>) -> rusqlite::Result<RepoRecord> {
@@ -446,6 +447,7 @@ fn row_to_repo(row: &rusqlite::Row<'_>) -> rusqlite::Result<RepoRecord> {
         run_command: row.get(5)?,
         single_instance: row.get(6)?,
         thumbnail: row.get(7)?,
+        copy_paths: row.get(8)?,
     })
 }
 

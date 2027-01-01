@@ -108,6 +108,8 @@ export function workspaceHandlers(runtime: HarnessRuntime) {
       emitStateChanged(CHANGE.state)
       return null
     },
+    // Nothing to fetch: the harness has no remote.
+    prefetch_new_thread_base: () => null,
     create_workspace: ({ input }: Input<'create_workspace'>) => {
       const created = createWorkspace(input)
       // The first prompt, as `send_thread_prompt` records a later one.

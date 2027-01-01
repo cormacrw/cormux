@@ -13,6 +13,8 @@ pub struct RepoRecord {
     /// [`crate::model::FALLBACK_DEFAULT_BRANCH`].
     pub default_branch: String,
     pub setup_commands: String,
+    /// Folders cloned from the main checkout into each new worktree before setup, one per line.
+    pub copy_paths: String,
     pub run_command: Option<String>,
     /// Running the app in one workspace stops it in the repo's other workspaces.
     pub single_instance: bool,

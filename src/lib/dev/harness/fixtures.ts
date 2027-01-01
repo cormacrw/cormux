@@ -143,6 +143,7 @@ export function createFixtures() {
           name: 'my-app',
           defaultBranch: 'main',
           setupCommands: '',
+          copyPaths: '',
           runCommand: null,
           singleInstance: false,
           thumbnail: null,

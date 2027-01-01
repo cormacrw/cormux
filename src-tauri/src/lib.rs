@@ -54,6 +54,7 @@ mod window_activity;
 mod workspace_git;
 mod workspace_start;
 mod workspaces;
+mod worktree_copy;
 
 use std::sync::Arc;
 use std::time::Duration;

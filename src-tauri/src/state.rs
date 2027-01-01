@@ -232,9 +232,16 @@ mod tests {
     /// so it never saw 030, and a module's migration could pass its own test and never run.
     #[test]
     fn the_app_runs_every_migration_version_once() {
-        let versions = crate::store::migrate::versions(RUST_MIGRATIONS);
-        let expected: Vec<i64> = (1..=versions.len() as i64).collect();
-        assert_eq!(versions, expected);
+        let names = crate::store::migrate::names(RUST_MIGRATIONS);
+        let misnamed: Vec<String> = names
+            .iter()
+            .filter_map(|name| crate::store::migrate::misnamed(name))
+            .collect();
+        assert!(misnamed.is_empty(), "{misnamed:#?}");
+        // The numbered ones have no gaps: a missing one is a migration that never runs.
+        let expected = crate::store::migrate::versions(RUST_MIGRATIONS);
+        let numbered: Vec<i64> = expected.iter().copied().filter(|v| *v < 1000).collect();
+        assert_eq!(numbered, (1..=numbered.len() as i64).collect::<Vec<_>>());
 
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(&dir.path().join("cormux.db"), RUST_MIGRATIONS).unwrap();

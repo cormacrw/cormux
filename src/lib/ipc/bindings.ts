@@ -309,6 +309,18 @@ async createWorkspace(input: CreateWorkspaceInput) : Promise<Result<CreateWorksp
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * Fetches the repo's default branch while a new thread's first message is written, so
+ * starting the thread needn't wait for it. Returns at once; the fetch runs on.
+ */
+async prefetchNewThreadBase(repoId: string) : Promise<Result<null, Error>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("prefetch_new_thread_base", { repoId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async createReviewWorkspace(input: CreateReviewWorkspaceInput) : Promise<Result<CreateReviewWorkspaceResult, Error>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("create_review_workspace", { input }) };
@@ -544,6 +556,22 @@ async setRepoSingleInstance(input: SetRepoSingleInstanceInput) : Promise<Result<
 async setRepoSetupCommands(input: SetRepoSetupCommandsInput) : Promise<Result<null, Error>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("set_repo_setup_commands", { input }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async setRepoCopyPaths(input: SetRepoCopyPathsInput) : Promise<Result<null, Error>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("set_repo_copy_paths", { input }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async suggestRepoCopyPaths(repoId: string) : Promise<Result<string[], Error>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("suggest_repo_copy_paths", { repoId }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -1150,7 +1178,11 @@ export type RepoRecord = { id: string; path: string; name: string;
  * The branch workspaces start from and the checkout keeps: the one recorded, else
  * [`crate::model::FALLBACK_DEFAULT_BRANCH`].
  */
-defaultBranch: string; setupCommands: string; runCommand: string | null; 
+defaultBranch: string; setupCommands: string; 
+/**
+ * Folders cloned from the main checkout into each new worktree before setup, one per line.
+ */
+copyPaths: string; runCommand: string | null; 
 /**
  * Running the app in one workspace stops it in the repo's other workspaces.
  */
@@ -1239,6 +1271,11 @@ export type SentMessage = { seq: number;
  * The text with any attachments named after it.
  */
 text: string }
+export type SetRepoCopyPathsInput = { repoId: string; 
+/**
+ * One folder per line, named from the repo's root.
+ */
+copyPaths: string }
 export type SetRepoDefaultBranchInput = { repoId: string; defaultBranch: string }
 export type SetRepoRunCommandInput = { repoId: string; runCommand: string | null }
 export type SetRepoSetupCommandsInput = { repoId: string; setupCommands: string }
@@ -1579,7 +1616,17 @@ export type TimelineStep = { kind: "agentStopped" } | { kind: "agentPaused" } | 
 /**
  * No longer recorded: older builds could rebase a workspace onto its base.
  */
-{ kind: "branchRebased"; branch: string; base: string; replayed_onto: number } | { kind: "worktreeCreated"; branch: string; base: string } | { kind: "worktreeReady"; repo: string; setup_commands: number } | { kind: "prOpened"; number: number; branch: string; base: string } | { kind: "prCheckedOut"; number: number; head: string; base: string; files_changed: number } | { kind: "reviewSubmitted"; number: number } | { kind: "reviewFindingsUnreadable"; reason: string } | 
+{ kind: "branchRebased"; branch: string; base: string; replayed_onto: number } | 
+/**
+ * No longer recorded: `WorktreeReady` says the branch was made as well.
+ */
+{ kind: "worktreeCreated"; branch: string; base: string } | 
+/**
+ * The worktree is made and set up. `branch` and `base` are the new branch it's on and
+ * where that was cut from; `None` for a PR's checkout, which says so itself, and for steps
+ * older builds saved alongside a `WorktreeCreated`.
+ */
+{ kind: "worktreeReady"; repo: string; setup_commands: number; branch?: string | null; base?: string | null } | { kind: "prOpened"; number: number; branch: string; base: string } | { kind: "prCheckedOut"; number: number; head: string; base: string; files_changed: number } | { kind: "reviewSubmitted"; number: number } | { kind: "reviewFindingsUnreadable"; reason: string } | 
 /**
  * The review this thread ran found something; its card opens the Findings panel.
  */
