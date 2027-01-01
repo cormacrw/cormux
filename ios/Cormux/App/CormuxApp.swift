@@ -6,6 +6,8 @@ struct CormuxApp: App {
     @State private var router = Router()
     @AppStorage(Prefs.theme) private var themeName = AppTheme.neutral.rawValue
     @Environment(\.scenePhase) private var scenePhase
+    /// The debug galleries skip it, so their screenshots aren't of the splash.
+    @State private var splashVisible = Self.states == nil && Self.gallery == nil
 
     private var theme: AppTheme { AppTheme(rawValue: themeName) ?? .neutral }
 
@@ -65,6 +67,9 @@ struct CormuxApp: App {
                 .environment(\.theme, theme)
                 .tint(theme.tint)
                 .preferredColorScheme(Self.forcedScheme)
+                .overlay {
+                    if splashVisible { SplashView(visible: $splashVisible) }
+                }
                 // The Camera app opens `cormux://pair?…`; nothing else is accepted.
                 .onOpenURL { url in
                     if let link = PairingLink(url: url) { router.pendingPairing = link }
