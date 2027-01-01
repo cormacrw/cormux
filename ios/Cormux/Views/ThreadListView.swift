@@ -380,6 +380,8 @@ struct RepoBadge: View {
 
     /// Decoded thumbnails by file name, so a list scrolling back to a row draws it at once.
     @MainActor private static let decoded = NSCache<NSString, UIImage>()
+    /// What a badge is decoded to: its largest size, 18 points, at 3x, and a little over.
+    private static let pixels = 64
 
     private var color: Color {
         let palette: [Color] = [.teal, .indigo, .pink, .orange, .green, .blue, .purple, .brown]
@@ -428,7 +430,7 @@ struct RepoBadge: View {
         image = nil
         guard let client, let api = client.api,
               let data = await client.media.fileData(name: thumbnail, api: api),
-              let decoded = UIImage(data: data)
+              let decoded = await ImageDecoding.filling(data, side: Self.pixels)
         else { return }
         Self.decoded.setObject(decoded, forKey: thumbnail as NSString)
         image = decoded
