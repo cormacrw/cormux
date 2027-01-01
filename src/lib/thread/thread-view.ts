@@ -1,7 +1,12 @@
 import type { ApprovalRow, ThreadStatus } from '$lib/ipc/bindings'
 import { promptHistory } from '$lib/composer/prompt-history'
 import { currentConversation, type CurrentConversation } from './conversations'
-import { activeIds, liveStatus, type LiveStatus } from './live-status'
+import {
+  activeIds,
+  liveStatus,
+  progressReplyIds,
+  type LiveStatus,
+} from './live-status'
 import type { TimedEvent } from './timed-events'
 import { TimelineBuilder } from './timeline/builder'
 import type { TimelineItem } from './timeline-types'
@@ -24,6 +29,8 @@ export type ThreadView = {
     thought: string | null
     run: string | null
   }
+  /** Replies followed by more tool calls in their turn, which draw quieter than the answer. */
+  progressIds: ReadonlySet<string>
   /** Bumped when older rows load, so the rows they add don't enter as if new. */
   generation: number
 }
@@ -124,6 +131,7 @@ export class ThreadViewBuilder {
         return promptsOf(events)
       },
       activeIds: activeIds(fold.items, live !== null),
+      progressIds: progressReplyIds(fold.items),
       generation: sources.generation,
     }
     this.last = { sources, view }
