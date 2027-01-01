@@ -6,7 +6,10 @@ test('Settings › Usage says what the log holds and exports it to a file', asyn
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('/')
   await page.getByRole('button', { name: 'Settings' }).click()
-  await page.getByRole('button', { name: 'Usage', exact: true }).click()
+  await page
+    .locator('[data-od-id="settings-view"]')
+    .getByRole('button', { name: 'Usage', exact: true })
+    .click()
   const usage = page.locator('[data-od-id="settings-usage"]')
 
   await expect(

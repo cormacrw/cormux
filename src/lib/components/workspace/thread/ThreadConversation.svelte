@@ -44,8 +44,7 @@
 
   let {
     threadId,
-    role,
-    engine,
+    model = '',
     source,
     shown = true,
     odId,
@@ -56,9 +55,8 @@
     aside,
   }: {
     threadId: string
-    /** Who the agent is in this thread, named over its turns; empty to name it by its engine. */
-    role: string
-    engine: string
+    /** The model's name, over each of the agent's turns; none shows just the time. */
+    model?: string
     /** Where its edits, media and links resolve. */
     source: ConversationSource
     /** On screen rather than under a slide-out; coming back lands on the newest message. */
@@ -82,7 +80,7 @@
   const loaded = $derived(view.loaded)
   const generation = $derived(view.generation)
   const showHero = $derived(Boolean(hero) && showsHero(view))
-  const rows = $derived(buildTimelineRows(view.items, role, engine))
+  const rows = $derived(buildTimelineRows(view.items, model))
   const useVirtual = $derived(rows.length > 150)
 
   let scrollEl: HTMLElement | undefined = $state()
@@ -262,7 +260,7 @@
         return
       }
       if (count > prevItemCount && prevItemCount > 0) {
-        const text = newestAgentAnnouncement(view.items, role || engine)
+        const text = newestAgentAnnouncement(view.items)
         if (text) announceText = text
         if (stillFollowing()) followEnd()
       }

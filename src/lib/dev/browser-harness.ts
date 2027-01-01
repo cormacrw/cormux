@@ -44,7 +44,7 @@ function commandHandlers(runtime: HarnessRuntime) {
     ...remoteHandlers(runtime),
     ...repoHandlers(runtime),
     ...threadHandlers(runtime),
-    ...usageHandlers(),
+    ...usageHandlers(runtime),
     ...workspaceHandlers(runtime),
   } satisfies HandlerTable<(typeof UNSUPPORTED)[number]>
 }

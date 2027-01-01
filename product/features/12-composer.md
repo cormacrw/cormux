@@ -55,6 +55,13 @@ The textarea grows with its content up to **200px**, then scrolls internally. It
 
 Messages go to the *selected thread only*, never to the whole workspace.
 
+### Steering a working agent
+- Each message is its own bubble, however fast they're sent: user messages never run together the way the agent's streamed chunks do.
+- A message sent while a Claude agent is working is a **steer**: the CLI takes it in at its next tool call, or starts its next turn on it if the turn ends first. Until then the bubble sits at the end of the thread, dimmed with a dashed border and `Queued · the agent reads it at its next step` under it. Once the agent reads it, it moves to where it did so, after whatever the agent did before, and looks like any other message.
+- A queued message that the agent will never read (the turn is stopped, paused or interrupted, or the engine exits) lands where that happened instead of waiting forever.
+- Codex steers its turn at once and Antigravity folds the message in without saying when, so their messages show where they were sent, as before.
+- `⌥↵` **interrupts and sends**: the current turn is cancelled, the step `You interrupted the agent` goes in, and the message starts the next turn right away. For an agent that isn't working, `⌥↵` sends as `↵` does.
+
 ### Pause and Resume (interrupt and hold)
 - **Pause** is not a true freeze mid-request. It **cancels the current turn** (Claude interrupt), then holds the thread: status `paused`, step `You paused the agent` (pause icon), live row `Paused by you` / `Resume to let the agent continue.`, amber tab and sidebar dots, and the workspace stops counting the thread as working.
 - Messages typed while paused are **queued** (not sent to the engine until resume).
@@ -83,7 +90,7 @@ Messages go to the *selected thread only*, never to the whole workspace.
 - No attachments: files, images, screenshots, or links to lines in the diff.
 - No `@` mentions for files, other threads or Skills.
 - No slash commands (for example `/plan`, `/test`, `/review`).
-- No way to interrupt and replace the agent's current step (as opposed to pausing).
+- ~~No way to interrupt and replace the agent's current step (as opposed to pausing).~~ **Fixed:** `⌥↵` interrupts and sends.
 - No message history (`↑` to recall).
 - ~~Drafts aren't kept per thread~~ **Fixed:** each thread has its own composer draft when switching tabs.
 - No "Stop" (end the task) distinct from Pause.

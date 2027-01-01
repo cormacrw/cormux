@@ -1,16 +1,11 @@
 <script lang="ts">
   import ChevronRight from '@lucide/svelte/icons/chevron-right'
-  import type { TimelineItem } from '$lib/thread/timeline-types'
   import ReplyMarkdown from '../reply/ReplyMarkdown.svelte'
-  import type { RowContext } from './context'
+  import type { RowProps } from './context'
   import Fold from './Fold.svelte'
   import RowShell from './RowShell.svelte'
 
-  let {
-    item,
-    ctx,
-  }: { item: Extract<TimelineItem, { kind: 'thought' }>; ctx: RowContext } =
-    $props()
+  let { item, ctx }: RowProps<'thought'> = $props()
 </script>
 
 <RowShell id={item.id} {ctx}>

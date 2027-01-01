@@ -1,5 +1,6 @@
 // Indexes built inside $derived are replaced whole, never mutated, so plain Map and Set are right.
 /* eslint-disable svelte/prefer-svelte-reactivity */
+import { groupBy } from '$lib/group-by'
 import type { Snapshot, ThreadRole, ThreadStatus } from '$lib/ipc/bindings'
 import type { ThreadUsage } from '$lib/usage/usage'
 import { onSnapshot } from '$lib/core/sync'
@@ -74,26 +75,13 @@ export class ThreadsStore {
     new Map(this.items.map((thread) => [thread.id, thread])),
   )
 
-  private readonly byWorkspace = $derived.by(() => {
-    const map = new Map<string, Thread[]>()
-    for (const thread of this.items) {
-      const list = map.get(thread.workspaceId)
-      if (list) list.push(thread)
-      else map.set(thread.workspaceId, [thread])
-    }
-    return map
-  })
+  private readonly byWorkspace = $derived(
+    groupBy(this.items, (thread) => thread.workspaceId),
+  )
 
-  private readonly byParent = $derived.by(() => {
-    const map = new Map<string, Thread[]>()
-    for (const thread of this.items) {
-      if (!thread.parentThreadId) continue
-      const list = map.get(thread.parentThreadId)
-      if (list) list.push(thread)
-      else map.set(thread.parentThreadId, [thread])
-    }
-    return map
-  })
+  private readonly byParent = $derived(
+    groupBy(this.items, (thread) => thread.parentThreadId || null),
+  )
 
   private readonly byStarter = $derived.by(() => {
     const map = new Map<string, Thread[]>()

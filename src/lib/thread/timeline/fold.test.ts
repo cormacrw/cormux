@@ -1,19 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import type {
-  PlanStepStatus,
-  ApprovalRow,
-  ToolRole,
-  TranscriptEvent,
-} from '$lib/ipc/bindings'
+import type { ApprovalRow, ToolRole, TranscriptEvent } from '$lib/ipc/bindings'
+import { commandRole as command, planEvent as plan } from '../fixtures'
 import type { RunStep, TimelineItem } from '../timeline-types'
 import { TimelineBuilder } from './builder'
 import { stepText } from './step-text'
-
-const command = (text: string): ToolRole => ({
-  kind: 'command',
-  command: text,
-  description: null,
-})
 
 type Timed = { seq?: number; atMs?: number; event: TranscriptEvent }
 
@@ -100,16 +90,19 @@ describe('the timeline fold', () => {
     expect(stepText(steps[1]!)).toMatchObject({ detail: '/repo/README.md' })
   })
 
-  it('coalesces user and agent message chunks', () => {
+  // Bug: two messages sent back to back ran together into one bubble, with no space between.
+  it("coalesces the agent's chunks, and keeps each message from you apart", () => {
     expect(
       items([
-        { type: 'messageChunk', role: 'user', text: 'Hello ' },
-        { type: 'messageChunk', role: 'user', text: 'world' },
-        { type: 'messageChunk', role: 'thought', text: 'Thinking…' },
+        { type: 'messageChunk', role: 'user', text: 'Hello' },
+        { type: 'messageChunk', role: 'user', text: 'also this' },
+        { type: 'messageChunk', role: 'thought', text: 'Thinking ' },
+        { type: 'messageChunk', role: 'thought', text: 'hard…' },
       ]),
     ).toMatchObject([
-      { kind: 'user', text: 'Hello world' },
-      { kind: 'thought', text: 'Thinking…' },
+      { kind: 'user', text: 'Hello' },
+      { kind: 'user', text: 'also this' },
+      { kind: 'thought', text: 'Thinking hard…' },
     ])
   })
 
@@ -434,11 +427,6 @@ describe('the timeline fold', () => {
   })
 
   it('ticks a turn’s plan off rather than adding another', () => {
-    const plan = (status: PlanStepStatus): TranscriptEvent =>
-      ({
-        type: 'plan',
-        entries: [{ content: 'Step', status }],
-      }) as TranscriptEvent
     const shown = items([
       { type: 'messageChunk', role: 'user', text: 'go' },
       plan('pending'),
@@ -617,5 +605,102 @@ describe('item ids', () => {
     )
     expect(ids).toHaveLength(4)
     expect(new Set(ids).size).toBe(ids.length)
+  })
+})
+
+describe('messages sent mid-turn', () => {
+  const user = (text: string, queued = false): TranscriptEvent => ({
+    type: 'messageChunk',
+    role: 'user',
+    text,
+    ...(queued && { queued: true }),
+  })
+  const reply = (text: string): TranscriptEvent => ({
+    type: 'messageChunk',
+    role: 'agent',
+    text,
+  })
+  const landed = (...seqs: number[]): TranscriptEvent => ({
+    type: 'promptsLanded',
+    message_seqs: seqs,
+  })
+  const kinds = (shown: TimelineItem[]) =>
+    shown.map((item) =>
+      item.kind === 'user'
+        ? `user:${item.text}${item.queued ? ' (queued)' : ''}`
+        : item.kind,
+    )
+  const running = (events: TranscriptEvent[]) =>
+    new TimelineBuilder().build({
+      events: events.map((event, index) => ({ seq: index + 1, event })),
+      approvals: [],
+      running: true,
+    }).items
+
+  it('gives each message from you its own bubble', () => {
+    expect(kinds(items([user('one'), user('two')]))).toEqual([
+      'user:one',
+      'user:two',
+    ])
+  })
+
+  it('holds a queued message at the end until the agent takes it in', () => {
+    const events = [
+      user('go'),
+      toolCall('a', command('ls')),
+      user('also this', true),
+      reply('Still on the first ask'),
+    ]
+    expect(kinds(running(events))).toEqual([
+      'user:go',
+      'toolRun',
+      'reply',
+      'user:also this (queued)',
+    ])
+    expect(
+      kinds(
+        running([
+          ...events,
+          toolCall('b', command('pwd')),
+          landed(3),
+          reply('On it'),
+        ]),
+      ),
+    ).toEqual([
+      'user:go',
+      'toolRun',
+      'reply',
+      'toolRun',
+      'user:also this',
+      'reply',
+    ])
+  })
+
+  it('keeps a message queued across the turn end it waits behind', () => {
+    const events = [user('go'), user('next', true), reply('Done'), turnEnd]
+    expect(kinds(running(events))).toEqual([
+      'user:go',
+      'reply',
+      'user:next (queued)',
+    ])
+    expect(kinds(running([...events, landed(2), reply('Next')]))).toEqual([
+      'user:go',
+      'reply',
+      'user:next',
+      'reply',
+    ])
+  })
+
+  it('shows one left waiting, once the thread has stopped, without the queued mark', () => {
+    expect(kinds(items([user('go'), user('late', true), turnEnd]))).toEqual([
+      'user:go',
+      'user:late',
+    ])
+  })
+
+  it('lands what waited before a message that starts a turn', () => {
+    expect(
+      kinds(items([user('go'), user('late', true), turnEnd, user('again')])),
+    ).toEqual(['user:go', 'user:late', 'user:again'])
   })
 })

@@ -63,6 +63,10 @@ test('sub-thread reports draw nothing in the conversation', async ({
   await expect(timeline).not.toContainText('Thread spawn test')
   await expect(timeline).not.toContainText('thread_report')
   await expect(timeline.getByText(/^You/)).toHaveCount(1)
+  // The model names the agent, never the engine.
+  const speakers = timeline.locator('[data-od-id="speaker"]')
+  await expect(speakers.first()).toContainText(/^Fable 5\.2 · /)
+  await expect(timeline).not.toContainText('Claude Code')
   mkdirSync('e2e/output', { recursive: true })
   await timeline.screenshot({ path: 'e2e/output/thread-reports.png' })
   expect(errors).toEqual([])

@@ -18,6 +18,7 @@ export const ROUTE_VIEWS: Record<
   repo: { load: () => import('../repo/RepoView.svelte') },
   scratch: { load: () => import('../scratch/ScratchView.svelte') },
   sprint: { load: () => import('../../clickup/components/SprintView.svelte') },
+  usage: { load: () => import('../../usage/dashboard/UsageView.svelte') },
 }
 
 /** Fetches every lazy view and dialog once the app has settled, so the first click doesn't land on a blank frame. */

@@ -9,7 +9,7 @@ use crate::model::{ThreadStatus, WorkspaceLifecycle};
 use crate::state::AppState;
 use crate::store::types::{StartedBy, ThreadRow, WorkspaceRow};
 use crate::store::{
-    Store, THREAD_WIDTH, thread_at, thread_columns, workspace_at, workspace_columns,
+    Store, THREAD_WIDTH, query_rows, thread_at, thread_columns, workspace_at, workspace_columns,
 };
 use crate::timeline::TimelineStep;
 use crate::transcript::{ThreadReport as Report, Transcript, TranscriptEvent};
@@ -538,19 +538,20 @@ impl Store {
     /// status, so a failed setup can be told from a live thread.
     pub fn active_started_by(&self, starter_id: &str) -> Result<Vec<(String, WorkspaceLifecycle)>> {
         self.with_read(|conn| {
-            let mut stmt = conn.prepare_cached(
+            let rows = query_rows(
+                conn,
                 "SELECT t.id, t.status, w.status FROM visible_threads t
                  JOIN live_workspaces w ON w.id = t.workspace_id
                  WHERE t.started_by_thread_id = ?1",
+                [starter_id],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        ThreadStatus::parse(&row.get::<_, String>(1)?),
+                        WorkspaceLifecycle::parse(&row.get::<_, String>(2)?),
+                    ))
+                },
             )?;
-            let rows = stmt.query_map([starter_id], |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    ThreadStatus::parse(&row.get::<_, String>(1)?),
-                    WorkspaceLifecycle::parse(&row.get::<_, String>(2)?),
-                ))
-            })?;
-            let rows = rows.collect::<rusqlite::Result<Vec<_>>>()?;
             Ok(rows
                 .into_iter()
                 .filter(|(_, status, _)| status.is_unfinished())
@@ -566,20 +567,21 @@ impl Store {
         limit: i64,
     ) -> Result<Vec<(ThreadRow, WorkspaceRow)>> {
         self.with_read(|conn| {
-            let mut stmt = conn.prepare_cached(&format!(
-                "SELECT {}, {} FROM (
+            query_rows(
+                conn,
+                &format!(
+                    "SELECT {}, {} FROM (
                     SELECT rowid AS position, * FROM workspaces
                     WHERE repo_id = ?1 AND archived_at IS NOT NULL
                     ORDER BY archived_at DESC, rowid DESC LIMIT ?2
                  ) w JOIN threads t ON t.workspace_id = w.id
                  ORDER BY w.archived_at DESC, w.position DESC, t.rowid",
-                thread_columns("t"),
-                workspace_columns("w"),
-            ))?;
-            let rows = stmt.query_map(rusqlite::params![repo_id, limit], |row| {
-                Ok((thread_at(row, 0)?, workspace_at(row, THREAD_WIDTH)?))
-            })?;
-            Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+                    thread_columns("t"),
+                    workspace_columns("w"),
+                ),
+                rusqlite::params![repo_id, limit],
+                |row| Ok((thread_at(row, 0)?, workspace_at(row, THREAD_WIDTH)?)),
+            )
         })
     }
 }

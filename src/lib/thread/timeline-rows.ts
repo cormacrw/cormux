@@ -16,18 +16,13 @@ function itemRow(item: TimelineItem): ItemRow {
   return row
 }
 
-function speakerRow(
-  item: TimelineItem,
-  role: string,
-  engine: string,
-): SpeakerRow {
+function speakerRow(item: TimelineItem, model: string): SpeakerRow {
   const known = speakerRows.get(item)
-  if (known?.role === role && known.engine === engine) return known
+  if (known?.model === model) return known
   const row: SpeakerRow = {
     kind: 'speaker',
     id: `speaker-${item.id}`,
-    role,
-    engine,
+    model,
     seq: item.seq,
     atMs: 'atMs' in item ? item.atMs : 0,
   }
@@ -35,11 +30,10 @@ function speakerRow(
   return row
 }
 
-/** The items, with a line naming the agent wherever it starts speaking. */
+/** The items, with a line naming the model and the time wherever the agent starts speaking. */
 export function buildTimelineRows(
   items: TimelineItem[],
-  role: string,
-  engine: string,
+  model = '',
 ): TimelineRow[] {
   const rows: TimelineRow[] = []
   let agentSpeaking = false
@@ -52,7 +46,7 @@ export function buildTimelineRows(
     }
     const fromAgent = item.kind !== 'user'
     if (fromAgent && !agentSpeaking) {
-      rows.push(speakerRow(item, role, engine))
+      rows.push(speakerRow(item, model))
     }
     agentSpeaking = fromAgent
     rows.push(itemRow(item))

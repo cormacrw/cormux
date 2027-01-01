@@ -1,4 +1,4 @@
-import { readPref, writePref } from '$lib/primitives/local-pref'
+import { numberRecord, readPref, writePref } from '$lib/primitives/local-pref'
 
 const SEEN_KEY = 'cormux-sidebar-seen'
 
@@ -11,15 +11,7 @@ function readSeen(): Saved | null {
     const { since, at } = parsed as Partial<Saved>
     if (typeof since !== 'number' || at == null || typeof at !== 'object')
       return null
-    return {
-      since,
-      at: Object.fromEntries(
-        Object.entries(at).filter(
-          (entry): entry is [string, number] =>
-            typeof entry[1] === 'number' && Number.isFinite(entry[1]),
-        ),
-      ),
-    }
+    return { since, at: numberRecord(at) }
   } catch {
     return null
   }

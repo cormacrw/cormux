@@ -27,28 +27,19 @@
         ) {
           root.classList.add('dark')
         }
-        const theme = read(tokens.keys.theme) || tokens.defaultTheme
-        if (theme !== 'neutral') root.dataset.palette = theme
-        // First paint in the theme's own gradient, matching Backdrop.svelte and
-        // the theme tokens in app.css, rather than a flat grey until styles load.
-        const palettes = tokens.palettes
-        const isDark = root.classList.contains('dark')
-        const [hue, strength] = palettes[theme] ?? [265, 0]
-        const base = palettes[theme]
-          ? isDark
-            ? `oklch(0.25 ${0.12 * strength} ${hue})`
-            : `oklch(0.72 ${0.13 * strength} ${hue})`
-          : isDark
-            ? 'oklch(0.13 0.012 265)'
-            : 'oklch(0.93 0.01 265)'
-        const high = palettes[theme]
-          ? isDark
-            ? `oklch(0.42 ${0.17 * strength} ${hue})`
-            : `oklch(0.86 ${0.09 * strength} ${hue})`
-          : isDark
-            ? 'oklch(0.2 0.015 265)'
-            : 'oklch(0.975 0.006 265)'
-        root.style.background = `radial-gradient(120% 110% at 90% -10%, ${high}, transparent 70%) fixed, ${base}`
+        // The accent's colours before app.css loads, so buttons don't flash blue. A colour
+        // theme saved before accents existed carries over to its accent.
+        const savedAccent =
+          read(tokens.keys.accent) ??
+          tokens.legacyThemes[read(tokens.keys.legacyTheme)]
+        const accent =
+          tokens.accents[savedAccent] ?? tokens.accents[tokens.defaultAccent]
+        for (const name in accent) root.style.setProperty(name, accent[name])
+        // First paint in the window's own neutral, matching --backdrop in app.css, rather
+        // than white until styles load. Backdrop.svelte paints the aurora over it once it mounts.
+        root.style.background = root.classList.contains('dark')
+          ? 'oklch(0.13 0.012 265)'
+          : 'oklch(0.93 0.01 265)'
         const uiSize = Number(read(tokens.keys.uiFontSize))
         if (tokens.uiFontSizes.includes(uiSize)) {
           root.style.fontSize = uiSize + 'px'
