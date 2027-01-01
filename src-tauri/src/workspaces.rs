@@ -139,6 +139,17 @@ impl Workspaces {
         rows: &[WorkspaceRow],
         repos: &[RepoRecord],
     ) -> Vec<WorkspaceRecord> {
+        let live = || rows.iter().filter(|row| row.archived_at.is_none());
+        // Every record is usually made already; reading them needn't queue behind writers.
+        {
+            let inner = self.inner.read().await;
+            let cached: Option<Vec<WorkspaceRecord>> = live()
+                .map(|row| inner.records.get(&row.id).cloned())
+                .collect();
+            if let Some(records) = cached {
+                return records;
+            }
+        }
         let mut inner = self.inner.write().await;
         let mut records = Vec::with_capacity(rows.len());
         for row in rows.iter().filter(|row| row.archived_at.is_none()) {

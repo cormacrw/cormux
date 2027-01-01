@@ -166,7 +166,8 @@ pub fn run() {
                 }
             });
             state.process.remove_stale_logs();
-            workspace_git::start(&state);
+            let focus = app.handle().clone();
+            workspace_git::start(&state, move || focus.state::<WindowActivity>().is_focused());
             github::start(&state);
             merge_cleanup::start(&state);
             schedule::start(&state);

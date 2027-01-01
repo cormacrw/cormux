@@ -21,6 +21,9 @@ use crate::workspaces::WorkspaceRecord;
 
 const FETCH_INTERVAL: Duration = Duration::from_secs(300);
 const BRANCH_WATCH_INTERVAL: Duration = Duration::from_secs(3);
+/// With the window in the background and no phone connected, nobody sees a branch change until
+/// the window is focused again, which looks at once.
+const BRANCH_WATCH_BACKGROUND: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, Default)]
 struct Stats {
@@ -63,6 +66,11 @@ pub struct WorkspaceGit {
     /// Kept after the last guard drops: the count started is how the branch watcher sees an
     /// operation that came and went between its reads.
     moves: Arc<Mutex<MovesByWorkspace>>,
+    /// Has the branch watcher look now: the window came to the front.
+    look_now: Arc<tokio::sync::Notify>,
+    /// Branch watcher passes made, for tests to count.
+    #[cfg(test)]
+    watch_passes: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl WorkspaceGit {
@@ -78,6 +86,12 @@ impl WorkspaceGit {
             moves: Arc::clone(&self.moves),
             workspace_id: workspace_id.to_string(),
         }
+    }
+
+    /// The window came to the front: look for branches checked out elsewhere now, not on the
+    /// slower background pass.
+    pub fn window_focused(&self) {
+        self.look_now.notify_one();
     }
 
     fn branch_moves(&self) -> MovesByWorkspace {
@@ -128,7 +142,7 @@ impl WorkspaceGit {
     }
 }
 
-pub fn start(state: &AppState) {
+pub fn start(state: &AppState, focused: impl Fn() -> bool + Send + 'static) {
     let fetching = state.clone();
     tauri::async_runtime::spawn(async move {
         let mut interval = tokio::time::interval(FETCH_INTERVAL);
@@ -139,17 +153,31 @@ pub fn start(state: &AppState) {
         }
     });
 
-    // The diff watcher only runs for the workspace on screen, so a checkout from a terminal or
-    // by an agent in any other worktree would go unnoticed. Reading `HEAD` costs no process.
-    let watching = state.clone();
-    tauri::async_runtime::spawn(async move {
-        let mut interval = tokio::time::interval(BRANCH_WATCH_INTERVAL);
-        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        loop {
-            interval.tick().await;
-            adopt_outside_checkouts(&watching).await;
+    tauri::async_runtime::spawn(watch_branches(state.clone(), focused));
+}
+
+/// The diff watcher only runs for the workspace on screen, so a checkout from a terminal or by
+/// an agent in any other worktree would go unnoticed. Reading `HEAD` costs no process. Every few
+/// seconds while someone could be looking (the window is focused, or the runner is on for a
+/// phone), else every half minute, and at once when the window comes to the front.
+async fn watch_branches(state: AppState, focused: impl Fn() -> bool) {
+    loop {
+        let every = if focused() || state.remote.is_on() {
+            BRANCH_WATCH_INTERVAL
+        } else {
+            BRANCH_WATCH_BACKGROUND
+        };
+        tokio::select! {
+            () = tokio::time::sleep(every) => {}
+            () = state.workspace_git.look_now.notified() => {}
         }
-    });
+        #[cfg(test)]
+        state
+            .workspace_git
+            .watch_passes
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        adopt_outside_checkouts(&state).await;
+    }
 }
 
 pub async fn fetch_all(state: &AppState) {
@@ -489,15 +517,33 @@ async fn adopt_outside_checkouts(state: &AppState) {
             return;
         }
     };
-    for workspace in workspaces {
-        if !workspace.status.is_settled() {
-            continue;
+    let settled: Vec<WorkspaceRecord> = workspaces
+        .into_iter()
+        .filter(|workspace| workspace.status.is_settled())
+        .collect();
+    // Several file reads per worktree: off the async workers, all in one go.
+    let heads = tokio::task::spawn_blocking({
+        let worktrees: Vec<PathBuf> = settled.iter().map(WorkspaceRecord::worktree).collect();
+        move || {
+            worktrees
+                .iter()
+                .map(|worktree| {
+                    worktree
+                        .exists()
+                        .then(|| crate::git::checked_out_branch(worktree))
+                })
+                .collect::<Vec<_>>()
         }
+    })
+    .await
+    .unwrap_or_default();
+    for (workspace, head) in settled.into_iter().zip(heads) {
+        // `None`: the worktree is gone.
+        let Some(head) = head else {
+            continue;
+        };
         let worktree = workspace.worktree();
-        if !worktree.exists() {
-            continue;
-        }
-        let branch = match crate::git::checked_out_branch(&worktree) {
+        let branch = match head {
             Some(branch) => branch,
             None => match state.git.current_branch(&worktree).await {
                 Ok(branch) => branch,
@@ -758,6 +804,31 @@ mod tests {
         adopt_outside_checkouts(&state).await;
         assert_eq!(state.workspaces.get("w").await.unwrap().branch, "feat/b");
         assert_eq!(pr(&state), None);
+    }
+
+    /// The branch watcher read every worktree's `HEAD` and both tables every 3 seconds, window
+    /// focused or not. In the background it now looks every 30, and at once on focus.
+    #[tokio::test(start_paused = true)]
+    async fn the_branch_watcher_slows_down_in_the_background() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let dir = tempfile::tempdir().unwrap();
+        let (state, _repo) = workspace_in_a_repo(dir.path()).await;
+        let focused = Arc::new(AtomicBool::new(false));
+        let passes = |state: &AppState| state.workspace_git.watch_passes.load(Ordering::SeqCst);
+        tokio::spawn(watch_branches(state.clone(), {
+            let focused = focused.clone();
+            move || focused.load(Ordering::SeqCst)
+        }));
+        tokio::time::sleep(Duration::from_secs(61)).await;
+        assert_eq!(passes(&state), 2, "every 30s in the background");
+
+        focused.store(true, Ordering::SeqCst);
+        state.workspace_git.window_focused();
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        assert_eq!(passes(&state), 3, "a focus looks at once");
+        let before = passes(&state);
+        tokio::time::sleep(Duration::from_secs(9) + Duration::from_millis(1)).await;
+        assert_eq!(passes(&state) - before, 3, "every 3s while focused");
     }
 
     #[tokio::test]

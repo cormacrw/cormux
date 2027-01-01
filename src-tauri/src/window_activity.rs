@@ -35,6 +35,9 @@ pub fn focus_changed(app: &AppHandle, focused: bool) {
     if !focused {
         return;
     }
+    if let Some(state) = app.try_state::<AppState>() {
+        state.workspace_git.window_focused();
+    }
     let Some(claim) = activity.begin_sync(Instant::now()) else {
         return;
     };

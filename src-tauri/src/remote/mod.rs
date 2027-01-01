@@ -245,6 +245,11 @@ impl Remote {
         &self.0.devices
     }
 
+    /// Whether the runner is serving, so a phone may be looking.
+    pub fn is_on(&self) -> bool {
+        self.0.enabled.load(Ordering::SeqCst)
+    }
+
     /// Whether a phone that connected earlier may stay connected.
     fn welcomes(&self, device_id: &str) -> bool {
         self.0.enabled.load(Ordering::SeqCst) && self.0.devices.is_paired(device_id)
