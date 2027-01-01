@@ -25,10 +25,7 @@ test('attached entities dock beside the conversation and open in the browser', a
 }) => {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
-  await setScenario(page, {
-    entities: ENTITIES,
-    settings: { experimentalReferences: true },
-  })
+  await setScenario(page, { entities: ENTITIES })
   await page.setViewportSize({ width: 1680, height: 900 })
   await page.goto('/?longThread=3')
   await page.getByRole('button', { name: /^OAuth login,/ }).click()
@@ -76,41 +73,9 @@ test('attached entities dock beside the conversation and open in the browser', a
 })
 
 test('a thread with nothing attached shows no panel', async ({ page }) => {
-  await setScenario(page, { settings: { experimentalReferences: true } })
+  await setScenario(page, {})
   await page.goto('/?longThread=1')
   await page.getByRole('button', { name: /^OAuth login,/ }).click()
   await expect(page.locator('#timeline').getByText('Answer 1')).toBeVisible()
   await expect(page.locator('[data-od-id="thread-references"]')).toHaveCount(0)
-})
-
-test('the panel is off until turned on in Settings › Experimental', async ({
-  page,
-}) => {
-  await setScenario(page, { entities: ENTITIES })
-  await page.setViewportSize({ width: 1680, height: 900 })
-  await page.goto('/?longThread=1')
-  await page.getByRole('button', { name: /^OAuth login,/ }).click()
-  await expect(page.locator('#timeline').getByText('Answer 1')).toBeVisible()
-  const panel = page.locator('[data-od-id="thread-references"]')
-  await expect(panel).toHaveCount(0)
-
-  await page
-    .getByRole('navigation', { name: 'Sidebar' })
-    .getByRole('button', { name: /Settings/ })
-    .click()
-  const section = page.locator('[data-od-id="settings-experimental"]')
-  await section.scrollIntoViewIfNeeded()
-  const toggle = section.getByRole('switch', { name: 'References' })
-  await expect(toggle).not.toBeChecked()
-  await toggle.click()
-  await expect(toggle).toBeChecked()
-  mkdirSync('e2e/output', { recursive: true })
-  await page.screenshot({
-    path: 'e2e/output/settings-experimental.png',
-    animations: 'disabled',
-  })
-
-  await page.getByRole('button', { name: /^OAuth login,/ }).click()
-  await expect(panel).toBeVisible()
-  await expect(panel.getByRole('link')).toHaveCount(3)
 })

@@ -1,4 +1,8 @@
 use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use tokio::time::timeout;
 
 use super::*;
 use crate::engines::{HostToolCall, ToolCallStatus, ToolRole};
@@ -134,6 +138,7 @@ async fn a_turn_names_its_session_streams_its_reply_and_reports_usage() {
                 used_tokens,
                 context_size,
                 turn_cost_usd,
+                ..
             } => usage = Some((used_tokens, context_size, turn_cost_usd)),
             EngineOutput::TurnEnded { stop_reason, .. } => {
                 assert_eq!(stop_reason, StopReason::EndTurn);

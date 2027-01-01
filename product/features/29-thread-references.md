@@ -4,13 +4,6 @@
 
 A thread's agent can pin the things its work is about (a pull request, an issue, a ticket, a doc) to a **References** panel docked beside the conversation, so they stay one click away instead of scrolling past in the prose.
 
-## Experimental flag
-
-Off by default. **Settings › Experimental › References** turns it on, stored as the `experimentalReferences` setting.
-
-- Off: the panel is hidden, Claude sessions start with `mcp__cormux__attach_entity` in `--disallowedTools` and without the prompt sentence about it, and a call that still arrives is refused. Entities already saved are kept.
-- The panel follows the switch at once. The tool and prompt are fixed when a session starts, so an agent already running keeps what it started with until its next session.
-
 ## The tool
 
 Claude threads get `attach_entity` on the in-process `cormux` MCP server (`src-tauri/src/host_tools.rs`), next to the orchestration tools, and the system prompt asks them to use it whenever the work involves something with a URL.
@@ -31,4 +24,4 @@ Entities live in `thread_entities` (migration 022), are deleted with their threa
 ## Not yet
 
 - No way to remove an entity, from the panel or by the agent.
-- No panel on narrow windows, and no toggle to hide it.
+- No panel on narrow windows.

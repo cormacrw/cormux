@@ -29,16 +29,15 @@ mod session;
 mod tools;
 mod turn_gate;
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde_json::{Value, json};
 use tokio::sync::{RwLock, mpsc, oneshot};
 
 use self::protocol::{CanUseTool, Event, PermissionDecision};
-use self::session::{ClaudeSession, SpawnOptions, ask_host};
+use self::session::{ClaudeSession, ask_host};
 use self::turn_gate::TurnGate;
-use super::detect::resolve_binary;
+use super::child::ChildSpec;
 use super::events::EngineKind;
 use super::{
     EngineCommand, EngineHandle, EngineOutput, Engines, LaunchConfig, Launching, PermissionAnswer,
@@ -66,21 +65,19 @@ impl Engines for ClaudeEngines {
     ) -> Launching<'_> {
         Box::pin(async move {
             let env = self.env.read().await.clone();
-            let name = EngineKind::Claude.binary();
-            let binary = resolve_binary(&env, name).unwrap_or_else(|| PathBuf::from(name));
-            let options = SpawnOptions {
-                label: config.thread_id.clone(),
-                binary,
-                args: argv(&config),
-                cwd: Some(config.cwd.clone()),
-                env: (!env.vars().is_empty()).then(|| env.vars().clone()),
-                sdk_servers: config
-                    .host_tools
-                    .iter()
-                    .map(|tools| tools.server_name.clone())
-                    .collect(),
-            };
-            let session = ClaudeSession::spawn(options, &output).await?;
+            let spec = ChildSpec::for_engine(
+                EngineKind::Claude,
+                &env,
+                &config.thread_id,
+                config.cwd.clone(),
+                argv(&config),
+            );
+            let sdk_servers = config
+                .host_tools
+                .iter()
+                .map(|tools| tools.server_name.clone())
+                .collect();
+            let session = ClaudeSession::spawn(spec, sdk_servers, &output).await?;
             let pgid = session.pid();
             let (commands, received) = mpsc::unbounded_channel();
             tokio::spawn(run(session, received, output));
@@ -94,15 +91,11 @@ impl Engines for ClaudeEngines {
 }
 
 fn argv(config: &LaunchConfig) -> Vec<String> {
-    let mut brief = config.instructions.clone();
+    let brief = config.brief();
     let mut disallowed = vec![tools::ENTER_PLAN_TOOL.to_string()];
     let mut host_args = Vec::new();
     if let Some(host) = &config.host_tools {
         let named = |tool: &String| tools::mcp_tool_name(&host.server_name, tool);
-        if !host.instructions.is_empty() {
-            brief.push_str("\n\n");
-            brief.push_str(&host.instructions);
-        }
         disallowed.extend(host.disallowed.iter().map(named));
         host_args = vec![
             "--mcp-config".into(),
@@ -194,18 +187,17 @@ async fn run(
             },
             event = session.next_event() => match event {
                 Ok(Some(raw)) => {
-                    if let Some((used_tokens, context_size, process_total)) =
-                        map::usage_from_result(&raw)
-                    {
-                        let turn_cost_usd = process_total.map(|total| {
+                    if let Some(usage) = map::usage_from_result(&raw) {
+                        let turn_cost_usd = usage.process_cost_usd.map(|total| {
                             let (cost, seen) = map::turn_cost(process_cost, total);
                             process_cost = seen;
                             cost
                         });
                         let _ = output.send(EngineOutput::Usage {
-                            used_tokens,
-                            context_size,
+                            used_tokens: usage.used_tokens,
+                            context_size: usage.context_size,
                             turn_cost_usd,
+                            tokens: usage.tokens,
                         });
                     }
                     match raw {

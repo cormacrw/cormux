@@ -4,7 +4,7 @@ use specta::Type;
 
 use crate::error::{Error, Result};
 use crate::store::types::ThreadRow;
-use crate::store::{Store, query_all};
+use crate::store::{Store, query_all, query_one, query_rows};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -172,22 +172,19 @@ impl Store {
 
     pub fn finding_by_id(&self, finding_id: &str) -> Result<Option<FindingRow>> {
         self.with_read(|conn| {
-            let mut stmt = conn.prepare_cached(&format!("{FINDING_COLUMNS} WHERE id = ?1"))?;
-            let mut rows = stmt.query([finding_id])?;
-            match rows.next()? {
-                Some(row) => Ok(Some(row_to_finding(row)?)),
-                None => Ok(None),
-            }
+            let sql = format!("{FINDING_COLUMNS} WHERE id = ?1");
+            query_one(conn, &sql, [finding_id], row_to_finding)
         })
     }
 
     pub fn findings_for_workspace(&self, workspace_id: &str) -> Result<Vec<FindingRow>> {
         self.with_read(|conn| {
-            let mut stmt = conn.prepare_cached(&format!(
-                "{FINDING_COLUMNS} WHERE workspace_id = ?1 ORDER BY rowid"
-            ))?;
-            let rows = stmt.query_map([workspace_id], row_to_finding)?;
-            Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+            query_rows(
+                conn,
+                &format!("{FINDING_COLUMNS} WHERE workspace_id = ?1 ORDER BY rowid"),
+                [workspace_id],
+                row_to_finding,
+            )
         })
     }
 
@@ -250,13 +247,10 @@ impl Store {
             .map(serde_json::to_string)
             .transpose()
             .map_err(|error| Error::Store(error.to_string()))?;
-        self.with_conn(|conn| {
-            conn.execute(
-                "UPDATE threads SET findings_batch = ?1 WHERE id = ?2",
-                rusqlite::params![batch, thread_id],
-            )?;
-            Ok(())
-        })
+        self.execute(
+            "UPDATE threads SET findings_batch = ?1 WHERE id = ?2",
+            rusqlite::params![batch, thread_id],
+        )
     }
 
     /// Findings sent to `thread_id` that it never got go back to open, to be sent again.

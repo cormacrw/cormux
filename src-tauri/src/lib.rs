@@ -32,6 +32,7 @@ mod pr_draft;
 mod process;
 mod process_tree;
 mod provisioning;
+mod quit_guard;
 mod remote;
 mod repos;
 mod review;
@@ -43,6 +44,7 @@ mod snapshot;
 mod stack;
 mod state;
 mod store;
+mod sync;
 mod teardown;
 mod terminal;
 mod thread_media;
@@ -51,6 +53,7 @@ mod time;
 mod timeline;
 mod transcript;
 mod turn;
+mod usage_log;
 mod window_activity;
 mod workspace_git;
 mod workspace_start;
@@ -106,6 +109,7 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             if let WindowEvent::Focused(focused) = event {
+                usage_log::session::focus_changed(*focused);
                 window_activity::focus_changed(window.app_handle(), *focused);
             }
             menu_bar::window_event(window, event);
@@ -127,6 +131,9 @@ pub fn run() {
             app.set_menu(menu::build(app.handle())?)?;
 
             app.manage(WindowActivity::new());
+            app.manage(quit_guard::QuitGuard::default());
+            #[cfg(target_os = "macos")]
+            quit_guard::install(app.handle());
             app.manage(Subscriptions::new());
             let state = AppState::new(
                 paths::DataDir::for_app(app.path().app_data_dir()?),
@@ -138,6 +145,7 @@ pub fn run() {
             state.diffs.start();
             state.engines.spawn_idle_reaper();
             app.manage(state.clone());
+            usage_log::session::started(&state.store);
 
             host_tools::start(&state);
             remote::start(&state);
@@ -184,11 +192,19 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building Cormux")
         .run(|app, event| match event {
-            RunEvent::ExitRequested { .. } => {
-                let state = app.state::<AppState>();
-                state.engines.kill_all();
-                state.process.stop_all();
+            // `app.exit`, as the menu-bar item's Quit calls it. One from the last window closing
+            // has no code: the window was asked first, and is gone by now.
+            RunEvent::ExitRequested { code, api, .. } => {
+                if code.is_some_and(|code| code != tauri::RESTART_EXIT_CODE)
+                    && quit_guard::holds(app)
+                {
+                    api.prevent_exit();
+                } else {
+                    quit_guard::shutdown(app);
+                }
             }
+            // Cmd+Q and the Dock's Quit end here without an `ExitRequested`.
+            RunEvent::Exit => quit_guard::shutdown(app),
             // A click on the dock icon, which is how the window comes back after closing it
             // with the runner on.
             #[cfg(target_os = "macos")]

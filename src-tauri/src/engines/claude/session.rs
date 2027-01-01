@@ -1,11 +1,6 @@
-use std::collections::HashMap;
-use std::path::PathBuf;
-use std::process::Stdio;
 use std::time::Duration;
 
 use serde_json::Value;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::sync::mpsc;
 use tokio::time::timeout;
 
@@ -18,121 +13,34 @@ use super::protocol::{
 };
 use crate::engines::EngineOutput;
 pub(crate) use crate::engines::ask_host;
-use crate::engines::child::stop_tree;
+use crate::engines::child::{ChildSpec, HANDSHAKE_TIMEOUT, JsonChild};
 use crate::engines::prompt::Prompt;
 use crate::error::{Error, Result};
 
-/// How long the CLI gets to answer the initialize handshake. Once a session is up there is
-/// no read timeout: Claude is silent between turns and while a long tool runs.
-const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(120);
-
-#[derive(Debug, Clone)]
-pub struct SpawnOptions {
-    /// Names the session in its log lines.
-    pub label: String,
-    pub binary: PathBuf,
-    pub args: Vec<String>,
-    pub cwd: Option<PathBuf>,
-    /// Replaces the app's environment when given.
-    pub env: Option<HashMap<String, String>>,
-    /// MCP servers the host answers itself, named in the initialize handshake.
-    pub sdk_servers: Vec<String>,
-}
-
-const LINE_BUFFER_KEEP: usize = 1024 * 1024;
-
 /// One long-lived `claude -p` process speaking NDJSON on stdin/stdout.
 pub struct ClaudeSession {
-    child: Child,
-    stdin: ChildStdin,
-    stdout: BufReader<ChildStdout>,
-    /// The line being read. It lives here, not in `next_event`, so a read cancelled by
-    /// `select!` keeps what it had and the next call finishes the same line.
-    pending: Vec<u8>,
+    child: JsonChild,
     next_request_id: u64,
 }
 
 impl ClaudeSession {
-    /// Starts the CLI and waits for it to take the initialize handshake. MCP messages it sends
+    /// Starts the CLI and waits for it to take the initialize handshake. `sdk_servers` are the
+    /// MCP servers the host answers itself, named in the handshake; MCP messages the CLI sends
     /// meanwhile go to the host through `host`.
     pub async fn spawn(
-        options: SpawnOptions,
+        mut spec: ChildSpec,
+        sdk_servers: Vec<String>,
         host: &mpsc::UnboundedSender<EngineOutput>,
     ) -> Result<Self> {
-        let mut command = Command::new(&options.binary);
-        command
-            .args(&options.args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true);
-        #[cfg(unix)]
-        {
-            command.process_group(0);
-        }
-        if let Some(vars) = &options.env {
-            command.env_clear();
-            for (key, value) in vars {
-                command.env(key, value);
-            }
-        }
-        command.env("CLAUDE_CODE_ENTRYPOINT", "sdk-ts");
-        if let Some(cwd) = &options.cwd {
-            command.current_dir(cwd);
-        }
-
-        let mut child = command.spawn().map_err(|error| match &options.cwd {
-            // The folder it starts in being gone fails the same way as the CLI missing.
-            Some(cwd) if !cwd.is_dir() => Error::Engine(format!(
-                "failed to start {}: its folder {} doesn't exist",
-                options.binary.display(),
-                cwd.display()
-            )),
-            _ => Error::Engine(format!(
-                "failed to spawn {}: {error}",
-                options.binary.display()
-            )),
-        })?;
-        let stdin = child
-            .stdin
-            .take()
-            .ok_or_else(|| Error::Engine("claude stdin missing".into()))?;
-        let stdout = child
-            .stdout
-            .take()
-            .ok_or_else(|| Error::Engine("claude stdout missing".into()))?;
-        if let Some(stderr) = child.stderr.take() {
-            let label = options.label.clone();
-            tokio::spawn(async move {
-                let mut reader = BufReader::new(stderr);
-                // Bytes, not `read_line`: one non-UTF-8 byte (from a hook or MCP server the
-                // CLI passes through) would error and stop the drain, and a CLI writing to a
-                // full, unread stderr pipe blocks.
-                let mut line = Vec::new();
-                loop {
-                    line.clear();
-                    match reader.read_until(b'\n', &mut line).await {
-                        Ok(0) | Err(_) => break,
-                        Ok(_) => log::warn!(
-                            "claude stderr ({label}): {}",
-                            String::from_utf8_lossy(&line).trim_end()
-                        ),
-                    }
-                }
-            });
-        }
-
+        spec.set.push(("CLAUDE_CODE_ENTRYPOINT", "sdk-ts"));
         let mut session = Self {
-            child,
-            stdin,
-            stdout: BufReader::new(stdout),
-            pending: Vec::new(),
+            child: JsonChild::spawn(spec)?,
             next_request_id: 1,
         };
 
         timeout(
             HANDSHAKE_TIMEOUT,
-            session.handshake_initialize(options.sdk_servers, host),
+            session.handshake_initialize(sdk_servers, host),
         )
         .await
         .map_err(|_| Error::Engine("timed out waiting for Claude to start".into()))??;
@@ -223,27 +131,12 @@ impl ClaudeSession {
             .await
     }
 
-    /// Cancel safe: `read_until` keeps partial reads in `pending`, so the pump can race this
-    /// against commands in `select!` without dropping half a line. `None` once stdout closes.
+    /// Cancel safe, so the pump can race this against commands in `select!` without dropping
+    /// half a line. `None` once stdout closes.
     pub async fn next_event(&mut self) -> Result<Option<Event>> {
-        loop {
-            let read = self
-                .stdout
-                .read_until(b'\n', &mut self.pending)
-                .await
-                .map_err(|error| Error::Engine(error.to_string()))?;
-            if read == 0 && self.pending.is_empty() {
-                return Ok(None);
-            }
-            let event = decode_line(&String::from_utf8_lossy(&self.pending));
-            // Kept between lines, but one huge payload doesn't stay allocated.
-            self.pending.clear();
-            self.pending.shrink_to(LINE_BUFFER_KEEP);
-            let Some(event) = event else {
-                continue;
-            };
-            return Ok(Some(event));
-        }
+        self.child
+            .read_with(|line| decode_line(&String::from_utf8_lossy(line)))
+            .await
     }
 
     #[cfg(test)]
@@ -257,9 +150,9 @@ impl ClaudeSession {
         }
     }
 
-    /// The CLI's pid, which is also its process group id (`process_group(0)`).
+    /// The CLI's pid, which is also its process group id.
     pub fn pid(&self) -> Option<u32> {
-        self.child.id()
+        self.child.pid()
     }
 
     /// The longest `shutdown` takes.
@@ -267,21 +160,11 @@ impl ClaudeSession {
 
     /// Stops the CLI and everything it started.
     pub async fn shutdown(&mut self) {
-        let _ = self.stdin.shutdown().await;
-        stop_tree(&mut self.child).await;
+        self.child.shutdown().await;
     }
 
     async fn write_message(&mut self, message: &StdinMessage) -> Result<()> {
-        let line = encode_line(message)?;
-        self.stdin
-            .write_all(line.as_bytes())
-            .await
-            .map_err(|error| Error::Engine(error.to_string()))?;
-        self.stdin
-            .flush()
-            .await
-            .map_err(|error| Error::Engine(error.to_string()))?;
-        Ok(())
+        self.child.write_line(&encode_line(message)?).await
     }
 
     fn alloc_request_id(&mut self, prefix: &str) -> String {
@@ -319,7 +202,7 @@ pub fn allow_input(input: Value) -> PermissionDecision {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Duration;
+    use std::path::PathBuf;
     use tokio::time::timeout;
 
     #[test]
@@ -346,15 +229,8 @@ sys.stdin.readline()
 
     #[tokio::test]
     async fn a_bad_line_mid_stream_does_not_end_the_session() {
-        let options = SpawnOptions {
-            label: "noisy".into(),
-            binary: PathBuf::from("python3"),
-            args: vec!["-c".into(), NOISY_CLI.into()],
-            cwd: None,
-            env: None,
-            sdk_servers: Vec::new(),
-        };
-        let mut session = ClaudeSession::spawn(options, &host()).await.unwrap();
+        let spec = python("noisy", vec!["-c".into(), NOISY_CLI.into()]);
+        let mut session = spawn(spec).await.unwrap();
 
         assert!(matches!(
             session.next_event().await.unwrap(),
@@ -383,19 +259,15 @@ sys.stdin.readline()
     async fn shutdown_stops_a_command_started_in_its_own_session() {
         let dir = tempfile::tempdir().unwrap();
         let pid_file = dir.path().join("pid");
-        let options = SpawnOptions {
-            label: "detaching".into(),
-            binary: PathBuf::from("python3"),
-            args: vec![
+        let spec = python(
+            "detaching",
+            vec![
                 "-c".into(),
                 DETACHING_CLI.into(),
                 pid_file.to_string_lossy().into_owned(),
             ],
-            cwd: None,
-            env: None,
-            sdk_servers: Vec::new(),
-        };
-        let mut session = ClaudeSession::spawn(options, &host()).await.unwrap();
+        );
+        let mut session = spawn(spec).await.unwrap();
         assert!(matches!(
             session.next_event().await.unwrap(),
             Some(Event::Result { .. })
@@ -424,17 +296,31 @@ sys.stdin.readline()
         assert!(!running(), "the detached command outlived the session");
     }
 
-    fn mock_python() -> SpawnOptions {
+    /// A CLI started where the tests run, in their environment.
+    fn cli(label: &str, binary: &str, args: Vec<String>) -> ChildSpec {
+        ChildSpec {
+            name: "claude",
+            label: label.into(),
+            binary: PathBuf::from(binary),
+            args,
+            cwd: std::env::current_dir().unwrap(),
+            env: None,
+            set: Vec::new(),
+        }
+    }
+
+    fn python(label: &str, args: Vec<String>) -> ChildSpec {
+        cli(label, "python3", args)
+    }
+
+    fn mock_python() -> ChildSpec {
         let script =
             PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/engines/claude/mock_claude.py");
-        SpawnOptions {
-            label: "mock".into(),
-            binary: PathBuf::from("python3"),
-            args: vec![script.to_string_lossy().into_owned()],
-            cwd: None,
-            env: None,
-            sdk_servers: Vec::new(),
-        }
+        python("mock", vec![script.to_string_lossy().into_owned()])
+    }
+
+    async fn spawn(spec: ChildSpec) -> Result<ClaudeSession> {
+        ClaudeSession::spawn(spec, Vec::new(), &host()).await
     }
 
     fn host() -> mpsc::UnboundedSender<EngineOutput> {
@@ -443,7 +329,7 @@ sys.stdin.readline()
 
     #[tokio::test]
     async fn spawn_mock_cli_covers_control_protocol() {
-        let mut session = ClaudeSession::spawn(mock_python(), &host()).await.unwrap();
+        let mut session = spawn(mock_python()).await.unwrap();
 
         assert_eq!(
             session.next_event().await.unwrap(),
@@ -507,19 +393,15 @@ sys.stdin.readline()
                 ..Default::default()
             });
             args.extend(extra.iter().map(|arg| arg.to_string()));
-            SpawnOptions {
-                label: "live".into(),
-                binary: PathBuf::from("claude"),
-                args,
-                cwd: Some(cwd.clone()),
-                env: None,
-                sdk_servers: Vec::new(),
+            ChildSpec {
+                cwd: cwd.clone(),
+                ..cli("live", "claude", args)
             }
         };
-        let mut session = ClaudeSession::spawn(
-            live(None, &["--max-turns", "4", "--permission-mode", "plan"]),
-            &host(),
-        )
+        let mut session = spawn(live(
+            None,
+            &["--max-turns", "4", "--permission-mode", "plan"],
+        ))
         .await
         .expect("spawn claude");
 
@@ -581,12 +463,9 @@ sys.stdin.readline()
         let session_id = session_id.unwrap_or_else(|| "unknown".into());
         session.shutdown().await;
 
-        let mut resumed = ClaudeSession::spawn(
-            live(Some(session_id.clone()), &["--max-turns", "1"]),
-            &host(),
-        )
-        .await
-        .unwrap();
+        let mut resumed = spawn(live(Some(session_id.clone()), &["--max-turns", "1"]))
+            .await
+            .unwrap();
         eprintln!("resumed {session_id}");
         resumed
             .send_user("Reply with exactly the word resumed. Do not use tools.")

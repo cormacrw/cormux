@@ -5,6 +5,7 @@
   import {
     filterCommands,
     groupFilteredCommands,
+    idleCommandGroups,
     matchedReference,
   } from '$lib/command-palette/filter'
   import { buildPaletteCommands } from '$lib/command-palette/registry'
@@ -18,6 +19,7 @@
   import GitBranch from '@lucide/svelte/icons/git-branch'
   import Kanban from '@lucide/svelte/icons/square-kanban'
   import MessageSquare from '@lucide/svelte/icons/message-square'
+  import ChartColumn from '@lucide/svelte/icons/chart-column'
   import Play from '@lucide/svelte/icons/play'
   import RotateCw from '@lucide/svelte/icons/rotate-cw'
   import Search from '@lucide/svelte/icons/search'
@@ -35,6 +37,7 @@
     sprint: Kanban,
     stop: Square,
     thread: MessageSquare,
+    usage: ChartColumn,
     workspace: GitBranch,
   }
 
@@ -45,7 +48,11 @@
 
   const allCommands = $derived(buildPaletteCommands())
   const filtered = $derived(filterCommands(allCommands, query))
-  const grouped = $derived(groupFilteredCommands(filtered))
+  const grouped = $derived(
+    query.trim()
+      ? groupFilteredCommands(filtered)
+      : idleCommandGroups(allCommands),
+  )
 
   function onSelect(command: PaletteCommand) {
     // Picking a bang completes it, the same as typing its name: words can follow.
@@ -136,7 +143,7 @@
           </span>
         </Command.Item>
       </Command.Group>
-    {:else if filtered.length === 0}
+    {:else if grouped.length === 0}
       <div
         class="px-3 py-6 text-center text-sm text-muted-foreground"
         role="presentation"

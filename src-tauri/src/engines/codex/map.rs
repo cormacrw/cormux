@@ -3,43 +3,14 @@
 
 use serde_json::Value;
 
+use crate::engines::TurnTokens;
 use crate::engines::events::{
     AgentEvent, EditVerb, PlanStep, PlanStepStatus, ToolCallStatus, ToolRole,
 };
-use crate::engines::words::{humanize, output_tail};
+pub use crate::engines::tool_use::ToolUse;
+use crate::engines::tool_use::text;
+use crate::engines::words::output_tail;
 use crate::model::{AgentQuestion, QuestionOption, StopReason};
-
-/// A tool call as the thread shows it.
-#[derive(Debug, Clone, PartialEq)]
-pub struct ToolUse {
-    pub role: ToolRole,
-    /// The command for a shell call, otherwise the tool as words.
-    pub title: String,
-    pub detail: Option<String>,
-    pub locations: Vec<String>,
-}
-
-impl ToolUse {
-    /// What a permission request names: the command, or the file a change would touch.
-    pub fn asks_about(&self) -> Option<String> {
-        match &self.role {
-            ToolRole::Command { command, .. } => (!command.is_empty()).then(|| command.clone()),
-            _ => self.locations.first().cloned(),
-        }
-    }
-
-    /// The tool as words, for a permission card.
-    pub fn name(&self) -> String {
-        match &self.role {
-            ToolRole::Command { .. } => "Shell".into(),
-            _ => self.title.clone(),
-        }
-    }
-}
-
-fn text<'a>(value: &'a Value, key: &str) -> &'a str {
-    value.get(key).and_then(Value::as_str).unwrap_or_default()
-}
 
 /// The item as a tool call, for the items that are one. Messages, reasoning and the user's own
 /// prompt aren't. `host_server` names the server the host's own tools are shown under.
@@ -58,8 +29,8 @@ pub fn tool_use(item: &Value, host_server: &str) -> Option<ToolUse> {
             item.get("commandActions").and_then(Value::as_array),
         ),
         "fileChange" => file_change_use(item.get("changes").and_then(Value::as_array)),
-        "mcpToolCall" => mcp_use(text(item, "server"), text(item, "tool")),
-        "dynamicToolCall" => mcp_use(host_server, text(item, "tool")),
+        "mcpToolCall" => ToolUse::mcp(text(item, "server"), text(item, "tool")),
+        "dynamicToolCall" => ToolUse::mcp(host_server, text(item, "tool")),
         "webSearch" => {
             let query = text(item, "query");
             named(
@@ -90,16 +61,6 @@ pub fn tool_use(item: &Value, host_server: &str) -> Option<ToolUse> {
 
 fn first_line(text: &str) -> String {
     text.lines().next().unwrap_or_default().trim().to_string()
-}
-
-fn mcp_use(server: &str, tool: &str) -> ToolUse {
-    let (server, action) = (humanize(server), humanize(tool));
-    ToolUse {
-        title: format!("{server}: {action}"),
-        role: ToolRole::Mcp { server, action },
-        detail: None,
-        locations: Vec::new(),
-    }
 }
 
 /// Codex has no read or search tool: it runs shell commands, and says what the ones it
@@ -262,11 +223,7 @@ pub fn plan(params: &Value) -> AgentEvent {
             .flatten()
             .map(|step| PlanStep {
                 content: text(step, "step").to_string(),
-                status: match text(step, "status") {
-                    "inProgress" => PlanStepStatus::InProgress,
-                    "completed" => PlanStepStatus::Completed,
-                    _ => PlanStepStatus::Pending,
-                },
+                status: PlanStepStatus::of(text(step, "status")),
             })
             .collect(),
     }
@@ -282,6 +239,28 @@ pub fn usage(params: &Value) -> Option<(u64, u64)> {
         .and_then(Value::as_u64)
         .unwrap_or(0);
     Some((used, window))
+}
+
+/// `thread/tokenUsage/updated`'s running total for the session, and the running total from
+/// before the model call it reports, so a turn's spend is the first's `before` to the last's
+/// `total` even on a resumed session. Codex counts cached input inside `inputTokens`.
+pub fn spent(params: &Value) -> Option<(TurnTokens, TurnTokens)> {
+    let usage = params.get("tokenUsage")?;
+    let tokens = |at: &str| -> Option<TurnTokens> {
+        let counts = usage.get(at)?;
+        let count = |key: &str| counts.get(key).and_then(Value::as_u64).unwrap_or(0);
+        let cached = count("cachedInputTokens");
+        Some(TurnTokens {
+            input: count("inputTokens").saturating_sub(cached),
+            output: count("outputTokens"),
+            cache_read: cached,
+            cache_write: 0,
+            reasoning: count("reasoningOutputTokens"),
+        })
+    };
+    let total = tokens("total")?;
+    let before = total.since(tokens("last").unwrap_or_default());
+    Some((before, total))
 }
 
 /// How a `turn/completed` says its turn ended.
@@ -471,5 +450,37 @@ mod tests {
         }});
         assert_eq!(usage(&params), Some((12003, 258400)));
         assert_eq!(usage(&json!({})), None);
+    }
+
+    #[test]
+    fn a_token_update_gives_the_running_total_before_and_after_its_call() {
+        let params = json!({ "tokenUsage": {
+            "total": { "inputTokens": 900, "cachedInputTokens": 600, "outputTokens": 120,
+                       "reasoningOutputTokens": 40, "totalTokens": 1020 },
+            "last": { "inputTokens": 300, "cachedInputTokens": 200, "outputTokens": 20,
+                      "reasoningOutputTokens": 5, "totalTokens": 320 },
+        }});
+        let (before, total) = spent(&params).unwrap();
+        assert_eq!(
+            total,
+            TurnTokens {
+                input: 300,
+                output: 120,
+                cache_read: 600,
+                cache_write: 0,
+                reasoning: 40
+            }
+        );
+        assert_eq!(
+            total.since(before),
+            TurnTokens {
+                input: 100,
+                output: 20,
+                cache_read: 200,
+                cache_write: 0,
+                reasoning: 5
+            }
+        );
+        assert_eq!(spent(&json!({})), None);
     }
 }

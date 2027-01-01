@@ -18,6 +18,7 @@
   import { flip } from 'svelte/animate'
   import { fade, fly, slide } from 'svelte/transition'
   import ChevronRight from '@lucide/svelte/icons/chevron-right'
+  import ChartColumn from '@lucide/svelte/icons/chart-column'
   import Cpu from '@lucide/svelte/icons/cpu'
   import Kanban from '@lucide/svelte/icons/square-kanban'
   import Sparkle from '@lucide/svelte/icons/sparkle'
@@ -99,6 +100,44 @@
   {/each}
 {/snippet}
 
+<!-- A section that stays folded away until asked for: its heading is the toggle. -->
+{#snippet folded(
+  key: string,
+  title: string,
+  items: ThreadListRowItem[],
+  open: boolean,
+  toggle: () => void,
+)}
+  <button
+    type="button"
+    class="mt-3 flex items-center gap-1 rounded-md px-2 py-1.5 text-left text-[11px] font-semibold text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+    id="side-{key}-label"
+    aria-expanded={open}
+    data-od-id="{key}-toggle"
+    onclick={toggle}
+  >
+    <ChevronRight
+      class={cn(
+        'size-3 shrink-0 transition-transform duration-(--dur-fast)',
+        open && 'rotate-90',
+      )}
+      aria-hidden="true"
+    />
+    <span class="flex-1">{title}</span>
+    <span class="font-mono tracking-normal normal-case">{items.length}</span>
+  </button>
+  {#if open}
+    <ul
+      class="grid list-none gap-1 p-0"
+      aria-labelledby="side-{key}-label"
+      data-od-id="{key}-list"
+      transition:slide={{ duration: motionMs(200), easing: cubicOut }}
+    >
+      {@render rows(items)}
+    </ul>
+  {/if}
+{/snippet}
+
 <nav
   class="sidebar-nav grid h-full min-h-0 grid-rows-[auto_auto_minmax(0,1fr)_auto] px-3.5 pb-3.5"
   aria-label="Sidebar"
@@ -161,6 +200,17 @@
         {/if}
       </Button>
     {/if}
+
+    <Button
+      variant="ghost"
+      class="h-[30px] w-full justify-start gap-2 px-2 text-sm font-normal text-muted-foreground hover:text-foreground aria-[current=page]:bg-sidebar-accent aria-[current=page]:text-sidebar-foreground"
+      aria-current={nav.view === 'usage' ? 'page' : undefined}
+      data-od-id="nav-usage"
+      onclick={() => navigate({ view: 'usage' })}
+    >
+      <ChartColumn class="size-4 shrink-0 opacity-80" aria-hidden="true" />
+      <span class="flex-1 text-left">Usage</span>
+    </Button>
   </div>
 
   <ScrollArea.Root class="sidebar-scroll -mx-2 min-h-0 flex-1 px-2">
@@ -187,68 +237,22 @@
         </ul>
       {/if}
       {#if workingRows.length > 0}
-        <button
-          type="button"
-          class="mt-3 flex items-center gap-1 rounded-md px-2 py-1.5 text-left text-[11px] font-semibold text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
-          id="side-working-label"
-          aria-expanded={workingOpen}
-          data-od-id="working-toggle"
-          onclick={toggleWorking}
-        >
-          <ChevronRight
-            class={cn(
-              'size-3 shrink-0 transition-transform duration-(--dur-fast)',
-              workingOpen && 'rotate-90',
-            )}
-            aria-hidden="true"
-          />
-          <span class="flex-1">Working</span>
-          <span class="font-mono tracking-normal normal-case"
-            >{workingRows.length}</span
-          >
-        </button>
-        {#if workingOpen}
-          <ul
-            class="grid list-none gap-1 p-0"
-            aria-labelledby="side-working-label"
-            data-od-id="working-list"
-            transition:slide={{ duration: motionMs(200), easing: cubicOut }}
-          >
-            {@render rows(workingRows)}
-          </ul>
-        {/if}
+        {@render folded(
+          'working',
+          'Working',
+          workingRows,
+          workingOpen,
+          toggleWorking,
+        )}
       {/if}
       {#if snoozedRows.length > 0}
-        <button
-          type="button"
-          class="mt-3 flex items-center gap-1 rounded-md px-2 py-1.5 text-left text-[11px] font-semibold text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
-          id="side-snoozed-label"
-          aria-expanded={snoozedOpen}
-          data-od-id="snoozed-toggle"
-          onclick={toggleSnoozed}
-        >
-          <ChevronRight
-            class={cn(
-              'size-3 shrink-0 transition-transform duration-(--dur-fast)',
-              snoozedOpen && 'rotate-90',
-            )}
-            aria-hidden="true"
-          />
-          <span class="flex-1">Snoozed</span>
-          <span class="font-mono tracking-normal normal-case"
-            >{snoozedRows.length}</span
-          >
-        </button>
-        {#if snoozedOpen}
-          <ul
-            class="grid list-none gap-1 p-0"
-            aria-labelledby="side-snoozed-label"
-            data-od-id="snoozed-list"
-            transition:slide={{ duration: motionMs(200), easing: cubicOut }}
-          >
-            {@render rows(snoozedRows)}
-          </ul>
-        {/if}
+        {@render folded(
+          'snoozed',
+          'Snoozed',
+          snoozedRows,
+          snoozedOpen,
+          toggleSnoozed,
+        )}
       {/if}
     </div>
   </ScrollArea.Root>

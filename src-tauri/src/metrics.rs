@@ -6,6 +6,7 @@ use specta::Type;
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 
 use crate::error::{Error, Result};
+use crate::process_tree::children_by_parent;
 use crate::state::AppState;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -55,19 +56,6 @@ impl Metrics {
         }
         Ok(sample)
     }
-}
-
-fn children_by_parent(system: &System) -> HashMap<u32, Vec<u32>> {
-    let mut children = HashMap::<u32, Vec<u32>>::new();
-    for (pid, process) in system.processes() {
-        if let Some(parent) = process.parent() {
-            children
-                .entry(parent.as_u32())
-                .or_default()
-                .push(pid.as_u32());
-        }
-    }
-    children
 }
 
 fn tree_memory(system: &System, children: &HashMap<u32, Vec<u32>>, root: u32) -> u64 {

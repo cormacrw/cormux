@@ -34,15 +34,23 @@ test('Mode setting overrides the system theme and persists', async ({
   await expect(html).toHaveClass(/\bdark\b/)
 })
 
-function primary(page: Page) {
-  return page.evaluate(() =>
-    getComputedStyle(document.documentElement)
-      .getPropertyValue('--primary')
-      .trim(),
-  )
+function cssVar(page: Page, name: string) {
+  // Resolved through a probe, so var() chains come back as the colour they end at.
+  return page.evaluate((name) => {
+    const probe = document.createElement('div')
+    probe.style.color = `var(${name})`
+    document.body.append(probe)
+    const value = getComputedStyle(probe).color
+    probe.remove()
+    return value
+  }, name)
 }
 
-test('colour theme and font sizes apply and persist', async ({ page }) => {
+function primary(page: Page) {
+  return cssVar(page, '--primary')
+}
+
+test('accent and font sizes apply and persist', async ({ page }) => {
   await page.goto('/')
   const html = page.locator('html')
   const mono = page.locator('.font-mono').first()
@@ -54,21 +62,24 @@ test('colour theme and font sizes apply and persist', async ({ page }) => {
       ),
     )
     .toBe(true)
-  // Blue is the default theme.
-  await expect(html).toHaveAttribute('data-palette', 'blue')
+  // Blue is the default accent.
   const blue = await primary(page)
+  const ring = await cssVar(page, '--ring')
+  const glass = await cssVar(page, '--background')
 
   const panel = await openAppearance(page)
-  const themes = panel.getByRole('radiogroup', { name: 'Theme' })
-  await expect(themes.getByRole('radio', { name: 'Blue' })).toBeChecked()
-  await themes.getByRole('radio', { name: 'Violet' }).click()
-  await expect(html).toHaveAttribute('data-palette', 'violet')
+  const accents = panel.getByRole('radiogroup', { name: 'Accent' })
+  await expect(accents.getByRole('radio', { name: 'Blue' })).toBeChecked()
+  await accents.getByRole('radio', { name: 'Violet' }).click()
   await expect.poll(() => primary(page)).not.toBe(blue)
   const violet = await primary(page)
+  // The accent is the buttons and the aurora only: focus rings and the glass stay put.
+  expect(await cssVar(page, '--ring')).toBe(ring)
+  expect(await cssVar(page, '--background')).toBe(glass)
 
-  await themes.getByRole('radio', { name: 'Neutral' }).click()
-  await expect(html).not.toHaveAttribute('data-palette', /.*/)
-  await themes.getByRole('radio', { name: 'Violet' }).click()
+  await accents.getByRole('radio', { name: 'Orange' }).click()
+  await expect.poll(() => primary(page)).not.toBe(violet)
+  await accents.getByRole('radio', { name: 'Violet' }).click()
 
   await panel.getByLabel('UI font size').click()
   await page.getByRole('option', { name: '18px' }).click()
@@ -85,7 +96,6 @@ test('colour theme and font sizes apply and persist', async ({ page }) => {
   await expect(mono).toHaveCSS('font-family', /Geist Mono Variable/)
 
   await page.reload()
-  await expect(html).toHaveAttribute('data-palette', 'violet')
   await expect.poll(() => primary(page)).toBe(violet)
   await expect(html).toHaveCSS('font-size', '18px')
   expect(
@@ -99,24 +109,35 @@ test('colour theme and font sizes apply and persist', async ({ page }) => {
   )
 })
 
-test('the wordmark shows behind the glass and can be turned off', async ({
+test('the aurora sits behind the glass and out of the way', async ({
   page,
 }) => {
   await page.goto('/')
-  const wordmark = page.locator('[data-od-id="wordmark"]')
-  await expect(wordmark).toBeAttached()
-  // Faint, and never in the way of clicks.
+  await expect(page.locator('[data-od-id="aurora"]')).toBeAttached()
   await expect(page.locator('[data-od-id="backdrop"]')).toHaveCSS(
     'pointer-events',
     'none',
   )
+  // The watermark it replaced is gone, and so is its switch.
+  await expect(page.locator('[data-od-id="wordmark"]')).toHaveCount(0)
+  const panel = await openAppearance(page)
+  await expect(
+    panel.getByRole('switch', { name: 'Show wordmark' }),
+  ).toHaveCount(0)
+})
 
-  const toggle = (await openAppearance(page)).getByRole('switch', {
-    name: 'Show wordmark',
+test('a colour theme saved before accents carries over to its accent', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem('seeded')) {
+      sessionStorage.setItem('seeded', '1')
+      localStorage.setItem('cormux-theme', 'teal')
+    }
   })
-  await expect(toggle).toBeChecked()
-  await toggle.click()
-  await expect(wordmark).not.toBeAttached()
-  await page.reload()
-  await expect(wordmark).not.toBeAttached()
+  await page.goto('/')
+  const accents = (await openAppearance(page)).getByRole('radiogroup', {
+    name: 'Accent',
+  })
+  await expect(accents.getByRole('radio', { name: 'Teal' })).toBeChecked()
 })

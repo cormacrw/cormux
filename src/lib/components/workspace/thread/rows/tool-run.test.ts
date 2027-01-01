@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import type { TimelineStep, ToolRole, TranscriptEvent } from '$lib/ipc/bindings'
+import { commandRole as command } from '$lib/thread/fixtures'
 import { TimelineBuilder } from '$lib/thread/timeline/builder'
 import type { RunStep, TimelineItem } from '$lib/thread/timeline-types'
 import { stepIcon } from './step-icons'
 import {
-  agentState,
   iconTone,
   newChips,
   runCollapses,
-  segmentSteps,
   stepChips,
+  stepStatus,
   toolIcon,
 } from './tool-run'
 
@@ -40,12 +40,6 @@ const call = (
   locations: [],
   detail: null,
   parent_id: parent ?? null,
-})
-
-const command = (text: string): ToolRole => ({
-  kind: 'command',
-  command: text,
-  description: null,
 })
 
 const autoApproved: TranscriptEvent = {
@@ -97,14 +91,11 @@ describe('core step icons', () => {
     )
   })
 
-  it('draws a step among tool steps with its icon, standing out', () => {
+  it('draws a step among tool steps with its icon, like the tools around it', () => {
     const steps = stepsOf(call('r', { kind: 'read' }), step(findingsFixed))
     expect(toolIcon(steps[1]!)).toBe('check')
-    expect(segmentSteps(steps).map((segment) => segment.quiet)).toEqual([
-      true,
-      false,
-    ])
-    expect(iconTone(steps[1]!)).toBe('text-success')
+    expect(iconTone(steps[1]!, false)).toBe(iconTone(steps[0]!, false))
+    expect(stepStatus(steps[1]!, false)).toBe('')
   })
 })
 
@@ -122,23 +113,32 @@ describe('tool step looks', () => {
     expect(iconOf({ kind: 'edit', verb: 'Edited' })).toBe('pencil')
   })
 
-  it('splits a run into quiet lines and steps that stand out', () => {
-    const steps = stepsOf(
-      call('a', { kind: 'read' }),
-      call('b', { kind: 'search' }),
-      call('c', { kind: 'other', name: 'Todo' }),
-      call('d', { kind: 'read' }),
+  it('gives MCP and other tools their own icons, not a terminal', () => {
+    expect(iconOf({ kind: 'mcp', server: 'Linear', action: 'create' })).toBe(
+      'plug',
     )
-    expect(
-      segmentSteps(steps).map((segment) => [
-        segment.quiet,
-        segment.steps.map((one) => one.id),
-      ]),
-    ).toEqual([
-      [true, ['a', 'b']],
-      [false, ['c']],
-      [true, ['d']],
-    ])
+    expect(iconOf({ kind: 'other', name: 'Todo' })).toBe('wrench')
+  })
+})
+
+describe('step status', () => {
+  it('marks any step that failed, not just agents', () => {
+    const [read] = stepsOf(call('r', { kind: 'read' }, 'failed'))
+    expect(stepStatus(read!, false)).toBe('failed')
+    expect(iconTone(read!, false)).toBe('text-destructive')
+  })
+
+  it('shows a tool running only while its run is live', () => {
+    const [ran] = stepsOf(call('c', command('pnpm build'), 'inProgress'))
+    expect(stepStatus(ran!, true)).toBe('running')
+    expect(iconTone(ran!, true)).toBe('animate-pulse text-primary')
+    // A call the engine never closed out, in a turn long over.
+    expect(stepStatus(ran!, false)).toBe('')
+  })
+
+  it('draws an edit in the accent', () => {
+    const [edit] = stepsOf(call('e', { kind: 'edit', verb: 'Edited' }))
+    expect(iconTone(edit!, false)).toBe('text-primary')
   })
 })
 
@@ -184,11 +184,11 @@ describe('agent steps', () => {
       call('a', agent, 'inProgress'),
       call('c1', { kind: 'read' }, 'completed', 'a'),
     )
-    expect(agentState(running!)).toBe('running · 1 step')
-    expect(iconTone(running!)).toBe('animate-pulse text-primary')
+    expect(stepStatus(running!, false)).toBe('running · 1 step')
+    expect(iconTone(running!, false)).toBe('animate-pulse text-primary')
     const [failed] = stepsOf(call('a', agent, 'failed'))
-    expect(agentState(failed!)).toBe('failed')
-    expect(iconTone(failed!)).toBe('text-destructive')
+    expect(stepStatus(failed!, false)).toBe('failed')
+    expect(iconTone(failed!, false)).toBe('text-destructive')
   })
 
   it('keep a long run open while an agent in it works', () => {

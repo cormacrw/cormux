@@ -102,7 +102,20 @@
   const onUnpushedKeydown = onModEnter(() => {
     if (unpushed) void removeBranch(unpushed, true)
   })
+
+  const LIST =
+    'divide-y divide-border overflow-hidden rounded-xl border border-border bg-card'
 </script>
+
+{#snippet sectionHead(id: string, title: string, count: number)}
+  <div class="flex items-center gap-2">
+    <h2 {id} class="text-sm font-medium tracking-tight">{title}</h2>
+    <span
+      class="rounded-full border border-border bg-muted/50 px-2 py-0.5 font-mono text-xs text-muted-foreground"
+      >{count}</span
+    >
+  </div>
+{/snippet}
 
 <div
   class="view-repo flex min-h-0 flex-1 flex-col overflow-y-auto"
@@ -156,23 +169,17 @@
       </header>
 
       <section class="grid gap-3" aria-labelledby="repo-workspaces">
-        <div class="flex items-center gap-2">
-          <h2 id="repo-workspaces" class="text-sm font-medium tracking-tight">
-            Workspaces
-          </h2>
-          <span
-            class="rounded-full border border-border bg-muted/50 px-2 py-0.5 font-mono text-xs text-muted-foreground"
-            >{repoWorkspaces.length}</span
-          >
-        </div>
+        {@render sectionHead(
+          'repo-workspaces',
+          'Workspaces',
+          repoWorkspaces.length,
+        )}
         {#if repoWorkspaces.length === 0}
           <p class="text-sm text-muted-foreground">
             No workspaces for this repo yet.
           </p>
         {:else}
-          <ul
-            class="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card"
-          >
+          <ul class={LIST}>
             {#each repoWorkspaces as row (row.id)}
               {@const status = row.activityText}
               <li>
@@ -212,15 +219,11 @@
       </section>
 
       <section class="grid gap-3" aria-labelledby="repo-branches">
-        <div class="flex items-center gap-2">
-          <h2 id="repo-branches" class="text-sm font-medium tracking-tight">
-            Local branches
-          </h2>
-          <span
-            class="rounded-full border border-border bg-muted/50 px-2 py-0.5 font-mono text-xs text-muted-foreground"
-            >{branches.length}</span
-          >
-        </div>
+        {@render sectionHead(
+          'repo-branches',
+          'Local branches',
+          branches.length,
+        )}
         {#if loading}
           <p class="text-sm text-muted-foreground">Reading branches…</p>
         {:else if loadError}
@@ -228,9 +231,7 @@
         {:else if branches.length === 0}
           <p class="text-sm text-muted-foreground">No local branches.</p>
         {:else}
-          <ul
-            class="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card"
-          >
+          <ul class={LIST}>
             {#each branches as branch (branch.name)}
               {@const reason = branch.hold && branchHoldLabel(branch.hold)}
               {@const pr = prs.forBranch(repo.id, branch.name)}
@@ -299,18 +300,12 @@
 
       {#if repoScratches.length > 0}
         <section class="grid gap-3" aria-labelledby="repo-scratches">
-          <div class="flex items-center gap-2">
-            <h2 id="repo-scratches" class="text-sm font-medium tracking-tight">
-              Scratches
-            </h2>
-            <span
-              class="rounded-full border border-border bg-muted/50 px-2 py-0.5 font-mono text-xs text-muted-foreground"
-              >{repoScratches.length}</span
-            >
-          </div>
-          <ul
-            class="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card"
-          >
+          {@render sectionHead(
+            'repo-scratches',
+            'Scratches',
+            repoScratches.length,
+          )}
+          <ul class={LIST}>
             {#each repoScratches as scratch (scratch.id)}
               <li>
                 <button

@@ -1,20 +1,21 @@
 /**
- * Where Backdrop's wordmark sits. It sinks out of view while a conversation is on screen,
- * which the thread on screen reports, and comes back with the greeting. It only animates
- * the move when one is asked for: a first prompt sent, or a conversation cleared.
+ * How far forward Backdrop's aurora is. It steps back (dims) while a conversation is on
+ * screen, which the thread on screen reports, and comes forward again with the greeting.
+ * It only animates the change when one is asked for: a first prompt sent, or a
+ * conversation cleared.
  */
 
-/** The glide's two moves; Backdrop's CSS takes them from here. */
+/** The glide's two moves, forward and back; Backdrop's CSS takes them from here. */
 export const GLIDE_RISE_MS = 1200
 export const GLIDE_FALL_MS = 420
 const GLIDE_MS = Math.max(GLIDE_RISE_MS, GLIDE_FALL_MS)
 
-class WordmarkState {
+class SceneState {
   /** The thread on screen shows a conversation rather than its greeting. */
   private conversationShowing = $state(false)
-  /** A new session is on its way: rise now rather than once its greeting lands. */
+  /** A new session is on its way: come forward now rather than once its greeting lands. */
   private risingEarly = $state(false)
-  /** The wordmark animates to its new place instead of jumping there. */
+  /** The aurora animates to its new level instead of jumping there. */
   gliding = $state(false)
   private glideTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -35,7 +36,7 @@ class WordmarkState {
     }, GLIDE_MS)
   }
 
-  /** Glides back up ahead of a conversation being cleared; returns the undo for when it isn't. */
+  /** Comes forward ahead of a conversation being cleared; returns the undo for when it isn't. */
   riseEarly(): () => void {
     this.glide()
     this.risingEarly = true
@@ -53,4 +54,4 @@ class WordmarkState {
   }
 }
 
-export const wordmark = new WordmarkState()
+export const scene = new SceneState()

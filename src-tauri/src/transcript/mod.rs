@@ -429,10 +429,7 @@ impl Transcript {
     }
 
     fn current_conversation(&self, thread_id: &str) -> String {
-        let mut current = self
-            .current
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let mut current = crate::sync::lock(&self.current);
         if let Some(id) = current.get(thread_id) {
             return id.clone();
         }
@@ -453,10 +450,7 @@ impl Transcript {
         let event = event.into();
         let saved = self.save(thread_id, &event);
         if event.begins_conversation() {
-            self.current
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
-                .remove(thread_id);
+            crate::sync::lock(&self.current).remove(thread_id);
         }
         self.publish(
             thread_id,
@@ -517,10 +511,7 @@ impl Transcript {
 
     /// Everything appended or signalled to the thread from now on.
     pub fn subscribe(&self, thread_id: &str) -> broadcast::Receiver<StreamedEvent> {
-        let mut streams = self
-            .streams
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let mut streams = crate::sync::lock(&self.streams);
         streams
             .entry(thread_id.to_string())
             .or_insert_with(|| broadcast::channel(STREAM_CAP).0)
@@ -537,10 +528,7 @@ impl Transcript {
     }
 
     fn publish(&self, thread_id: &str, event: StreamedEvent) {
-        let mut streams = self
-            .streams
-            .lock()
-            .unwrap_or_else(|error| error.into_inner());
+        let mut streams = crate::sync::lock(&self.streams);
         let Some(stream) = streams.get(thread_id) else {
             return;
         };

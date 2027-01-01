@@ -56,6 +56,14 @@ impl Store {
         f(&conn)
     }
 
+    /// Runs one statement that writes, for the callers that don't need the changed count.
+    pub(crate) fn execute(&self, sql: &str, params: impl rusqlite::Params) -> Result<()> {
+        self.with_conn(|conn| {
+            conn.execute(sql, params)?;
+            Ok(())
+        })
+    }
+
     /// Like `with_conn`, inside a transaction that commits only if `f` succeeds, so a write
     /// of several statements lands whole or not at all.
     pub(crate) fn with_tx<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
@@ -89,14 +97,11 @@ impl Store {
     }
 
     pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {
-        self.with_conn(|conn| {
-            conn.execute(
-                "INSERT INTO settings (key, value) VALUES (?1, ?2)
+        self.execute(
+            "INSERT INTO settings (key, value) VALUES (?1, ?2)
                  ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                rusqlite::params![key, value],
-            )?;
-            Ok(())
-        })
+            rusqlite::params![key, value],
+        )
     }
 
     pub fn set_settings(&self, rows: &[(&str, String)]) -> Result<()> {
@@ -114,10 +119,12 @@ impl Store {
 
     pub fn get_setting(&self, key: &str) -> Result<Option<String>> {
         self.with_read(|conn| {
-            Ok(conn
-                .prepare_cached("SELECT value FROM settings WHERE key = ?1")?
-                .query_row([key], |row| row.get(0))
-                .optional()?)
+            query_one(
+                conn,
+                "SELECT value FROM settings WHERE key = ?1",
+                [key],
+                |row| row.get(0),
+            )
         })
     }
 
@@ -127,10 +134,12 @@ impl Store {
 
     pub fn repo_by_id(&self, repo_id: &str) -> Result<Option<RepoRecord>> {
         self.with_read(|conn| {
-            Ok(conn
-                .prepare_cached(&format!("{REPO_COLUMNS} WHERE r.id = ?1"))?
-                .query_row([repo_id], row_to_repo)
-                .optional()?)
+            query_one(
+                conn,
+                &format!("{REPO_COLUMNS} WHERE r.id = ?1"),
+                [repo_id],
+                row_to_repo,
+            )
         })
     }
 
@@ -193,12 +202,19 @@ impl Store {
         })
     }
 
+    pub fn workspace(&self, workspace_id: &str) -> Result<WorkspaceRow> {
+        self.workspace_by_id(workspace_id)?
+            .ok_or_else(|| Error::unknown_workspace(workspace_id))
+    }
+
     pub fn workspace_by_id(&self, workspace_id: &str) -> Result<Option<WorkspaceRow>> {
         self.with_read(|conn| {
-            Ok(conn
-                .prepare_cached(&select_workspaces("workspaces", "WHERE w.id = ?1"))?
-                .query_row([workspace_id], row_to_workspace)
-                .optional()?)
+            query_one(
+                conn,
+                &select_workspaces("workspaces", "WHERE w.id = ?1"),
+                [workspace_id],
+                row_to_workspace,
+            )
         })
     }
 
@@ -208,6 +224,29 @@ impl Store {
 
     pub fn workspace_threads(&self) -> Result<Vec<ThreadRow>> {
         self.with_read(workspace_threads_in)
+    }
+
+    /// Every open thread with work to finish (see [`ThreadStatus::is_unfinished`]), scratches'
+    /// included, each with its workspace's name: what quitting would cut off.
+    pub fn unfinished_threads(&self) -> Result<Vec<(ThreadRow, String)>> {
+        let statuses = [
+            ThreadStatus::Running,
+            ThreadStatus::Provisioning,
+            ThreadStatus::Paused,
+        ];
+        debug_assert!(statuses.iter().all(|status| status.is_unfinished()));
+        self.with_read(|conn| {
+            let mut stmt = conn.prepare_cached(&format!(
+                "SELECT {}, w.name FROM threads t JOIN workspaces w ON w.id = t.workspace_id
+                 WHERE t.closed_at IS NULL AND t.status IN (?1, ?2, ?3)
+                 ORDER BY t.created_at, t.rowid",
+                thread_columns("t")
+            ))?;
+            let rows = stmt.query_map(statuses.map(ThreadStatus::as_str), |row| {
+                Ok((row_to_thread(row)?, row.get(THREAD_WIDTH)?))
+            })?;
+            Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+        })
     }
 
     /// Runs `f` in one read transaction, so a write landing midway can't hand back rows that
@@ -221,12 +260,10 @@ impl Store {
 
     pub fn threads_for_workspace(&self, workspace_id: &str) -> Result<Vec<ThreadRow>> {
         self.with_read(|conn| {
-            let mut stmt = conn.prepare_cached(&select_threads(
+            query_rows(conn, &select_threads(
                 "threads",
                 "WHERE t.workspace_id = ?1 AND t.closed_at IS NULL ORDER BY t.created_at, t.rowid",
-            ))?;
-            let rows = stmt.query_map([workspace_id], row_to_thread)?;
-            Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+            ), [workspace_id], row_to_thread)
         })
     }
 
@@ -236,84 +273,56 @@ impl Store {
         Ok(types::own_threads(&threads).first().copied().cloned())
     }
 
-    pub fn set_thread_session(&self, thread_id: &str, session_id: &str) -> Result<()> {
-        self.with_conn(|conn| {
-            conn.execute(
-                "UPDATE threads SET session_id = ?1 WHERE id = ?2",
-                rusqlite::params![session_id, thread_id],
-            )?;
-            Ok(())
+    /// One of the thread's text columns; `None` when it's unset or there's no such thread.
+    fn thread_text(&self, column: &'static str, thread_id: &str) -> Result<Option<String>> {
+        self.with_read(|conn| {
+            let sql = format!("SELECT {column} FROM threads WHERE id = ?1");
+            Ok(query_one(conn, &sql, [thread_id], |row| row.get(0))?.flatten())
         })
+    }
+
+    pub fn set_thread_session(&self, thread_id: &str, session_id: &str) -> Result<()> {
+        self.execute(
+            "UPDATE threads SET session_id = ?1 WHERE id = ?2",
+            rusqlite::params![session_id, thread_id],
+        )
     }
 
     /// Forgets the engine session so the next prompt starts a fresh one; the transcript stays.
     pub fn clear_thread_session(&self, thread_id: &str) -> Result<()> {
-        self.with_conn(|conn| {
-            conn.execute(
-                "UPDATE threads SET session_id = NULL, used_tokens = NULL, context_size = NULL
+        self.execute(
+            "UPDATE threads SET session_id = NULL, used_tokens = NULL, context_size = NULL
                  WHERE id = ?1",
-                [thread_id],
-            )?;
-            Ok(())
-        })
+            [thread_id],
+        )
     }
 
     pub fn thread_session(&self, thread_id: &str) -> Result<Option<String>> {
-        self.with_read(|conn| {
-            let mut stmt = conn.prepare_cached("SELECT session_id FROM threads WHERE id = ?1")?;
-            let mut rows = stmt.query([thread_id])?;
-            if let Some(row) = rows.next()? {
-                Ok(row.get(0)?)
-            } else {
-                Ok(None)
-            }
-        })
+        self.thread_text("session_id", thread_id)
     }
 
     /// The model the user picked for the thread; `None` means the engine's default.
     pub fn thread_model(&self, thread_id: &str) -> Result<Option<String>> {
-        self.with_read(|conn| {
-            let mut stmt = conn.prepare_cached("SELECT model FROM threads WHERE id = ?1")?;
-            let mut rows = stmt.query([thread_id])?;
-            if let Some(row) = rows.next()? {
-                Ok(row.get(0)?)
-            } else {
-                Ok(None)
-            }
-        })
+        self.thread_text("model", thread_id)
     }
 
     pub fn set_thread_model(&self, thread_id: &str, model: Option<&str>) -> Result<()> {
-        self.with_conn(|conn| {
-            conn.execute(
-                "UPDATE threads SET model = ?1 WHERE id = ?2",
-                rusqlite::params![model, thread_id],
-            )?;
-            Ok(())
-        })
+        self.execute(
+            "UPDATE threads SET model = ?1 WHERE id = ?2",
+            rusqlite::params![model, thread_id],
+        )
     }
 
     /// The effort level the user picked for the thread; `None` means the engine's default.
     pub fn thread_effort(&self, thread_id: &str) -> Result<Option<String>> {
-        self.with_read(|conn| {
-            let mut stmt = conn.prepare_cached("SELECT effort FROM threads WHERE id = ?1")?;
-            let mut rows = stmt.query([thread_id])?;
-            if let Some(row) = rows.next()? {
-                Ok(row.get(0)?)
-            } else {
-                Ok(None)
-            }
-        })
+        self.thread_text("effort", thread_id)
     }
 
     pub fn set_thread_effort(&self, thread_id: &str, effort: Option<&str>) -> Result<()> {
-        self.with_conn(|conn| {
-            conn.execute(
-                "UPDATE threads SET effort = ?1 WHERE id = ?2",
-                rusqlite::params![effort, thread_id],
-            )?;
-            Ok(())
-        })
+        self.execute(
+            "UPDATE threads SET effort = ?1 WHERE id = ?2",
+            rusqlite::params![effort, thread_id],
+        )
     }
 
     pub fn set_thread_usage(
@@ -323,13 +332,10 @@ impl Store {
         context_size: u64,
         cost_usd: Option<f64>,
     ) -> Result<()> {
-        self.with_conn(|conn| {
-            conn.execute(
-                "UPDATE threads SET used_tokens = ?1, context_size = ?2, cost_usd = ?3 WHERE id = ?4",
-                rusqlite::params![used_tokens as i64, context_size as i64, cost_usd, thread_id],
-            )?;
-            Ok(())
-        })
+        self.execute(
+            "UPDATE threads SET used_tokens = ?1, context_size = ?2, cost_usd = ?3 WHERE id = ?4",
+            rusqlite::params![used_tokens as i64, context_size as i64, cost_usd, thread_id],
+        )
     }
 
     #[cfg(test)]
@@ -340,10 +346,12 @@ impl Store {
     /// Any thread, including a scratch's.
     pub fn thread_by_id(&self, thread_id: &str) -> Result<Option<ThreadRow>> {
         self.with_read(|conn| {
-            Ok(conn
-                .prepare_cached(&select_threads("threads", "WHERE t.id = ?1"))?
-                .query_row([thread_id], row_to_thread)
-                .optional()?)
+            query_one(
+                conn,
+                &select_threads("threads", "WHERE t.id = ?1"),
+                [thread_id],
+                row_to_thread,
+            )
         })
     }
 }
@@ -558,9 +566,29 @@ pub(crate) fn query_all<T>(
     sql: &str,
     f: impl FnMut(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
 ) -> Result<Vec<T>> {
+    query_rows(conn, sql, [], f)
+}
+
+/// Every row `sql` selects for `params`.
+pub(crate) fn query_rows<T>(
+    conn: &Connection,
+    sql: &str,
+    params: impl rusqlite::Params,
+    f: impl FnMut(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
+) -> Result<Vec<T>> {
     let mut stmt = conn.prepare_cached(sql)?;
-    let rows = stmt.query_map([], f)?;
+    let rows = stmt.query_map(params, f)?;
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+}
+
+/// The one row `sql` selects for `params`, or `None` when there isn't one.
+pub(crate) fn query_one<T>(
+    conn: &Connection,
+    sql: &str,
+    params: impl rusqlite::Params,
+    f: impl FnOnce(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
+) -> Result<Option<T>> {
+    Ok(conn.prepare_cached(sql)?.query_row(params, f).optional()?)
 }
 
 pub(crate) fn settings_in(conn: &Connection) -> Result<Vec<(String, String)>> {
@@ -607,6 +635,39 @@ mod tests {
         assert_eq!(store.get_setting("k").unwrap().as_deref(), Some("v"));
         let refused = store.with_read(|conn| Ok(conn.execute("DELETE FROM settings", [])?));
         assert!(refused.is_err(), "the reader is read-only");
+    }
+
+    #[test]
+    fn unfinished_threads_are_the_open_ones_with_work_left_named_by_workspace() {
+        use ThreadStatus::{Idle, Paused, Provisioning, Running};
+        let store = Store::in_memory().unwrap();
+        store.seed_workspace("w1", WorkspaceLifecycle::Running);
+        store.seed_workspace("w2", WorkspaceLifecycle::Provisioning);
+        store.seed_thread("busy", "w1", Running);
+        store.seed_thread("held", "w1", Paused);
+        store.seed_thread("done", "w1", Idle);
+        store.seed_thread("setup", "w2", Provisioning);
+        store.seed_thread("shut", "w1", Running);
+        store
+            .with_conn(|conn| {
+                conn.execute(
+                    "UPDATE threads SET closed_at = datetime('now') WHERE id = 'shut'",
+                    [],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+
+        let found: Vec<(String, String)> = store
+            .unfinished_threads()
+            .unwrap()
+            .into_iter()
+            .map(|(thread, workspace)| (thread.id, workspace))
+            .collect();
+        let mut ids: Vec<&str> = found.iter().map(|(id, _)| id.as_str()).collect();
+        ids.sort_unstable();
+        assert_eq!(ids, ["busy", "held", "setup"]);
+        assert!(found.contains(&("setup".into(), "w2".into())));
     }
 
     #[test]
@@ -721,10 +782,7 @@ mod tests {
         store.upsert_repo(&super::fixtures::repo("r1")).unwrap();
         for stored in [None, Some(""), Some("  ")] {
             store
-                .with_conn(|conn| {
-                    conn.execute("UPDATE repos SET default_branch = ?1", [stored])?;
-                    Ok(())
-                })
+                .execute("UPDATE repos SET default_branch = ?1", [stored])
                 .unwrap();
             assert_eq!(store.repo("r1").unwrap().default_branch, "main");
         }

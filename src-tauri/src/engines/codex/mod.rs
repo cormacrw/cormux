@@ -32,29 +32,23 @@ mod map;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
 
 use serde_json::{Value, json};
 use tokio::sync::{RwLock, mpsc, oneshot};
-use tokio::time::timeout;
 
 use self::map::ToolUse;
 use super::child::{ChildSpec, STOPS_WITHIN};
-use super::detect::resolve_binary;
 use super::events::{AgentEvent, EditVerb, EngineKind, MessageRole, ToolRole};
 use super::models::ModelOption;
 use super::prompt::Prompt;
 use super::rpc::{Framing, Incoming, Rpc};
 use super::{
     EngineCommand, EngineHandle, EngineOutput, Engines, HostToolsConfig, LaunchConfig, Launching,
-    PermissionAnswer, PermissionRequest, ask_host,
+    PermissionAnswer, PermissionRequest, TurnTokens, ask_host,
 };
 use crate::error::{Error, Result};
 use crate::model::StopReason;
 use crate::shell_env::ShellEnv;
-
-/// How long the app server gets to start and open the thread.
-const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// Launches `codex app-server` from the login shell's PATH, in its environment.
 pub struct CodexEngines {
@@ -76,18 +70,10 @@ impl Engines for CodexEngines {
         Box::pin(async move {
             let env = self.env.read().await.clone();
             let mut rpc = connect(&env, &config.thread_id, config.cwd.clone())?;
-            let opened = timeout(HANDSHAKE_TIMEOUT, open(&mut rpc, &config, &output)).await;
-            let session = match opened {
-                Ok(Ok(opened)) => Session::new(rpc, opened, &config, output),
-                Ok(Err(error)) => {
-                    rpc.shutdown().await;
-                    return Err(error);
-                }
-                Err(_) => {
-                    rpc.shutdown().await;
-                    return Err(Error::Engine("timed out waiting for Codex to start".into()));
-                }
-            };
+            let opened = rpc
+                .open("Codex", async |rpc| open(rpc, &config, &output).await)
+                .await?;
+            let session = Session::new(rpc, opened, &config, output);
             let pgid = session.rpc.pid();
             let (commands, received) = mpsc::unbounded_channel();
             tokio::spawn(session.run(received));
@@ -101,15 +87,8 @@ impl Engines for CodexEngines {
 }
 
 fn connect(env: &ShellEnv, label: &str, cwd: PathBuf) -> Result<Rpc> {
-    let name = EngineKind::Codex.binary();
-    let spec = ChildSpec {
-        name,
-        label: label.to_string(),
-        binary: resolve_binary(env, name).unwrap_or_else(|| PathBuf::from(name)),
-        args: vec!["app-server".into()],
-        cwd,
-        env: (!env.vars().is_empty()).then(|| env.vars().clone()),
-    };
+    let args = vec!["app-server".into()];
+    let spec = ChildSpec::for_engine(EngineKind::Codex, env, label, cwd, args);
     Rpc::spawn(spec, Framing::Bare)
 }
 
@@ -180,13 +159,7 @@ async fn open(
             Catalog::default()
         }
     };
-    let mut brief = config.instructions.clone();
-    if let Some(tools) = &config.host_tools
-        && !tools.instructions.is_empty()
-    {
-        brief.push_str("\n\n");
-        brief.push_str(&tools.instructions);
-    }
+    let brief = config.brief();
     let mut params = json!({
         "cwd": config.cwd,
         "approvalPolicy": "on-request",
@@ -314,6 +287,9 @@ struct Session {
     /// The message or thought the last chunk belonged to.
     speaking: Option<String>,
     usage: Option<(u64, u64)>,
+    /// The session's running token total before the turn's first model call, and after its
+    /// latest; see `map::spent`.
+    spent: Option<(TurnTokens, TurnTokens)>,
 }
 
 /// Where the loop's own tasks report back: the user's answers, and the host's tool results.
@@ -349,6 +325,7 @@ impl Session {
             streamed: HashSet::new(),
             speaking: None,
             usage: None,
+            spent: None,
         }
     }
 
@@ -579,7 +556,13 @@ impl Session {
                 self.chunk(MessageRole::Thought, &speaker, text("delta"));
             }
             "turn/plan/updated" => self.say(map::plan(params)),
-            "thread/tokenUsage/updated" => self.usage = map::usage(params).or(self.usage),
+            "thread/tokenUsage/updated" => {
+                self.usage = map::usage(params).or(self.usage);
+                if let Some((before, total)) = map::spent(params) {
+                    let from = self.spent.map_or(before, |(from, _)| from);
+                    self.spent = Some((from, total));
+                }
+            }
             "turn/completed" => {
                 let turn = params.get("turn").cloned().unwrap_or(Value::Null);
                 self.turn_completed(&turn).await?;
@@ -610,11 +593,13 @@ impl Session {
         self.items.clear();
         // Codex stopped waiting on them, and the host drops their cards with the turn.
         self.waiting.clear();
+        let tokens = self.spent.take().map(|(from, to)| to.since(from));
         if let Some((used_tokens, context_size)) = self.usage.take() {
             let _ = self.output.send(EngineOutput::Usage {
                 used_tokens,
                 context_size,
                 turn_cost_usd: None,
+                tokens,
             });
         }
         let (stop_reason, error) = map::turn_end(turn);

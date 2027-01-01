@@ -13,6 +13,7 @@ mod mcp_http;
 pub mod models;
 pub mod prompt;
 mod rpc;
+mod tool_use;
 mod words;
 
 use std::collections::BTreeMap;
@@ -55,6 +56,21 @@ pub struct LaunchConfig {
     pub host_tools: Option<HostToolsConfig>,
 }
 
+impl LaunchConfig {
+    /// What the agent is told at the start: the thread's instructions, then what the host says
+    /// about its own tools.
+    pub fn brief(&self) -> String {
+        let mut brief = self.instructions.clone();
+        if let Some(tools) = &self.host_tools
+            && !tools.instructions.is_empty()
+        {
+            brief.push_str("\n\n");
+            brief.push_str(&tools.instructions);
+        }
+        brief
+    }
+}
+
 /// Tools the host serves itself, over the session's own connection.
 #[derive(Debug, Clone, Default)]
 pub struct HostToolsConfig {
@@ -85,6 +101,8 @@ pub enum EngineOutput {
         used_tokens: u64,
         context_size: u64,
         turn_cost_usd: Option<f64>,
+        /// What the turn spent, for the usage log; `None` when the engine didn't say.
+        tokens: Option<TurnTokens>,
     },
     /// The engine waits for the answer.
     Permission(PermissionRequest),
@@ -98,6 +116,39 @@ pub enum EngineOutput {
         next_queued: bool,
     },
     Exited,
+}
+
+/// The tokens one turn spent, across every model call in it. `input` excludes what was read from
+/// or written to the prompt cache, which are counted on their own.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
+pub struct TurnTokens {
+    pub input: u64,
+    pub output: u64,
+    pub cache_read: u64,
+    pub cache_write: u64,
+    /// Output spent reasoning, where the engine counts it apart; already part of `output`.
+    pub reasoning: u64,
+}
+
+impl TurnTokens {
+    pub fn add(&mut self, other: TurnTokens) {
+        self.input += other.input;
+        self.output += other.output;
+        self.cache_read += other.cache_read;
+        self.cache_write += other.cache_write;
+        self.reasoning += other.reasoning;
+    }
+
+    /// What was spent between `earlier` and this running total.
+    pub fn since(self, earlier: TurnTokens) -> TurnTokens {
+        TurnTokens {
+            input: self.input.saturating_sub(earlier.input),
+            output: self.output.saturating_sub(earlier.output),
+            cache_read: self.cache_read.saturating_sub(earlier.cache_read),
+            cache_write: self.cache_write.saturating_sub(earlier.cache_write),
+            reasoning: self.reasoning.saturating_sub(earlier.reasoning),
+        }
+    }
 }
 
 /// An agent asking to use a tool, or asking the user something.

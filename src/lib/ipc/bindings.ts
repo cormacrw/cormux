@@ -758,6 +758,38 @@ async remoteRevokeDevice(deviceId: string) : Promise<Result<null, Error>> {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
+},
+async usageSummary() : Promise<Result<UsageSummary, Error>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("usage_summary") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Writes the log to `path` as JSON Lines, from `since_ms` on when given. Returns how many events
+ * it wrote.
+ */
+async exportUsage(path: string, sinceMs: number | null) : Promise<Result<number, Error>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("export_usage", { path, sinceMs }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * The Usage page's numbers for `range`, its days split at local midnight in a time zone
+ * `utc_offset_minutes` ahead of UTC.
+ */
+async usageDashboard(range: UsageRange, utcOffsetMinutes: number) : Promise<Result<UsageDashboard, Error>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("usage_dashboard", { range, utcOffsetMinutes }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
 }
 }
 
@@ -782,7 +814,7 @@ toastRaised: "toast-raised"
 
 export const ATTACHED_LINE_PREFIX = "Attached: " as const;
 export const CONVERSATION_STEP_KINDS = ["sessionStarted","sessionResumed"] as const;
-export const DEFAULT_SETTINGS = {"bangs":[],"clickupFolderId":"","clickupHiddenStatuses":[],"clickupSpaceId":"","clickupWorkspaceId":"","defaultEngine":"claude","defaultRepo":"","editorApp":"","experimentalReferences":false,"notifyApprovals":true,"notifyReviewFinished":true,"prPrompt":"","reduceMotion":false,"remoteBatteryFloor":30,"remoteEnabled":false,"remoteKeepAwake":true,"remotePort":47600,"runEverything":false,"sendAndNext":"newestUnread","terminalApp":"","worktreeRoot":"~/.harness/worktrees"} as const;
+export const DEFAULT_SETTINGS = {"bangs":[],"clickupFolderId":"","clickupHiddenStatuses":[],"clickupSpaceId":"","clickupWorkspaceId":"","defaultEngine":"claude","defaultRepo":"","editorApp":"","notifyApprovals":true,"notifyReviewFinished":true,"prPrompt":"","reduceMotion":false,"remoteBatteryFloor":30,"remoteEnabled":false,"remoteKeepAwake":true,"remotePort":47600,"runEverything":false,"sendAndNext":"newestUnread","terminalApp":"","worktreeRoot":"~/.harness/worktrees"} as const;
 export const ENGINE_EFFORTS = [{"id":"low","label":"Low"},{"id":"medium","label":"Medium"},{"id":"high","label":"High"},{"id":"xhigh","label":"Extra high"},{"id":"max","label":"Max"}] as const;
 export const ENGINE_MODELS = [{"id":"claude-fable-5-2","label":"Fable 5.2"},{"id":"claude-opus-5-6","label":"Opus 5.6"},{"id":"claude-sonnet-5-5","label":"Sonnet 5.5"},{"id":"claude-haiku-5-5","label":"Haiku 5.5"}] as const;
 export const FINDINGS_BLOCK_TAG = "cormux-findings" as const;
@@ -1345,11 +1377,7 @@ export type Settings = { reduceMotion: boolean;
 /**
  * Approve every tool request without asking. Questions still wait for the user.
  */
-runEverything: boolean; 
-/**
- * The experimental References panel, and the tool that pins links to it.
- */
-experimentalReferences: boolean; notifyApprovals: boolean; notifyReviewFinished: boolean; defaultEngine: EngineKind; 
+runEverything: boolean; notifyApprovals: boolean; notifyReviewFinished: boolean; defaultEngine: EngineKind; 
 /**
  * Where ⌘↵ in a thread's prompt goes once the message is sent.
  */
@@ -1407,11 +1435,7 @@ export type SettingsPatch = { reduceMotion?: boolean | null;
 /**
  * Approve every tool request without asking. Questions still wait for the user.
  */
-runEverything?: boolean | null; 
-/**
- * The experimental References panel, and the tool that pins links to it.
- */
-experimentalReferences?: boolean | null; notifyApprovals?: boolean | null; notifyReviewFinished?: boolean | null; defaultEngine?: EngineKind | null; 
+runEverything?: boolean | null; notifyApprovals?: boolean | null; notifyReviewFinished?: boolean | null; defaultEngine?: EngineKind | null; 
 /**
  * Where ⌘↵ in a thread's prompt goes once the message is sent.
  */
@@ -1768,6 +1792,64 @@ export type TranscriptEvent = StepEvent | UserMessage | Briefing | ThreadReports
  * logged); the seqs bound every row read, so paging carries on past them.
  */
 export type TranscriptPage = { events: SavedEvent[]; oldestSeq: number | null; newestSeq: number | null; hasOlder: boolean; hasNewer: boolean }
+/**
+ * Everything the Usage page shows for one range.
+ */
+export type UsageDashboard = { totals: UsageTotals; 
+/**
+ * Every day of the range, oldest first, days with nothing included. Empty when the log is.
+ */
+days: UsageDay[]; 
+/**
+ * By turns, most first.
+ */
+models: UsageSlice[]; engines: UsageSlice[]; 
+/**
+ * Turns by effort; `default` for a thread that didn't pick one.
+ */
+efforts: UsageSlice[]; 
+/**
+ * Tool calls by kind, `count` being calls.
+ */
+tools: UsageSlice[]; outcomes: UsageSlice[]; 
+/**
+ * The busiest few, by turns.
+ */
+repos: UsageSlice[] }
+export type UsageDay = { 
+/**
+ * The day's local midnight, in Unix milliseconds.
+ */
+dayMs: number; turns: number; tokens: number; costUsd: number }
+/**
+ * How far back the page looks.
+ */
+export type UsageRange = "week" | "month" | "quarter" | "all"
+/**
+ * One row of a split: a model, an engine, a tool kind.
+ */
+export type UsageSlice = { name: string; count: number; tokens: number }
+/**
+ * What Settings shows about the log.
+ */
+export type UsageSummary = { events: number; turns: number; threads: number; 
+/**
+ * When the oldest event was recorded, in Unix milliseconds.
+ */
+sinceMs: number | null; deviceId: string }
+export type UsageTotals = { turns: number; threads: number; 
+/**
+ * Input and output, without cache reads or writes.
+ */
+tokens: number; cacheTokens: number; costUsd: number; 
+/**
+ * Time agents spent on turns, added up across threads.
+ */
+agentMs: number; 
+/**
+ * Time Cormux's window had focus, this session's so far included.
+ */
+focusedMs: number; pullRequests: number; approvals: number; medianApprovalWaitMs: number | null }
 export type UserMessage = { type: "messageChunk"; role: UserRole; text: string }
 export type UserRole = "user"
 /**

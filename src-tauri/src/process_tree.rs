@@ -68,15 +68,7 @@ impl Family {
     }
 
     fn add_descendants(&mut self, system: &System, roots: &[u32]) {
-        let mut children = HashMap::<u32, Vec<u32>>::new();
-        for (pid, process) in system.processes() {
-            if let Some(parent) = process.parent() {
-                children
-                    .entry(parent.as_u32())
-                    .or_default()
-                    .push(pid.as_u32());
-            }
-        }
+        let children = children_by_parent(system);
         let mut seen: HashSet<u32> = roots.iter().copied().collect();
         let mut stack = roots.to_vec();
         while let Some(pid) = stack.pop() {
@@ -94,6 +86,20 @@ impl Family {
             }
         }
     }
+}
+
+/// Every process's children, by the parent's pid.
+pub fn children_by_parent(system: &System) -> HashMap<u32, Vec<u32>> {
+    let mut children = HashMap::<u32, Vec<u32>>::new();
+    for (pid, process) in system.processes() {
+        if let Some(parent) = process.parent() {
+            children
+                .entry(parent.as_u32())
+                .or_default()
+                .push(pid.as_u32());
+        }
+    }
+    children
 }
 
 fn snapshot() -> System {

@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import type { TimelineStep, TranscriptEvent } from '$lib/ipc/bindings'
-import { currentConversation, heroLine } from './conversations'
+import {
+  currentConversation,
+  freshHeroSeed,
+  HERO_LINE_COUNT,
+  heroLine,
+} from './conversations'
 import type { TimedEvent } from './timed-events'
 
 let seq = 0
@@ -55,5 +60,22 @@ describe('currentConversation', () => {
 describe('heroLine', () => {
   it('is stable for a seed', () => {
     expect(heroLine('th-1:first')).toBe(heroLine('th-1:first'))
+  })
+
+  it('has twenty to pick from', () => {
+    expect(HERO_LINE_COUNT).toBe(20)
+  })
+
+  it('never picks the same greeting twice in a row for a fresh seed', () => {
+    let seed = freshHeroSeed()
+    const seen = new Set([heroLine(seed)])
+    for (let i = 0; i < 500; i++) {
+      const next = freshHeroSeed(seed)
+      expect(heroLine(next)).not.toBe(heroLine(seed))
+      seen.add(heroLine(next))
+      seed = next
+    }
+    // Random, so over many visits every greeting turns up.
+    expect(seen.size).toBe(HERO_LINE_COUNT)
   })
 })

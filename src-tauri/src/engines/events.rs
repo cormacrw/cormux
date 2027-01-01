@@ -165,6 +165,18 @@ pub enum PlanStepStatus {
     Pending,
 }
 
+impl PlanStepStatus {
+    /// The status an engine's own word names, in either casing; any other word reads as not
+    /// started.
+    pub fn of(word: &str) -> Self {
+        match word {
+            "in_progress" | "inProgress" => Self::InProgress,
+            "completed" => Self::Completed,
+            _ => Self::Pending,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

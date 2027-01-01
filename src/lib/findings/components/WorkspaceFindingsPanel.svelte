@@ -9,7 +9,6 @@
   import { threads, workspaceUi, workspaces } from '$lib/state'
   import { findings } from '$lib/findings/store.svelte'
   import { openWorkspaceThread, revealFileInWorkspace } from '$lib/nav/open'
-  import { engineDisplayName } from '$lib/engine/engines'
   import { selectionSummaryText } from '$lib/findings/format'
   import {
     groupCheckboxState,
@@ -50,15 +49,9 @@
   const summary = $derived(selectedSummary(rows, selected))
   const barSummary = $derived(selectionSummaryText(summary))
 
-  const engineName = $derived(engineDisplayName(liveThread?.engine ?? 'claude'))
   const prLabel = $derived(
     workspace?.prNumber != null ? `#${workspace.prNumber}` : 'This PR',
   )
-
-  function threadRoleForFinding(row: FindingRow) {
-    if (!row.sentToThreadId) return liveThread?.role ?? 'agent'
-    return threads.getById(row.sentToThreadId)?.role ?? 'agent'
-  }
 
   function severityDotClass(severity: string) {
     if (severity === 'blocking') return 'bg-red-500'
@@ -130,8 +123,7 @@
             Review findings
           </h2>
           <p class="text-sm text-muted-foreground">
-            {prLabel} · reviewed by {liveThread ? liveThread.role : 'Reviewer'} with
-            {engineName}
+            {prLabel}
           </p>
         </div>
 
@@ -202,7 +194,7 @@
         <div class="py-16 text-center" data-od-id="findings-empty">
           <h3 class="text-base font-medium">Nothing to fix</h3>
           <p class="mt-1 text-sm text-muted-foreground">
-            {liveThread?.role ?? 'Reviewer'} didn’t flag anything in this pull request.
+            The review didn’t flag anything in this pull request.
           </p>
         </div>
       {:else}
@@ -280,7 +272,7 @@
                               class="inline-flex shrink-0 items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-xs text-emerald-700 select-none dark:text-emerald-300"
                             >
                               <Check class="size-3" aria-hidden="true" />
-                              Fixed by {threadRoleForFinding(row)}
+                              Fixed by the agent
                             </span>
                           {:else if row.status === 'sent'}
                             <span
@@ -290,7 +282,7 @@
                                 class="size-3 animate-spin"
                                 aria-hidden="true"
                               />
-                              Sent to {threadRoleForFinding(row)}
+                              Sent to the agent
                             </span>
                           {:else if row.status === 'dismissed'}
                             <span class="flex shrink-0 items-center gap-1">
@@ -372,7 +364,7 @@
               ? 'sent or dismissed'
               : 'sent'}.
             <span class="text-foreground/80"
-              >Follow the fixes in the {liveThread?.role ?? 'agent'} thread.</span
+              >Follow the fixes in the agent’s thread.</span
             >
           {:else}
             No findings to send.
@@ -382,7 +374,7 @@
         {#if rows.length && dismissedCount < rows.length && liveThread}
           <span class="grow"></span>
           <Button variant="secondary" onclick={goToTargetThread}>
-            Go to {liveThread.role}
+            Go to thread
             <ArrowRight class="size-4" aria-hidden="true" />
           </Button>
         {/if}
@@ -408,7 +400,7 @@
         >
           <ArrowRight class="size-4" aria-hidden="true" />
           {#if summary.total && liveThread}
-            Send {summary.total} to {liveThread.role}
+            Send {summary.total} to agent
           {:else}
             Send to agent
           {/if}

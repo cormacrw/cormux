@@ -25,16 +25,12 @@
 mod map;
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
 
 use serde_json::{Value, json};
 use tokio::sync::{RwLock, mpsc, oneshot};
-use tokio::time::timeout;
 
 use super::child::{ChildSpec, STOPS_WITHIN};
-use super::detect::resolve_binary;
 use super::events::{AgentEvent, EngineKind, MessageRole};
 use super::mcp_http::McpEndpoint;
 use super::models::{ModelOption, options};
@@ -42,14 +38,11 @@ use super::prompt::Prompt;
 use super::rpc::{Framing, Incoming, Rpc};
 use super::{
     EngineCommand, EngineHandle, EngineOutput, Engines, HostToolsConfig, LaunchConfig, Launching,
-    PermissionAnswer, PermissionRequest,
+    PermissionAnswer, PermissionRequest, TurnTokens,
 };
 use crate::error::{Error, Result};
 use crate::model::StopReason;
 use crate::shell_env::ShellEnv;
-
-/// How long the ACP server gets to start and open the session.
-const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(120);
 
 const MODEL_OPTION: &str = "model";
 const EFFORT_OPTION: &str = "thought_level";
@@ -73,30 +66,17 @@ impl Engines for AntigravityEngines {
     ) -> Launching<'_> {
         Box::pin(async move {
             let env = self.env.read().await.clone();
-            let name = EngineKind::Antigravity.binary();
-            let spec = ChildSpec {
-                name,
-                label: config.thread_id.clone(),
-                binary: resolve_binary(&env, name).unwrap_or_else(|| PathBuf::from(name)),
-                args: vec!["acp".into()],
-                cwd: config.cwd.clone(),
-                env: (!env.vars().is_empty()).then(|| env.vars().clone()),
-            };
+            let spec = ChildSpec::for_engine(
+                EngineKind::Antigravity,
+                &env,
+                &config.thread_id,
+                config.cwd.clone(),
+                vec!["acp".into()],
+            );
             let mut rpc = Rpc::spawn(spec, Framing::JsonRpc)?;
-            let opened = timeout(HANDSHAKE_TIMEOUT, open(&mut rpc, &config, &output)).await;
-            let opened = match opened {
-                Ok(Ok(opened)) => opened,
-                Ok(Err(error)) => {
-                    rpc.shutdown().await;
-                    return Err(error);
-                }
-                Err(_) => {
-                    rpc.shutdown().await;
-                    return Err(Error::Engine(
-                        "timed out waiting for Antigravity to start".into(),
-                    ));
-                }
-            };
+            let opened = rpc
+                .open("Antigravity", async |rpc| open(rpc, &config, &output).await)
+                .await?;
             let pgid = rpc.pid();
             let session = Session {
                 rpc,
@@ -112,6 +92,7 @@ impl Engines for AntigravityEngines {
                 waiting: HashMap::new(),
                 speaking: None,
                 usage: None,
+                spent: None,
             };
             let (commands, received) = mpsc::unbounded_channel();
             tokio::spawn(session.run(received));
@@ -150,14 +131,10 @@ async fn open(
         }),
     )
     .await?;
-    let mut brief = config.instructions.clone();
+    let brief = config.brief();
     let mut servers = Vec::new();
     let mut endpoint = None;
     if let Some(tools) = &config.host_tools {
-        if !tools.instructions.is_empty() {
-            brief.push_str("\n\n");
-            brief.push_str(&tools.instructions);
-        }
         let serving = McpEndpoint::serve(tools.server_name.clone(), host.clone()).await?;
         servers.push(json!({
             "type": "http", "name": tools.server_name, "url": serving.url, "headers": [],
@@ -260,6 +237,8 @@ struct Session {
     /// The message or thought the last chunk belonged to.
     speaking: Option<String>,
     usage: Option<(u64, u64)>,
+    /// What this turn's prompts said they spent, when Antigravity says.
+    spent: Option<TurnTokens>,
 }
 
 type Answered = mpsc::UnboundedSender<(String, PermissionAnswer)>;
@@ -422,6 +401,9 @@ impl Session {
     /// turn's, whichever prompt it was.
     fn prompt_answered(&mut self, id: u64, result: &std::result::Result<Value, String>) {
         self.prompts.remove(&id);
+        if let Some(spent) = result.as_ref().ok().and_then(map::spent) {
+            self.spent.get_or_insert_default().add(spent);
+        }
         let (reason, error) = map::turn_end(result);
         if reason != StopReason::EndTurn && self.failed.is_none() {
             self.failed = Some((reason, error));
@@ -431,11 +413,13 @@ impl Session {
         }
         self.speaking = None;
         self.waiting.clear();
+        let tokens = self.spent.take();
         if let Some((used_tokens, context_size)) = self.usage.take() {
             let _ = self.output.send(EngineOutput::Usage {
                 used_tokens,
                 context_size,
                 turn_cost_usd: None,
+                tokens,
             });
         }
         let (stop_reason, error) = self.failed.take().unwrap_or((StopReason::EndTurn, None));

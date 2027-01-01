@@ -333,3 +333,35 @@ async fn a_panic_holding_the_waiters_leaves_requests_answerable() {
     setup.broker.resolve("a1", Answer::Approve).unwrap();
     assert_eq!(decided.await.unwrap(), ApprovalDecision::Approved);
 }
+
+#[tokio::test]
+async fn the_usage_log_counts_approvals_and_their_answers_without_what_they_ran() {
+    let setup = setup();
+    let _first = setup.broker.request("t1", 1, &command("a1"));
+    let _second = setup.broker.request("t1", 1, &command("a2"));
+    let _third = setup.broker.request("t2", 2, &question("q1"));
+    setup.broker.resolve("a1", Answer::Approve).unwrap();
+    setup.broker.cancel_for_engine(1);
+
+    let logged = setup.store.usage_events().unwrap();
+    let kinds: Vec<&str> = logged.iter().map(|(kind, _)| kind.as_str()).collect();
+    assert_eq!(
+        kinds,
+        [
+            "approval_requested",
+            "approval_requested",
+            "approval_requested",
+            "approval_answered",
+            "approvals_cancelled",
+        ]
+    );
+    assert_eq!(logged[0].1["tool"], "Bash");
+    assert_eq!(logged[0].1["auto_approved"], false);
+    assert_eq!(logged[2].1["question"], true);
+    assert_eq!(logged[3].1["decision"], "approved");
+    assert!(logged[3].1["wait_ms"].is_u64());
+    assert_eq!(logged[4].1["thread_id"], "t1");
+    assert_eq!(logged[4].1["count"], 1);
+    let all = serde_json::to_string(&logged).unwrap();
+    assert!(!all.contains("Which colour"), "{all}");
+}

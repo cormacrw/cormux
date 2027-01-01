@@ -19,6 +19,11 @@ export function pluginHandlers(
     },
     // The native file picker: what the scenario says was picked, else cancelled.
     'plugin:dialog|open': () => runtime.scenario.pickedFile ?? null,
+    // The save panel picks the name it was offered, in a fixed folder.
+    'plugin:dialog|save': (args) => {
+      const options = (args.options ?? {}) as { defaultPath?: string }
+      return `/Users/me/Downloads/${options.defaultPath ?? 'export'}`
+    },
     'plugin:opener|open_url': (args) => {
       runtime.controls.opened.push(String(args.url))
       return null

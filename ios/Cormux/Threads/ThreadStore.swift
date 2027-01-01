@@ -163,7 +163,7 @@ final class ThreadStore {
         let batch = pending
         pending = []
         guard !batch.isEmpty else { return }
-        events = Timeline.appendStreamed(events, batch, atMs: Date().timeIntervalSince1970 * 1000)
+        events = Timeline.appendStreamed(events, batch, atMs: Date().epochMs)
         if let newest = batch.compactMap(\.seq).max() {
             newestSavedSeq = max(newestSavedSeq ?? 0, newest)
         }
@@ -181,10 +181,7 @@ final class ThreadStore {
             if !loaded { rebuild() }
             return
         }
-        let rows = saved.map {
-            TimedEvent(seq: $0.seq, atMs: $0.atMs, conversation: $0.conversation, event: $0.event)
-        }
-        events = Timeline.mergeSaved(events, rows)
+        events = Timeline.mergeSaved(events, saved.map(TimedEvent.init))
         rebuild()
     }
 

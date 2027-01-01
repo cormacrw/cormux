@@ -69,7 +69,9 @@ test('comment on a diff line and send it to the agent', async ({ page }) => {
   await page.waitForTimeout(300)
   await page.screenshot({ path: 'e2e/output/changes-comment.png' })
 
-  await panel.getByRole('button', { name: 'Send 1 comment to Lead' }).click()
+  await panel
+    .getByRole('button', { name: 'Send 1 comment to the agent' })
+    .click()
   await expect(page.locator('#timeline')).toContainText('src/auth/session.ts:4')
   await expect(page.locator('#timeline')).toContainText(
     'Use a map of providers instead of an if',
@@ -124,7 +126,7 @@ test('comments on a branch that is not checked out cannot be sent yet', async ({
     .fill('Not on this branch')
   await panel.getByRole('button', { name: 'Add comment' }).click()
   await expect(
-    panel.getByRole('button', { name: 'Send 1 comment to Lead' }),
+    panel.getByRole('button', { name: 'Send 1 comment to the agent' }),
   ).toBeDisabled()
 
   // The checked-out branch's level sends as usual.
@@ -137,7 +139,7 @@ test('comments on a branch that is not checked out cannot be sent yet', async ({
     .fill('On this branch')
   await panel.getByRole('button', { name: 'Add comment' }).click()
   await expect(
-    panel.getByRole('button', { name: 'Send 1 comment to Lead' }),
+    panel.getByRole('button', { name: 'Send 1 comment to the agent' }),
   ).toBeEnabled()
 })
 
@@ -165,7 +167,9 @@ test("comments go to the workspace's live thread, not a retired one on screen", 
     .fill('Send this to the live thread')
   await panel.getByRole('button', { name: 'Add comment' }).click()
 
-  await panel.getByRole('button', { name: 'Send 1 comment to Lead' }).click()
+  await panel
+    .getByRole('button', { name: 'Send 1 comment to the agent' })
+    .click()
   await expect(page.locator('#timeline')).toContainText(
     'Send this to the live thread',
   )

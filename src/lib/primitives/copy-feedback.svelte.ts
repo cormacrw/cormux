@@ -1,3 +1,5 @@
+import { onDestroy } from 'svelte'
+
 const SHOW_MS = 1500
 
 /** Copies text to the clipboard and holds which thing was copied for a moment, for a check mark. */
@@ -20,4 +22,11 @@ export class CopyFeedback {
   dispose() {
     clearTimeout(this.#timer)
   }
+}
+
+/** A component's own `CopyFeedback`, whose timer goes when the component does. */
+export function copyFeedback(): CopyFeedback {
+  const clipboard = new CopyFeedback()
+  onDestroy(() => clipboard.dispose())
+  return clipboard
 }

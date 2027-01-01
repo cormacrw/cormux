@@ -97,7 +97,8 @@ const MIGRATIONS: &[Migration] = migrations![
     "036_review_has_findings",
     "038_thread_started_by",
     "040_delete_when_merged",
-    "041_repo_thumbnail",
+    "041_usage_events",
+    "042_repo_thumbnail",
 ];
 
 fn create_ledger(conn: &Connection) -> Result<()> {
