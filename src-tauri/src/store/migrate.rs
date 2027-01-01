@@ -147,6 +147,7 @@ const MIGRATIONS: &[Migration] = migrations![
     "20270101053054_no_code_review",
     "20270101100000_scheduled_and_snoozes",
     "20270101202413_session_step_index",
+    "20270101233324_thread_seq_reserved",
 ];
 
 fn create_ledger(conn: &Connection) -> Result<()> {

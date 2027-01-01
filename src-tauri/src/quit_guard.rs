@@ -67,7 +67,9 @@ pub fn shutdown(app: &AppHandle) {
         usage_log::session::quit(&state.store);
         state.engines.kill_all();
         state.process.stop_all();
-        // The process exits without dropping the store, which would commit them.
+        // The process exits without dropping the store, which would commit the last streamed
+        // chunks. The engines were only told to stop and their pumps may still be writing;
+        // once closed out, the store commits each of those writes at once instead of batching.
         if let Err(error) = state.store.close_out() {
             log::warn!("closing out the database: {error}");
         }

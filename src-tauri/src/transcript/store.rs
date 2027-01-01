@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::error::Result;
-use crate::store::{Store, insert_returning, query_all, query_rows};
+use crate::store::{Store, query_all, query_rows};
 
 use super::{EXIT, MESSAGE, TOOL, TURN_END};
 
@@ -365,30 +365,17 @@ impl Store {
         })
     }
 
-    /// The hot path for every streamed chunk, so it's a single statement: the next `seq` is
-    /// picked and the row written in one go, which also leaves no window for two appenders to
-    /// pick the same number.
+    /// Saves a row on a commit of its own. The store's writer numbers it (see `store::writer`):
+    /// past every seq the thread has handed out, so none is ever reused.
     pub fn append_event(&self, thread_id: &str, kind: &str, payload: &str) -> Result<i64> {
-        self.with_conn(|conn| insert_event(conn, thread_id, kind, payload))
+        self.append_row(thread_id, kind, payload, false)
     }
 
     /// `append_event` for a streamed chunk, which joins the open batch of them instead of
-    /// committing on its own (see `store::writer`). Its `seq` is the one it's saved at.
+    /// committing on its own (see `store::writer`). Its `seq` is never handed out again.
     pub fn append_chunk(&self, thread_id: &str, kind: &str, payload: &str) -> Result<i64> {
-        self.in_batch(|conn| insert_event(conn, thread_id, kind, payload))
+        self.append_row(thread_id, kind, payload, true)
     }
-}
-
-fn insert_event(conn: &Connection, thread_id: &str, kind: &str, payload: &str) -> Result<i64> {
-    insert_returning(
-        conn,
-        "INSERT INTO thread_events (thread_id, seq, kind, payload)
-         SELECT ?1, COALESCE(MAX(seq), 0) + 1, ?2, ?3
-         FROM thread_events WHERE thread_id = ?1
-         RETURNING seq",
-        rusqlite::params![thread_id, kind, payload],
-        |row| row.get(0),
-    )
 }
 
 /// `kind` as a SQL literal. The kind is written into the statement rather than bound because
@@ -637,6 +624,140 @@ mod tests {
             7,
             "closing the store commits the last batch"
         );
+    }
+
+    fn file_store() -> (tempfile::TempDir, std::path::PathBuf, Store) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cormux.db");
+        let store = Store::open(&path, &[]).unwrap();
+        store.seed_workspace("w1", WorkspaceLifecycle::Idle);
+        store.seed_thread("t1", "w1", ThreadStatus::Idle);
+        (dir, path, store)
+    }
+
+    fn saved_seqs(store: &Store) -> Vec<i64> {
+        let page = store.thread_event_page("t1", None, None, None).unwrap();
+        page.events.iter().map(|row| row.seq).collect()
+    }
+
+    /// Bug: a batch whose commit failed was dropped, and its seqs (already streamed to the
+    /// webview and the phone) were handed out again to the rows after it.
+    #[test]
+    fn a_failed_commit_never_hands_a_seq_out_again_or_loses_its_chunks() {
+        let (_dir, _path, store) = file_store();
+        let streamed: Vec<i64> = (0..3)
+            .map(|_| store.append_chunk("t1", "message", "{}").unwrap())
+            .collect();
+        store.writer().fail_next_commit();
+        let turn_end = store.append_event("t1", "turn_end", "{}").unwrap();
+        assert!(turn_end > 3, "seq {turn_end} was already streamed");
+        let later = store.append_chunk("t1", "message", "{}").unwrap();
+        assert!(later > turn_end);
+        store.commit_batch().unwrap();
+        let saved = saved_seqs(&store);
+        assert_eq!(saved, [streamed, vec![turn_end, later]].concat());
+    }
+
+    /// Bug: a chunk failing with an error that rolls the transaction back took the chunks
+    /// saved before it in the same batch with it, though each had returned `Ok`.
+    #[test]
+    fn a_chunk_that_aborts_the_batch_keeps_the_chunks_before_it() {
+        let (_dir, _path, store) = file_store();
+        let first = store.append_chunk("t1", "message", "{}").unwrap();
+        let second = store.append_chunk("t1", "message", "{}").unwrap();
+        store.writer().abort_next_insert();
+        assert!(store.append_chunk("t1", "message", "{}").is_err());
+        let after = store.append_chunk("t1", "message", "{}").unwrap();
+        assert!(after > second);
+        store.commit_batch().unwrap();
+        assert_eq!(saved_seqs(&store), [first, second, after]);
+    }
+
+    /// Bug: after a crash lost the open batch, the relaunched app numbered from the last saved
+    /// row, reusing seqs the phone had already seen, so its catch-up read (everything after
+    /// the newest seq it saw) skipped the rows saved under them.
+    #[test]
+    fn seqs_seen_before_a_crash_are_not_reused_after_it() {
+        let (_dir, path, store) = file_store();
+        let saved = store.append_event("t1", "message", "{}").unwrap();
+        let newest_seen = (0..3)
+            .map(|_| store.append_chunk("t1", "message", "{}").unwrap())
+            .max()
+            .unwrap();
+        store.writer().lose_batch();
+        drop(store);
+
+        let store = Store::open(&path, &[]).unwrap();
+        let next = store.append_event("t1", "turn_end", "{}").unwrap();
+        assert!(
+            next > newest_seen,
+            "seq {next} was streamed before the crash"
+        );
+        let caught_up = store.thread_events_after("t1", newest_seen, 100).unwrap();
+        assert_eq!(
+            caught_up.iter().map(|(seq, ..)| *seq).collect::<Vec<_>>(),
+            [next]
+        );
+        assert_eq!(saved_seqs(&store), [saved, next]);
+    }
+
+    /// Quitting closes the store out while engines told to stop may still be writing: nothing
+    /// after that waits in a batch the exiting process would never commit.
+    #[test]
+    fn chunks_saved_after_closing_out_are_committed_at_once() {
+        let (_dir, path, store) = file_store();
+        store.close_out().unwrap();
+        store.append_chunk("t1", "message", "{}").unwrap();
+        assert_eq!(committed_rows(&path), 1);
+    }
+
+    /// Seqs are reserved a block at a time; a clean quit gives back what wasn't used, so only a
+    /// crash leaves a gap, and never one bigger than a block.
+    #[test]
+    fn a_clean_quit_leaves_no_gap_and_a_crash_at_most_a_block() {
+        use crate::store::writer::SEQ_BLOCK;
+        let (_dir, path, store) = file_store();
+        store.append_chunk("t1", "message", "{}").unwrap();
+        store.close_out().unwrap();
+        drop(store);
+        let store = Store::open(&path, &[]).unwrap();
+        assert_eq!(store.append_event("t1", "turn_end", "{}").unwrap(), 2);
+        store.writer().lose_batch();
+        drop(store);
+        let store = Store::open(&path, &[]).unwrap();
+        let after_crash = store.append_event("t1", "turn_end", "{}").unwrap();
+        assert!(
+            after_crash > 2 && after_crash <= 2 + SEQ_BLOCK,
+            "{after_crash}"
+        );
+    }
+
+    /// Bug: every transcript read took the writer's lock to commit a batch, even with none
+    /// open, so a page read queued behind any long write.
+    #[test]
+    fn a_read_with_no_batch_open_doesnt_wait_for_the_writer() {
+        let (_dir, _path, store) = file_store();
+        store.append_event("t1", "message", "{}").unwrap();
+        let (held, hold) = std::sync::mpsc::channel();
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let writer = store.clone();
+        let writing = std::thread::spawn(move || {
+            writer
+                .with_conn(|_| {
+                    held.send(()).unwrap();
+                    released.recv().unwrap();
+                    Ok(())
+                })
+                .unwrap();
+        });
+        hold.recv().unwrap();
+        let (read, answer) = std::sync::mpsc::channel();
+        let reader = store.clone();
+        std::thread::spawn(move || read.send(saved_seqs(&reader)).unwrap());
+        let got = answer.recv_timeout(std::time::Duration::from_secs(2));
+        release.send(()).unwrap();
+        writing.join().unwrap();
+        assert_eq!(got, Ok(vec![1]), "the read waited on the write");
     }
 
     #[test]

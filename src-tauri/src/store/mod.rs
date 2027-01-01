@@ -19,6 +19,8 @@ const STATEMENT_CACHE: usize = 64;
 /// one's page cache stays warm.
 const READERS: usize = 3;
 const BUSY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+/// How long quitting waits for a reader before leaving the WAL as it is.
+const QUIT_CHECKPOINT_WAIT: std::time::Duration = std::time::Duration::from_millis(100);
 /// Bytes the WAL is truncated to after a checkpoint resets it: a few autocheckpoints' worth.
 const WAL_SIZE_LIMIT: i64 = 16 * 1024 * 1024;
 
@@ -79,10 +81,16 @@ impl Store {
         self.conn.with_conn(f)
     }
 
-    /// `with_conn` for a streamed chunk: it joins the open batch, committed within
-    /// [`writer::BATCH_WINDOW`].
-    pub(crate) fn in_batch<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
-        self.conn.in_batch(f)
+    /// Saves a transcript row and returns its seq; see [`writer`]. A streamed chunk
+    /// (`batched`) joins the batch committed within [`writer::BATCH_WINDOW`].
+    pub(crate) fn append_row(
+        &self,
+        thread_id: &str,
+        kind: &str,
+        payload: &str,
+        batched: bool,
+    ) -> Result<i64> {
+        self.conn.append(thread_id, kind, payload, batched)
     }
 
     /// Commits the streamed chunks waiting in a batch, so a read sees them.
@@ -90,12 +98,26 @@ impl Store {
         self.conn.commit()
     }
 
-    /// For the app quitting, which exits without dropping the store: commits the last chunks,
-    /// lets SQLite update its statistics, and empties the WAL so the next launch starts small.
+    #[cfg(test)]
+    pub(crate) fn writer(&self) -> &writer::Shared {
+        &self.conn
+    }
+
+    /// For the app quitting, which exits without dropping the store: commits the last chunks
+    /// (and every write after, at once; see [`writer`]), lets SQLite update its statistics, and
+    /// empties the WAL so the next launch starts small. The checkpoint waits at most
+    /// `QUIT_CHECKPOINT_WAIT` for a reader mid-read; one it can't finish leaves the WAL for the
+    /// next checkpoint.
     pub fn close_out(&self) -> Result<()> {
+        self.conn.close_out()?;
         self.with_conn(|conn| {
             conn.execute_batch("PRAGMA analysis_limit = 400; PRAGMA optimize;")?;
-            conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
+            conn.busy_timeout(QUIT_CHECKPOINT_WAIT)?;
+            let checkpointed = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+            conn.busy_timeout(BUSY_TIMEOUT)?;
+            if let Err(error) = checkpointed {
+                log::warn!("emptying the WAL at quit: {error}");
+            }
             Ok(())
         })
     }
@@ -870,6 +892,29 @@ mod tests {
         assert_eq!(saved, 1);
         let wal = std::fs::metadata(path.with_extension("db-wal")).map_or(0, |m| m.len());
         assert_eq!(wal, 0);
+    }
+
+    /// Bug: quitting waited up to the 5 s busy timeout for a reader mid-read before it could
+    /// truncate the WAL.
+    #[test]
+    fn closing_out_doesnt_wait_for_a_reader() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cormux.db");
+        let store = Store::open(&path, &[]).unwrap();
+        store.set_setting("k", "v").unwrap();
+        let reading = Connection::open(&path).unwrap();
+        reading.execute_batch("BEGIN").unwrap();
+        let _: i64 = reading
+            .query_row("SELECT COUNT(*) FROM settings", [], |row| row.get(0))
+            .unwrap();
+        store.set_setting("k", "w").unwrap();
+        let start = std::time::Instant::now();
+        store.close_out().unwrap();
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(1),
+            "closing out took {:?}",
+            start.elapsed()
+        );
     }
 
     #[test]
