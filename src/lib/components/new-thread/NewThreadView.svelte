@@ -96,6 +96,13 @@
     })
   })
 
+  // The thread's branch is cut from a freshly fetched base: fetching it while the first message
+  // is written means sending it needn't wait on the network.
+  $effect(() => {
+    if (nav.view !== 'newThread' || !repo) return
+    void commands.prefetchNewThreadBase(repo.id)
+  })
+
   // Opening the page again, even from itself (⌘N), greets differently. Only a
   // navigation does: the repos landing or changing keeps the line on screen.
   onMount(() =>

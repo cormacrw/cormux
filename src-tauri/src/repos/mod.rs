@@ -192,6 +192,14 @@ pub struct SetRepoSetupCommandsInput {
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
+pub struct SetRepoCopyPathsInput {
+    pub repo_id: String,
+    /// One folder per line, named from the repo's root.
+    pub copy_paths: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
 pub struct SetRepoDefaultBranchInput {
     pub repo_id: String,
     pub default_branch: String,
@@ -252,6 +260,25 @@ pub fn set_setup_commands(state: &AppState, input: SetRepoSetupCommandsInput) ->
     let mut repo = state.store.repo(&input.repo_id)?;
     repo.setup_commands = input.setup_commands;
     upsert_repo_record(state, repo)
+}
+
+/// Refused when a line isn't a folder inside the repo, so the list never holds one setup
+/// would skip.
+pub fn set_copy_paths(state: &AppState, input: SetRepoCopyPathsInput) -> Result<()> {
+    crate::worktree_copy::check(&input.copy_paths)?;
+    let mut repo = state.store.repo(&input.repo_id)?;
+    repo.copy_paths = input.copy_paths;
+    upsert_repo_record(state, repo)
+}
+
+/// Folders Settings offers to copy into new worktrees: what git ignores in the main checkout.
+pub async fn suggest_copy_paths(state: &AppState, repo_id: &str) -> Result<Vec<String>> {
+    let repo = state.store.repo(repo_id)?;
+    let checkout = expand_tilde(&repo.path);
+    let ignored = state.git.ignored_folders(&checkout).await?;
+    tokio::task::spawn_blocking(move || crate::worktree_copy::suggestions(&checkout, ignored))
+        .await
+        .map_err(|error| Error::Workspace(error.to_string()))
 }
 
 pub fn set_default_branch(state: &AppState, input: SetRepoDefaultBranchInput) -> Result<()> {
@@ -378,6 +405,7 @@ pub async fn add(state: &AppState, input: AddRepoInput) -> Result<RepoRecord> {
         name,
         default_branch,
         setup_commands,
+        copy_paths: String::new(),
         run_command,
         single_instance: false,
     };
@@ -653,6 +681,7 @@ mod tests {
                 name: id.into(),
                 default_branch: "main".into(),
                 setup_commands: String::new(),
+                copy_paths: String::new(),
                 run_command: None,
                 single_instance: false,
             })

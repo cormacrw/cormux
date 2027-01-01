@@ -13,6 +13,7 @@
   import { Input } from '$lib/components/ui/input'
   import { Textarea } from '$lib/components/ui/textarea'
   import RepoDefaultBranchField from '$lib/settings/components/RepoDefaultBranchField.svelte'
+  import RepoCopyPathsField from '$lib/settings/components/RepoCopyPathsField.svelte'
   import { commands } from '$lib/ipc'
   import { coreErrorText } from '$lib/core/core-error'
   import { toastCoreError } from '$lib/feedback/wire-feedback'
@@ -328,6 +329,7 @@
               checkout.
             </p>
           </div>
+          <RepoCopyPathsField {repo} hintId="repo-copy-hint-{key}" />
           <div class="field space-y-1.5">
             <label class="text-sm font-medium" for="run-{repo.id}">
               Run command

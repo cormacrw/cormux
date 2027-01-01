@@ -6,8 +6,8 @@ use crate::store::types::RepoRecord;
 
 use super::{
     AddRepoInput, BranchDeletion, LocalBranchesResult, RemoveRepoInput, RepoBranchesResult,
-    RepoGitRuntime, SetRepoDefaultBranchInput, SetRepoRunCommandInput, SetRepoSetupCommandsInput,
-    SetRepoSingleInstanceInput, TestRepoSetupInput, TestRepoSetupResult,
+    RepoGitRuntime, SetRepoCopyPathsInput, SetRepoDefaultBranchInput, SetRepoRunCommandInput,
+    SetRepoSetupCommandsInput, SetRepoSingleInstanceInput, TestRepoSetupInput, TestRepoSetupResult,
 };
 
 #[tauri::command]
@@ -35,6 +35,24 @@ pub async fn set_repo_setup_commands(
     state: State<'_, AppState>,
 ) -> Result<()> {
     super::set_setup_commands(&state, input)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn set_repo_copy_paths(
+    input: SetRepoCopyPathsInput,
+    state: State<'_, AppState>,
+) -> Result<()> {
+    super::set_copy_paths(&state, input)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn suggest_repo_copy_paths(
+    repo_id: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<String>> {
+    super::suggest_copy_paths(&state, &repo_id).await
 }
 
 #[tauri::command]

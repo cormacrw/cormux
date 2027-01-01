@@ -64,6 +64,7 @@ describe('buildPaletteCommands', () => {
           name: 'app',
           defaultBranch: 'main',
           setupCommands: '',
+          copyPaths: '',
           runCommand: 'pnpm dev',
           singleInstance: false,
         },
