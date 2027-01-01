@@ -1,5 +1,6 @@
 import type {
   GitConflictState,
+  ScheduledRow,
   Snapshot,
   WorkspaceAppStatus,
   WorkspaceKind,
@@ -44,20 +45,22 @@ export type Workspace = {
   summary: string | null
   prNumber: number | null
   prHtmlUrl: string | null
+  /** The PR GitHub merged from its branch, once the core has seen it merge. */
+  mergedPrNumber: number | null
   /** The setup command that failed and its exit code, once setup failed at one. */
   setupFailure: { command: string; exitCode: number } | null
   /** Why its branch can't be switched now; null when it can. */
   branchLock: string | null
   /** Why Run can't start the app now; null when it can. */
   runBlock: string | null
-  /** Why the core won't open a PR from this workspace's branch, if it won't. */
-  createPrBlock: string | null
   /** What Run starts here (the workspace's own command, else its repo's), as the core resolved it. */
   run: Omit<WorkspaceRunCommand, 'workspaceId'> | null
   /** Its own thread, if it has one. */
   ownThreadId: string | null
   /** Its own thread is deleted once its branch's pull request is merged. */
   deleteWhenMerged: boolean
+  /** The timers and watches its own thread's agent is waiting on, soonest first. */
+  scheduled: ScheduledRow[]
   runtime: WorkspaceRuntime
 }
 
@@ -89,16 +92,14 @@ export function workspacesFromSnapshot(snapshot: Snapshot): Workspace[] {
       block.reason,
     ]),
   )
-  const createPrBlocks = new Map(
-    snapshot.workspaceCreatePrBlocks.map((block) => [
-      block.workspaceId,
-      block.reason,
-    ]),
-  )
   const ownThreads = new Map(
     snapshot.workspaceOwnThreads.map((row) => [row.workspaceId, row.threadId]),
   )
   const deletingWhenMerged = new Set(persisted.deleteWhenMerged)
+  const scheduled = new Map<string, ScheduledRow[]>()
+  for (const row of persisted.scheduled) {
+    scheduled.set(row.threadId, [...(scheduled.get(row.threadId) ?? []), row])
+  }
   const pending = new Map(
     snapshot.workspacePendingApprovals.map((row) => [
       row.workspaceId,
@@ -137,6 +138,7 @@ export function workspacesFromSnapshot(snapshot: Snapshot): Workspace[] {
       summary: row?.summary ?? null,
       prNumber: row?.prNumber ?? null,
       prHtmlUrl: row?.prHtmlUrl ?? null,
+      mergedPrNumber: row?.mergedPrNumber ?? null,
       setupFailure:
         record.activity.kind === 'setupFailed' &&
         record.activity.command != null &&
@@ -148,11 +150,11 @@ export function workspacesFromSnapshot(snapshot: Snapshot): Workspace[] {
           : null,
       branchLock: branchLocks.get(record.id) ?? null,
       runBlock: runBlocks.get(record.id) ?? null,
-      createPrBlock: createPrBlocks.get(record.id) ?? null,
       run: runs.get(record.id) ?? null,
       ownThreadId,
       deleteWhenMerged:
         ownThreadId != null && deletingWhenMerged.has(ownThreadId),
+      scheduled: (ownThreadId && scheduled.get(ownThreadId)) || [],
       runtime,
     }
   })

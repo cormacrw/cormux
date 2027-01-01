@@ -71,6 +71,6 @@ The "behind" count is static and only changes when these actions run. A real bui
 - **Running either while an agent is editing** is risky. Decide whether they should be locked like branch switching, or pause agents automatically.
 - No conflict handling.
 - No indication of being *ahead* of the base (unpushed commits).
-- No Push action anywhere; Create PR presumably pushes, but that isn't stated.
+- No Push action anywhere; pushing is asked of the agent.
 - No palette command for Rebase.
 - Should Harness pick one default (merge or rebase) per repo in Settings and show a single "Update branch" action?

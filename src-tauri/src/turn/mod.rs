@@ -577,7 +577,7 @@ pub fn start_settling(state: &AppState) {
     });
 }
 
-/// A retired thread (one a workspace outgrew, or a scratch's) stays readable but takes nothing.
+/// A retired thread (one a workspace outgrew) stays readable but takes nothing.
 fn refuse_retired(thread: &ThreadRow) -> Result<()> {
     if thread.retired {
         return Err(Error::Workspace(

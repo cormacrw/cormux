@@ -33,6 +33,7 @@ fn setup(engines: Arc<dyn Engines>) -> Setup {
             name: "app".into(),
             default_branch: "main".into(),
             setup_commands: String::new(),
+            copy_paths: String::new(),
             run_command: None,
             single_instance: false,
             thumbnail: None,

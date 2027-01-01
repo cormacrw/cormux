@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import { openWorkspace } from '$lib/nav/open'
-  import { nav, navigate } from '$lib/core/nav.svelte'
+  import { nav } from '$lib/core/nav.svelte'
   import { windowDrag } from '$lib/primitives/window-drag'
   import * as AlertDialog from '$lib/components/ui/alert-dialog'
   import { Badge } from '$lib/components/ui/badge'
@@ -15,7 +15,7 @@
   import { openExternal } from '$lib/feedback/open-external'
   import { onModEnter } from '$lib/keyboard/mod-enter'
   import { branchHoldLabel } from '$lib/repo/branch-hold'
-  import { prs, repos, scratches, workspaces } from '$lib/state'
+  import { prs, repos, workspaces } from '$lib/state'
   import ExternalLink from '@lucide/svelte/icons/external-link'
   import GitPullRequest from '@lucide/svelte/icons/git-pull-request'
   import Trash2 from '@lucide/svelte/icons/trash-2'
@@ -41,9 +41,6 @@
 
   const repoWorkspaces = $derived(
     workspaces.items.filter((row) => row.repoId === repo?.id),
-  )
-  const repoScratches = $derived(
-    scratches.items.filter((row) => row.repoId === repo?.id),
   )
 
   $effect(() =>
@@ -297,30 +294,6 @@
           </ul>
         {/if}
       </section>
-
-      {#if repoScratches.length > 0}
-        <section class="grid gap-3" aria-labelledby="repo-scratches">
-          {@render sectionHead(
-            'repo-scratches',
-            'Scratches',
-            repoScratches.length,
-          )}
-          <ul class={LIST}>
-            {#each repoScratches as scratch (scratch.id)}
-              <li>
-                <button
-                  type="button"
-                  class="w-full px-4 py-3.5 text-left text-sm font-medium transition-colors hover:bg-muted/40"
-                  onclick={() =>
-                    navigate({ view: 'scratch', scratchId: scratch.id })}
-                >
-                  {scratch.title}
-                </button>
-              </li>
-            {/each}
-          </ul>
-        </section>
-      {/if}
     </div>
   {/if}
 </div>

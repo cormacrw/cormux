@@ -1,5 +1,7 @@
 # 06 · New workspace
 
+> Superseded: there is no dialog. The first page is an empty thread, and its first message starts the worktree. See [PRODUCT.md](../PRODUCT.md).
+
 ## Summary
 
 The New workspace dialog hands a task to an agent in a fresh, isolated worktree. The user picks a repo, a base branch and an engine, and writes an initial prompt. Harness drafts the workspace name and branch name from the prompt as the user types; both remain editable.

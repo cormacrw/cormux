@@ -9,7 +9,8 @@
   import { onDestroy } from 'svelte'
   import { startsOver } from '$lib/core/owner-scoped'
   import { Button } from '$lib/components/ui/button'
-  import { entities, prs, workspaceUi } from '$lib/state'
+  import { entities, prs, threads, workspaces, workspaceUi } from '$lib/state'
+  import { threadLinks } from '$lib/thread/thread-links'
   import { workspaceDiff } from '$lib/changes/diff-store.svelte'
   import { threadTimeline } from '$lib/thread/timeline-store.svelte'
   import { sidebarWorkspaces } from '$lib/sidebar/thread-list-store.svelte'
@@ -29,6 +30,7 @@
   import ThreadHero, { showsHero } from './ThreadHero.svelte'
   import ThreadIntro from './ThreadIntro.svelte'
   import ThreadReferences from './ThreadReferences.svelte'
+  import ScheduledStrip from './ScheduledStrip.svelte'
   import type { ConversationSource } from './rows/context'
   import type { ConversationSummary } from '$lib/ipc/bindings'
 
@@ -67,6 +69,11 @@
   const view = $derived(threadTimeline.threadView(threadId))
   const shown = $derived(workspaceUi.activeTab === 'thread')
   const live = $derived(view.live)
+  // Only the workspace's own thread has an agent that can set them.
+  const scheduled = $derived(
+    workspace.ownThreadId === threadId ? workspace.scheduled : [],
+  )
+  const floating = $derived(live != null || scheduled.length > 0)
   const showHero = $derived(showsHero(view))
   let conversation: ThreadConversation | undefined = $state()
 
@@ -96,6 +103,17 @@
   })
 
   const threadEntities = $derived(entities.forThread(thread.id))
+  // Threads tied to this one are always listed: the panel is the only place they show.
+  const linkedThreads = $derived(
+    threadLinks(thread, {
+      thread: (id) => threads.getById(id),
+      startedBy: (id) => threads.startedBy(id),
+      workspace: (id) => workspaces.getById(id),
+    }),
+  )
+  const hasReferences = $derived(
+    linkedThreads.length > 0 || threadEntities.length > 0,
+  )
 
   const listSkills = $derived.by(() => {
     const id = threadId
@@ -153,7 +171,7 @@
   id="thread-panel"
   data-od-id="thread-panel"
   class="relative flex min-h-0 flex-1 flex-col"
-  data-references={threadEntities.length > 0}
+  data-references={hasReferences}
 >
   <ThreadConversation
     bind:this={conversation}
@@ -161,16 +179,16 @@
     {model}
     {source}
     {shown}
-    contentClass={['pt-3', live ? 'pb-14' : 'pb-4']}
-    padBottom={live && liveStatusHeight
+    contentClass={['pt-3', floating ? 'pb-14' : 'pb-4']}
+    padBottom={floating && liveStatusHeight
       ? `calc(${liveStatusHeight}px + 1.75rem)`
       : undefined}
   >
     {#snippet aside()}
-      {#if threadEntities.length}
+      {#if hasReferences}
         <!-- Docks in the gutter beside the conversation, above the prompt bar. -->
         <div class="references-dock">
-          <ThreadReferences entities={threadEntities} />
+          <ThreadReferences threads={linkedThreads} entities={threadEntities} />
         </div>
       {/if}
     {/snippet}
@@ -197,6 +215,11 @@
       class="flex max-w-full min-w-0 flex-col items-start gap-1"
       bind:clientHeight={liveStatusHeight}
     >
+      {#if scheduled.length}
+        <div class="live-status max-w-full min-w-0">
+          <ScheduledStrip rows={scheduled} />
+        </div>
+      {/if}
       {#if agents.length}
         <ul
           class="live-status glass-pane max-w-full min-w-0 space-y-1 rounded-[14px] py-1.5 pr-3.5 pl-3 text-xs shadow-none"
@@ -232,35 +255,38 @@
           {/if}
         </ul>
       {/if}
-      <div
-        class="live-status glass-pane flex max-w-full min-w-0 items-center gap-2 rounded-full py-1.5 pr-3.5 pl-3 text-xs shadow-none"
-        data-od-id="live-status"
-      >
-        {#if live?.paused}
-          <Pause
-            class="size-3 shrink-0 text-muted-foreground"
-            aria-hidden="true"
-          />
-        {:else}
-          <AgentSpinner class="mr-1" />
-        {/if}
-        <span
-          class={[
-            'shrink-0 font-medium text-foreground/85',
-            // Re-added on resume as the spinner remounts, so both restart the beat together.
-            !live?.paused && 'agent-working-text',
-          ]}>{live?.title}</span
+      {#if live}
+        <div
+          class="live-status glass-pane flex max-w-full min-w-0 items-center gap-2 rounded-full py-1.5 pr-3.5 pl-3 text-xs shadow-none"
+          data-od-id="live-status"
         >
-        {#if live?.subtitle && live.subtitle !== live.title}
-          <span class="truncate text-muted-foreground">· {live.subtitle}</span>
-        {/if}
-        {#if agents.length}
-          <span class="shrink-0 text-muted-foreground"
-            >· {agents.length}
-            {pluralWord(agents.length, 'agent')} running</span
+          {#if live?.paused}
+            <Pause
+              class="size-3 shrink-0 text-muted-foreground"
+              aria-hidden="true"
+            />
+          {:else}
+            <AgentSpinner class="mr-1" />
+          {/if}
+          <span
+            class={[
+              'shrink-0 font-medium text-foreground/85',
+              // Re-added on resume as the spinner remounts, so both restart the beat together.
+              !live?.paused && 'agent-working-text',
+            ]}>{live?.title}</span
           >
-        {/if}
-      </div>
+          {#if live?.subtitle && live.subtitle !== live.title}
+            <span class="truncate text-muted-foreground">· {live.subtitle}</span
+            >
+          {/if}
+          {#if agents.length}
+            <span class="shrink-0 text-muted-foreground"
+              >· {agents.length}
+              {pluralWord(agents.length, 'agent')} running</span
+            >
+          {/if}
+        </div>
+      {/if}
     </div>
   {/snippet}
 
@@ -284,7 +310,7 @@
     <ThreadComposer
       target={composer}
       {shown}
-      status={live ? liveStatus : undefined}
+      status={floating ? liveStatus : undefined}
       onSent={() => conversation?.followEnd()}
     />
   {/if}

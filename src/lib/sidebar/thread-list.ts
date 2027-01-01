@@ -1,46 +1,22 @@
-import { groupBy } from '$lib/group-by'
-
 /**
  * Attention: the workspace needs you, by the core's rule (`attention.needsYou`). Quiet: it's
- * working, or it's a read-only leftover there's nothing to do with.
+ * working.
  */
 export type ThreadUrgency = 'attention' | 'quiet'
 
 /**
  * Working threads step out of the way into their own section, except the one you're on: it stays
- * put under you, and only moves once you leave it. Read-only leftovers are quiet but not working.
+ * put under you, and only moves once you leave it.
  */
 export function splitThreadList<
-  T extends { id: string; urgency: ThreadUrgency; workspace: unknown },
+  T extends { id: string; urgency: ThreadUrgency },
 >(items: T[], currentId: string | null): { threads: T[]; working: T[] } {
   const isParked = (item: T) =>
-    item.urgency === 'quiet' && item.workspace != null && item.id !== currentId
+    item.urgency === 'quiet' && item.id !== currentId
   return {
     threads: items.filter((item) => !isParked(item)),
     working: items.filter(isParked),
   }
-}
-
-/**
- * A thread's children sit right under it. One whose parent isn't in this list stays where it is,
- * since it has nothing to sit under.
- */
-export function nestThreadList<
-  T extends { id: string; parentId: string | null },
->(items: T[]): (T & { nested: boolean })[] {
-  const ids = new Set(items.map((item) => item.id))
-  const children = groupBy(items, (item) =>
-    item.parentId != null && ids.has(item.parentId) ? item.parentId : null,
-  )
-  const nested: (T & { nested: boolean })[] = []
-  for (const item of items) {
-    if (item.parentId != null && ids.has(item.parentId)) continue
-    nested.push({ ...item, nested: false })
-    for (const child of children.get(item.id) ?? []) {
-      nested.push({ ...child, nested: true })
-    }
-  }
-  return nested
 }
 
 /**
@@ -56,9 +32,9 @@ export function sortThreadList<T extends { activityAtMs: number }>(
 /**
  * Where ⌘U goes: the thread that moved last, needing you or working, never the one you're on, so
  * pressing it again on the latest goes to the one before. `items` are sorted, without snoozed
- * threads. Read-only scratches don't count. Null when there's nowhere to go.
+ * threads. Null when there's nowhere to go.
  */
-export function latestThread<T extends { id: string; workspace: unknown }>(
+export function latestThread<T extends { id: string }>(
   items: T[],
   currentId: string | null,
 ): T | null {
@@ -66,14 +42,12 @@ export function latestThread<T extends { id: string; workspace: unknown }>(
 }
 
 /** The `count` threads ⌘U would go to in turn: the latest first, by the same rules. */
-export function recentThreads<T extends { id: string; workspace: unknown }>(
+export function recentThreads<T extends { id: string }>(
   items: T[],
   currentId: string | null,
   count: number,
 ): T[] {
-  return items
-    .filter((item) => item.workspace != null && item.id !== currentId)
-    .slice(0, count)
+  return items.filter((item) => item.id !== currentId).slice(0, count)
 }
 
 export type SendAndNextMode = 'newestUnread' | 'oldest'
@@ -89,7 +63,6 @@ export function nextThreadAfterSend<
     id: string
     urgency: ThreadUrgency
     activityAtMs: number
-    workspace: unknown
   },
 >(
   items: T[],
@@ -98,10 +71,7 @@ export function nextThreadAfterSend<
   isUnread: (item: T) => boolean,
 ): T | null {
   const waiting = items.filter(
-    (item) =>
-      item.id !== currentId &&
-      item.workspace != null &&
-      item.urgency === 'attention',
+    (item) => item.id !== currentId && item.urgency === 'attention',
   )
   if (mode === 'oldest') {
     return waiting.reduce<T | null>(

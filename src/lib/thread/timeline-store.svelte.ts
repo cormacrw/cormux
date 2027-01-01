@@ -108,7 +108,6 @@ class ThreadTimelineStore {
       builder = new ThreadViewBuilder()
       this.views.set(threadId, builder)
     }
-    // A scratch has no thread row: it can't run any more, so it has nothing live to show.
     const thread = threads.getById(threadId)
     return builder.view({
       events: this.eventsByThread[threadId],
@@ -435,11 +434,12 @@ class ThreadTimelineStore {
   }
 }
 
-/** What a turn starts on: a message from the user, or its sub-threads' reports. */
+/** What a turn starts on: a message from the user, its sub-threads' reports, or its wakeups. */
 function isUserMessage({ event }: StreamedEvent) {
   return (
     (event.type === 'messageChunk' && event.role === 'user') ||
-    event.type === 'threadReports'
+    event.type === 'threadReports' ||
+    event.type === 'wakeups'
   )
 }
 
@@ -447,10 +447,7 @@ export const threadTimeline = new ThreadTimelineStore()
 
 onSnapshot((snapshot) =>
   threadTimeline.hydrate({
-    threadIds: [
-      ...snapshot.persisted.threads.map((thread) => thread.id),
-      ...snapshot.persisted.scratches.map((scratch) => scratch.threadId),
-    ],
+    threadIds: snapshot.persisted.threads.map((thread) => thread.id),
     approvals: snapshot.persisted.approvals,
   }),
 )

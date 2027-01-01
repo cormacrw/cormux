@@ -1,9 +1,9 @@
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 
 use crate::error::{Error, Result};
 
 struct Migration {
-    /// The file name without `.sql`; its number is the version.
+    /// The file name without `.sql`; the number it starts with is the version (see [`version`]).
     name: &'static str,
     sql: &'static str,
 }
@@ -11,15 +11,51 @@ struct Migration {
 /// A migration that rewrites rows in Rust rather than running a file. The module whose rows it
 /// reads supplies it, and it runs in version order with the files.
 pub struct RustMigration {
-    /// Named like a file, so its first three digits are its version.
+    /// Named like a file, so the number it starts with is its version.
     pub name: &'static str,
     pub run: fn(&Connection) -> Result<()>,
 }
 
+/// The last migration numbered in sequence. Two branches adding one each took the same next
+/// number, so every later one is numbered by when it was written: `YYYYMMDDHHMMSS_name`, in
+/// UTC. Those are all far larger, so the numbered ones still run first.
+#[cfg(test)]
+const LAST_NUMBERED: i64 = 43;
+
+/// The number a migration's name starts with, up to its first `_`.
 fn version(name: &str) -> i64 {
-    name[..3]
-        .parse()
-        .expect("a migration's name starts with its three-digit version")
+    name.split_once('_')
+        .and_then(|(number, _)| number.parse().ok())
+        .expect("a migration's name starts with its version and an underscore")
+}
+
+/// Why `name` isn't a valid migration name, if it isn't: three digits up to
+/// [`LAST_NUMBERED`], else a real `YYYYMMDDHHMMSS` timestamp, then `_` and a description.
+#[cfg(test)]
+pub fn misnamed(name: &str) -> Option<String> {
+    let Some((number, rest)) = name.split_once('_') else {
+        return Some(format!("{name}: no `_` after its version"));
+    };
+    if rest.is_empty() || !number.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Some(format!("{name}: should be `YYYYMMDDHHMMSS_description`"));
+    }
+    let value = |range: std::ops::Range<usize>| number[range].parse::<u32>().unwrap_or(0);
+    match number.len() {
+        3 if version(name) <= LAST_NUMBERED => None,
+        3 => Some(format!(
+            "{name}: migrations after {LAST_NUMBERED:03} are numbered by a YYYYMMDDHHMMSS timestamp"
+        )),
+        14 if (2026..=2100).contains(&value(0..4))
+            && (1..=12).contains(&value(4..6))
+            && (1..=31).contains(&value(6..8))
+            && value(8..10) < 24
+            && value(10..12) < 60
+            && value(12..14) < 60 =>
+        {
+            None
+        }
+        _ => Some(format!("{name}: {number} isn't a YYYYMMDDHHMMSS timestamp")),
+    }
 }
 
 enum Step {
@@ -42,6 +78,11 @@ fn ordered(rust: &[RustMigration]) -> Vec<(i64, &'static str, Step)> {
         "two migrations share a version"
     );
     all
+}
+
+#[cfg(test)]
+pub fn names(rust: &[RustMigration]) -> Vec<&'static str> {
+    ordered(rust).into_iter().map(|(_, name, _)| name).collect()
 }
 
 #[cfg(test)]
@@ -93,13 +134,18 @@ const MIGRATIONS: &[Migration] = migrations![
     "031_no_dismissed_approvals",
     "032_closed_threads_retired",
     "033_workspace_setup_message",
+    "034_bangs_in_shape",
     "035_findings_batch_message",
     "036_review_has_findings",
     "038_thread_started_by",
     "040_delete_when_merged",
     "041_usage_events",
     "042_repo_thumbnail",
-    "043_no_code_review",
+    "043_workspace_merged_pr",
+    // Numbered by timestamp from here on: see `LAST_NUMBERED`.
+    "20261231120000_repo_copy_paths",
+    "20270101053054_no_code_review",
+    "20270101100000_scheduled_and_snoozes",
 ];
 
 fn create_ledger(conn: &Connection) -> Result<()> {
@@ -126,14 +172,25 @@ pub fn run(conn: &Connection, rust: &[RustMigration]) -> Result<()> {
 
 fn apply_pending(conn: &Connection, rust: &[RustMigration]) -> Result<()> {
     for (version, name, step) in ordered(rust) {
-        let already_applied: bool = conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version = ?1)",
-            [version],
-            |row| row.get(0),
-        )?;
-
-        if already_applied {
-            continue;
+        let recorded: Option<String> = conn
+            .query_row(
+                "SELECT name FROM schema_migrations WHERE version = ?1",
+                [version],
+                |row| row.get(0),
+            )
+            .optional()?;
+        match recorded {
+            Some(recorded) if recorded == name => continue,
+            // Skipping it would leave this build on a schema it doesn't expect. It happens when
+            // another branch's build, sharing the database, ran a migration with this version.
+            Some(recorded) => {
+                return Err(Error::Store(format!(
+                    "migration {version} ran here as {recorded}, but this build's is {name}. \
+                     Another build migrated this database; use a fresh one, or delete that \
+                     row from schema_migrations if its changes are safe to run again."
+                )));
+            }
+            None => {}
         }
 
         conn.execute_batch("BEGIN IMMEDIATE;")?;
@@ -290,6 +347,89 @@ mod tests {
             })
             .unwrap();
         assert_eq!(applied as usize, MIGRATIONS.len());
+    }
+
+    #[test]
+    fn later_migrations_are_numbered_by_a_real_timestamp() {
+        for good in [
+            "001_initial",
+            "043_workspace_merged_pr",
+            "20261231120000_repo_copy_paths",
+        ] {
+            assert_eq!(misnamed(good), None, "{good}");
+        }
+        for bad in [
+            "044_next_in_line",
+            "20261331120000_no_such_month",
+            "1767182400_unix_seconds",
+            "20261231120000_",
+            "20261231120000",
+        ] {
+            assert!(misnamed(bad).is_some(), "{bad}");
+        }
+        assert_eq!(version("20261231120000_repo_copy_paths"), 20261231120000);
+    }
+
+    fn noted(conn: &Connection) -> Result<()> {
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES ('noted', 'yes')",
+            [],
+        )?;
+        Ok(())
+    }
+
+    /// Bug: a database records only that a version ran, so one another branch's build ran under
+    /// the same version was skipped, leaving this build on a schema it didn't expect.
+    #[test]
+    fn a_version_that_ran_under_another_name_stops_the_app_rather_than_being_skipped() {
+        let conn = Connection::open_in_memory().unwrap();
+        run(&conn, &[]).unwrap();
+        conn.execute(
+            "INSERT INTO schema_migrations (version, name) VALUES (20990101000000, '20990101000000_theirs')",
+            [],
+        )
+        .unwrap();
+        let ours = [RustMigration {
+            name: "20990101000000_ours",
+            run: noted,
+        }];
+
+        let error = run(&conn, &ours).unwrap_err().to_string();
+        assert!(error.contains("20990101000000_theirs"), "{error}");
+        let noted: Option<String> = conn
+            .query_row(
+                "SELECT value FROM settings WHERE key = 'noted'",
+                [],
+                |row| row.get(0),
+            )
+            .optional()
+            .unwrap();
+        assert_eq!(noted, None);
+    }
+
+    /// A branch's migration can merge after a newer one has already run; it still runs.
+    #[test]
+    fn a_migration_older_than_the_newest_that_ran_still_runs() {
+        let conn = Connection::open_in_memory().unwrap();
+        run(&conn, &[]).unwrap();
+        conn.execute(
+            "INSERT INTO schema_migrations (version, name) VALUES (20990601000000, '20990601000000_newer')",
+            [],
+        )
+        .unwrap();
+        let older = [RustMigration {
+            name: "20990101000000_older",
+            run: noted,
+        }];
+        run(&conn, &older).unwrap();
+        let noted: String = conn
+            .query_row(
+                "SELECT value FROM settings WHERE key = 'noted'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(noted, "yes");
     }
 
     #[test]
@@ -501,7 +641,7 @@ mod tests {
         assert_eq!(
             workspace("review"),
             ("develop".into(), "lead".into(), "idle".into()),
-            "043 made review workspaces Lead ones"
+            "the code review migration made review workspaces Lead ones"
         );
         assert_eq!(
             workspace("other"),
@@ -827,7 +967,7 @@ mod tests {
 
     #[test]
     fn code_reviews_data_goes_and_its_workspaces_stay_as_leads() {
-        let conn = migrated_before(43);
+        let conn = migrated_before(20270101053054);
         conn.execute_batch(
             "INSERT INTO repos (id, path, name) VALUES ('r', '/tmp/r', 'r');
              INSERT INTO workspaces (id, repo_id, name, branch, worktree_path, status, kind)

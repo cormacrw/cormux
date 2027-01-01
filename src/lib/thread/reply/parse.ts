@@ -106,7 +106,8 @@ function parseMarkdown(text: string, streaming: boolean): ReplySegment[] {
   return pairBeforeAfter(segments)
 }
 
-const finishedMarkdown = memoByText((text) => parseMarkdown(text, false), 300)
+// Sized for a long thread, whose rows re-parse as they scroll back on screen once they fall out.
+const finishedMarkdown = memoByText((text) => parseMarkdown(text, false), 3000)
 
 /** `parseReply` for text already without its tag blocks, such as a reply's prose as it types. */
 export function parseProse(
@@ -141,7 +142,7 @@ function parse(text: string, streaming: boolean): ReplySegment[] {
   return [...parseMarkdown(prose, streaming), ...tagged]
 }
 
-const finishedReplies = memoByText((text) => parse(text, false), 300)
+const finishedReplies = memoByText((text) => parse(text, false), 3000)
 const streamingReplies = memoByText((text) => parse(text, true), 20)
 
 /**

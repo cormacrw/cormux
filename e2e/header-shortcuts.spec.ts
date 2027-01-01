@@ -9,8 +9,6 @@ test('workspace header actions have keyboard shortcuts', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: /^OAuth login,/ }).click()
 
-  // Create PR has no button any more; ⌘P still opens it.
-  await expect(page.getByRole('button', { name: 'Create PR' })).toHaveCount(0)
   await page.screenshot({ path: 'e2e/output/workspace-header-shortcuts.png' })
 
   // The actions live in ⋯ at every width.
@@ -45,15 +43,6 @@ test('workspace header actions have keyboard shortcuts', async ({ page }) => {
   await page.keyboard.press('Escape')
   await expect(page.getByRole('menu')).toHaveCount(0)
 
-  await page.keyboard.press('ControlOrMeta+p')
-  const dialog = page.getByRole('dialog', { name: 'Create draft pull request' })
-  await expect(dialog).toBeVisible()
-  // Header shortcuts stay off while a dialog is open.
-  await page.keyboard.press('ControlOrMeta+d')
-  await expect(page.getByRole('alertdialog')).toHaveCount(0)
-  await page.keyboard.press('Escape')
-  await expect(dialog).toHaveCount(0)
-
   expect(errors).toEqual([])
 })
 
@@ -78,20 +67,4 @@ test('narrow windows fold the secondary actions into ⋯', async ({ page }) => {
     }),
   ).toHaveCount(0)
   await page.screenshot({ path: 'e2e/output/workspace-header-narrow.png' })
-})
-
-test('Deleting a read-only scratch has a keyboard shortcut', async ({
-  page,
-}) => {
-  await page.goto('/')
-  await page
-    .getByRole('button', { name: /^Why the webhook signature fails,/ })
-    .click()
-  await expect(page.locator('#view-session')).toBeVisible()
-  await page.screenshot({ path: 'e2e/output/scratch-header-shortcuts.png' })
-
-  await page.keyboard.press('ControlOrMeta+e')
-  await expect(
-    page.getByRole('alertdialog').getByText('Delete this scratch?'),
-  ).toBeVisible()
 })

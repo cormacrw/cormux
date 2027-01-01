@@ -16,12 +16,6 @@ pub fn unix_ms() -> i64 {
         .unwrap_or(0)
 }
 
-/// Now as `YYYY-MM-DDTHH:MM:SSZ`, the form GitHub's `updatedAt` takes.
-pub fn iso_now() -> String {
-    let (date, time) = utc(unix_secs());
-    format!("{date}T{time}Z")
-}
-
 /// A Unix-milliseconds time as `YYYY-MM-DDTHH:MM:SS.mmmZ`.
 pub fn iso_at_ms(unix_ms: i64) -> String {
     let ms = unix_ms.max(0);
@@ -61,6 +55,50 @@ pub fn sqlite_to_unix_ms(text: &str) -> i64 {
     parse().unwrap_or(0)
 }
 
+/// An ISO 8601 time with a `Z` or a `±HH:MM` offset (`2026-05-01T14:30:00+01:00`, seconds and
+/// fractions optional) as Unix milliseconds, or `None` when it isn't one. A time without an
+/// offset is refused: nothing says which zone it is in.
+pub fn parse_iso_ms(text: &str) -> Option<i64> {
+    let text = text.trim();
+    let (date, rest) = text.split_once(['T', 't', ' '])?;
+    let mut date = date.splitn(3, '-').map(str::parse::<i64>);
+    let (year, month, day) = (date.next()?.ok()?, date.next()?.ok()?, date.next()?.ok()?);
+    let (clock, offset_secs) = if let Some(clock) = rest.strip_suffix(['Z', 'z']) {
+        (clock, 0)
+    } else {
+        let at = rest.rfind(['+', '-'])?;
+        let (clock, offset) = rest.split_at(at);
+        let sign = if offset.starts_with('-') { -1 } else { 1 };
+        let (hours, minutes) = offset[1..].split_once(':').unwrap_or((&offset[1..], "0"));
+        let (hours, minutes) = (hours.parse::<i64>().ok()?, minutes.parse::<i64>().ok()?);
+        if hours > 23 || minutes > 59 {
+            return None;
+        }
+        (clock, sign * (hours * 3600 + minutes * 60))
+    };
+    let (clock, millis) = match clock.split_once('.') {
+        Some((clock, fraction)) => {
+            let digits: String = fraction.chars().take(3).collect();
+            let padded = format!("{digits:0<3}");
+            (clock, padded.parse::<i64>().ok()?)
+        }
+        None => (clock, 0),
+    };
+    let mut parts = clock.splitn(3, ':').map(str::parse::<i64>);
+    let hour = parts.next()?.ok()?;
+    let minute = parts.next()?.ok()?;
+    let second = parts.next().transpose().ok()?.unwrap_or(0);
+    let valid = (1..=12).contains(&month)
+        && (1..=31).contains(&day)
+        && (0..24).contains(&hour)
+        && (0..60).contains(&minute)
+        && (0..=60).contains(&second);
+    valid.then(|| {
+        let secs = days_from_civil(year, month, day) * 86_400 + hour * 3600 + minute * 60 + second;
+        (secs - offset_secs) * 1000 + millis
+    })
+}
+
 /// A proleptic Gregorian date to days since 1970-01-01 (Howard Hinnant's `days_from_civil`).
 fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     let year = if month <= 2 { year - 1 } else { year };
@@ -88,6 +126,17 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn iso_times_with_an_offset_read_back_in_utc() {
+        let utc = parse_iso_ms("2026-05-01T13:30:00Z").unwrap();
+        assert_eq!(iso_at_ms(utc), "2026-05-01T13:30:00.000Z");
+        assert_eq!(parse_iso_ms("2026-05-01T14:30:00+01:00"), Some(utc));
+        assert_eq!(parse_iso_ms("2026-05-01T08:30-05:00"), Some(utc));
+        assert_eq!(parse_iso_ms("2026-05-01T13:30:00.25Z"), Some(utc + 250));
+        assert_eq!(parse_iso_ms("2026-05-01T13:30:00"), None);
+        assert_eq!(parse_iso_ms("tomorrow"), None);
+    }
 
     #[test]
     fn dates_and_times_come_out_in_utc() {

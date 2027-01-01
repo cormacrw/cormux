@@ -158,17 +158,18 @@ impl Store {
             )?;
             conn.execute(
                 "INSERT INTO repo_config
-                    (repo_id, setup_commands, run_command, single_instance, thumbnail)
-                 VALUES (?1, ?2, ?3, ?4, ?5)
+                    (repo_id, setup_commands, run_command, single_instance, thumbnail, copy_paths)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
                  ON CONFLICT(repo_id) DO UPDATE SET setup_commands = excluded.setup_commands,
                     run_command = excluded.run_command, single_instance = excluded.single_instance,
-                    thumbnail = excluded.thumbnail",
+                    thumbnail = excluded.thumbnail, copy_paths = excluded.copy_paths",
                 rusqlite::params![
                     repo.id,
                     repo.setup_commands,
                     repo.run_command,
                     repo.single_instance,
-                    repo.thumbnail
+                    repo.thumbnail,
+                    repo.copy_paths
                 ],
             )?;
             Ok(())
@@ -343,7 +344,6 @@ impl Store {
         self.with_conn(|conn| write_thread(conn, thread))
     }
 
-    /// Any thread, including a scratch's.
     pub fn thread_by_id(&self, thread_id: &str) -> Result<Option<ThreadRow>> {
         self.with_read(|conn| {
             query_one(
@@ -431,7 +431,7 @@ fn tune(conn: &Connection) -> Result<()> {
 
 const REPO_COLUMNS: &str = "SELECT r.id, r.path, r.name, r.default_branch,
         COALESCE(c.setup_commands, ''), c.run_command, COALESCE(c.single_instance, 0) != 0,
-        c.thumbnail
+        c.thumbnail, COALESCE(c.copy_paths, '')
      FROM repos r LEFT JOIN repo_config c ON c.repo_id = r.id";
 
 fn row_to_repo(row: &rusqlite::Row<'_>) -> rusqlite::Result<RepoRecord> {
@@ -447,11 +447,12 @@ fn row_to_repo(row: &rusqlite::Row<'_>) -> rusqlite::Result<RepoRecord> {
         run_command: row.get(5)?,
         single_instance: row.get(6)?,
         thumbnail: row.get(7)?,
+        copy_paths: row.get(8)?,
     })
 }
 
 /// `WorkspaceRow`'s columns, in the order `workspace_at` reads them.
-const WORKSPACE_FIELDS: [&str; 15] = [
+const WORKSPACE_FIELDS: [&str; 16] = [
     "id",
     "repo_id",
     "name",
@@ -467,6 +468,7 @@ const WORKSPACE_FIELDS: [&str; 15] = [
     "pr_html_url",
     "archived_at",
     "run_command",
+    "merged_pr_number",
 ];
 
 /// `ThreadRow`'s columns, in the order `thread_at` reads them.
@@ -554,6 +556,7 @@ pub(crate) fn workspace_at(row: &rusqlite::Row<'_>, at: usize) -> rusqlite::Resu
         pr_html_url: row.get(at + 12)?,
         archived_at: row.get(at + 13)?,
         run_command: row.get(at + 14)?,
+        merged_pr_number: row.get(at + 15)?,
     })
 }
 
@@ -609,7 +612,6 @@ pub(crate) fn live_workspaces_in(conn: &Connection) -> Result<Vec<WorkspaceRow>>
     )
 }
 
-/// Scratches' threads aren't listed.
 pub(crate) fn workspace_threads_in(conn: &Connection) -> Result<Vec<ThreadRow>> {
     query_all(
         conn,

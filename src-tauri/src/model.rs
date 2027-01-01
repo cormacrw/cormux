@@ -58,7 +58,7 @@ impl WorkspaceLifecycle {
 }
 
 /// What a workspace is for. Stored as `lead`; older builds also had `review` workspaces, which
-/// migration 043 turned into Lead ones.
+/// migration 20270101053054_no_code_review turned into Lead ones.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub enum WorkspaceKind {
     /// A Lead works on its own branch.
@@ -85,7 +85,7 @@ impl WorkspaceKind {
     }
 }
 
-/// What a workspace's own thread does there. Threads without one (a scratch's, or helpers from
+/// What a workspace's own thread does there. Threads without one (helpers from
 /// older builds) are stored with no role.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -163,6 +163,57 @@ impl ThreadStatus {
     /// Still has work to finish: working, or paused partway through a turn.
     pub fn is_unfinished(self) -> bool {
         self.is_working() || self.is_mid_turn()
+    }
+}
+
+/// What a thread's agent asked to be woken by: a time, or a shell check it repeats.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ScheduledKind {
+    Timer,
+    Watch,
+}
+
+impl ScheduledKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Timer => "timer",
+            Self::Watch => "watch",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Self {
+        match raw {
+            "watch" => Self::Watch,
+            _ => Self::Timer,
+        }
+    }
+}
+
+/// Why a timer or watch went off: its time came, its check passed, or it ran out of time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum Fired {
+    Due,
+    Met,
+    Expired,
+}
+
+impl Fired {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Due => "due",
+            Self::Met => "met",
+            Self::Expired => "expired",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Self {
+        match raw {
+            "met" => Self::Met,
+            "expired" => Self::Expired,
+            _ => Self::Due,
+        }
     }
 }
 

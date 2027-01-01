@@ -62,7 +62,7 @@ export const SHORTCUTS = {
   primaryAction: {
     label: '⌘P',
     key: 'p',
-    description: 'Create or open the PR (workspace)',
+    description: 'Open the PR (workspace)',
   },
   runApp: {
     label: '⌘R',
@@ -95,11 +95,6 @@ export const SHORTCUTS = {
     label: '⌘J',
     key: 'j',
     description: 'More workspace actions (workspace)',
-  },
-  deleteScratch: {
-    label: '⌘E',
-    key: 'e',
-    description: 'Delete a read-only scratch',
   },
   toggleGit: {
     label: '⌘G',

@@ -3,9 +3,6 @@ mod approvals;
 mod attachments;
 mod bus;
 mod changes;
-mod clickup;
-mod create_pr;
-mod credentials;
 mod engines;
 mod entities;
 mod environment;
@@ -15,6 +12,7 @@ mod git;
 mod github;
 mod harness_config;
 mod host_tools;
+mod html_preview;
 mod ipc;
 mod llm;
 mod media;
@@ -27,24 +25,25 @@ mod naming;
 mod orchestration;
 mod paths;
 mod power;
-mod pr_draft;
 mod process;
 mod process_tree;
 mod provisioning;
 mod quit_guard;
 mod remote;
 mod repos;
-mod scratch;
+mod schedule;
 mod settings;
 mod shell_env;
 mod skills;
 mod snapshot;
+mod snooze;
 mod stack;
 mod state;
 mod store;
 mod sync;
 mod teardown;
 mod terminal;
+mod thread_controls;
 mod thread_media;
 mod thread_runtime;
 mod time;
@@ -56,6 +55,7 @@ mod window_activity;
 mod workspace_git;
 mod workspace_start;
 mod workspaces;
+mod worktree_copy;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -87,6 +87,11 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .invoke_handler(ipc.invoke_handler())
+        .manage(html_preview::HtmlPreviews::default())
+        .register_uri_scheme_protocol(html_preview::SCHEME, |ctx, request| {
+            let previews = ctx.app_handle().state::<html_preview::HtmlPreviews>();
+            html_preview::respond(&previews, request.uri())
+        })
         .on_menu_event(|app, event| {
             menu::handle(app, event.id().as_ref());
         })
@@ -162,6 +167,7 @@ pub fn run() {
             workspace_git::start(&state);
             github::start(&state);
             merge_cleanup::start(&state);
+            schedule::start(&state);
 
             // The window starts hidden and the app shows it once it has painted. If
             // that never happens (a startup error), show it anyway rather than

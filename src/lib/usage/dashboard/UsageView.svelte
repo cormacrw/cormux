@@ -404,7 +404,7 @@
               />
             {:else}
               <p class="text-xs text-muted-foreground">
-                Only scratch threads so far.
+                No turns in a repo yet.
               </p>
             {/if}
           </div>

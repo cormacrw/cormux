@@ -22,16 +22,10 @@
   }
 
   function onPrimaryClick() {
-    if (branchPr && prUrl) {
-      void openExternal(prUrl)
-      return
-    }
-    if (workspace.createPrBlock == null) {
-      shellDialogs.open('createPr', { workspaceId: workspace.id })
-    }
+    if (prUrl) void openExternal(prUrl)
   }
 </script>
 
 <!-- No button here: the workspace's PR shows in the sidebar row and in Stack, and ⌘P still
-     opens it, or starts one. -->
+     opens it. -->
 <svelte:window onkeydown={onKeydown} />

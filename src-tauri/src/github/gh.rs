@@ -67,19 +67,6 @@ impl Gh {
             }
         })
     }
-
-    pub async fn stdout(&self, args: &[&str]) -> crate::error::Result<String> {
-        let output = self.output(None, args, &[]).await?;
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            return Err(Error::Github(format!(
-                "gh {} failed: {}",
-                args.first().copied().unwrap_or_default(),
-                stderr.trim()
-            )));
-        }
-        Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
-    }
 }
 
 #[cfg(test)]
@@ -95,7 +82,7 @@ mod tests {
         let gh = Gh::new(SharedEnv::loaded(env));
         let failure = gh.output(None, &["--version"], &[]).await.unwrap_err();
         assert!(matches!(failure, GhFailure::NotInstalled), "{failure:?}");
-        let error = gh.stdout(&["--version"]).await.unwrap_err().to_string();
+        let error = Error::from(failure).to_string();
         assert!(error.contains(NOT_INSTALLED), "{error}");
     }
 }

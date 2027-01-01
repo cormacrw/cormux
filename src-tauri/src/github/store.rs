@@ -65,6 +65,7 @@ pub(crate) fn all(conn: &Connection) -> Result<Vec<PrRow>> {
 }
 
 impl Store {
+    #[cfg(test)]
     pub fn upsert_pr(&self, pr: &PullRequestPayload) -> Result<()> {
         let row = PrRow::from(pr);
         let payload = encode(&row.payload)?;

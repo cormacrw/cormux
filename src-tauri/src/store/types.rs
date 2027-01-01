@@ -13,6 +13,8 @@ pub struct RepoRecord {
     /// [`crate::model::FALLBACK_DEFAULT_BRANCH`].
     pub default_branch: String,
     pub setup_commands: String,
+    /// Folders cloned from the main checkout into each new worktree before setup, one per line.
+    pub copy_paths: String,
     pub run_command: Option<String>,
     /// Running the app in one workspace stops it in the repo's other workspaces.
     pub single_instance: bool,
@@ -43,6 +45,8 @@ pub struct WorkspaceRow {
     pub archived_at: Option<String>,
     /// The workspace's own run command, which Run starts instead of the repo's.
     pub run_command: Option<String>,
+    /// The pull request GitHub merged from `branch`, once Cormux has seen it merge.
+    pub merged_pr_number: Option<i64>,
 }
 
 impl WorkspaceRow {
@@ -72,6 +76,7 @@ impl WorkspaceRow {
             pr_html_url: None,
             archived_at: None,
             run_command: None,
+            merged_pr_number: None,
         }
     }
 
@@ -119,9 +124,9 @@ pub struct ThreadRow {
     pub used_tokens: Option<i64>,
     pub context_size: Option<i64>,
     pub cost_usd: Option<f64>,
-    /// Kept to read but can't be continued: a workspace's older thread, or a scratch's.
+    /// Kept to read but can't be continued: a workspace's older thread.
     pub retired: bool,
-    /// The thread this one is a sub-thread of: listed under it, and reporting to it.
+    /// The thread this one is a sub-thread of, which it reports to.
     pub parent_thread_id: Option<String>,
     /// The thread that started this one through `create_thread`, as a sub-thread or not.
     pub started_by_thread_id: Option<String>,

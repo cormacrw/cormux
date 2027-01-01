@@ -57,7 +57,7 @@ Done in 0.9s
 
 ## Additional threads joining
 
-When a new thread is added to an existing workspace (see [10](10-thread-tabs.md)), it goes through a lighter version:
+When a new thread is added to an existing workspace , it goes through a lighter version:
 
 - Status `provisioning`, activity `Joining worktree…`, live row subtitle `Joining the worktree`.
 - First step: **Joined worktree**, detail `<branch> · shared with <N agents>`.

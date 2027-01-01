@@ -14,11 +14,8 @@ function threadsOf(rows: Thread[]) {
 function palette(state: Partial<PaletteState>) {
   return buildPaletteCommands({
     reduceMotion: false,
-    clickupConfigured: false,
     recentWorkspaceIds: [],
     workspaces: [workspaceFixture()],
-    scratches: [],
-    bangs: [],
     threadsOf: () => [],
     repos: [],
     prNumberOf: () => null,
@@ -40,21 +37,6 @@ describe('buildPaletteCommands', () => {
       workspaces: [
         workspaceFixture({ runtime: { ...IDLE_RUNTIME, behind: 2 } }),
       ],
-      scratches: [
-        {
-          id: 'scratch-1',
-          title: 'Why the webhook signature fails',
-          repoId: 'repo-1',
-          threadId: 'th-s',
-          engine: 'claude',
-          status: 'idle',
-          createdAtMs: null,
-        },
-      ],
-      bangs: [
-        { id: 'bang-1', name: 'triage', prompt: 'Check CI' },
-        { id: 'bang-2', name: 'empty', prompt: '' },
-      ],
       threadsOf: threadsOf([threadFixture()]),
       repos: [
         {
@@ -63,6 +45,7 @@ describe('buildPaletteCommands', () => {
           name: 'app',
           defaultBranch: 'main',
           setupCommands: '',
+          copyPaths: '',
           runCommand: 'pnpm dev',
           singleInstance: false,
           thumbnail: null,
@@ -77,12 +60,6 @@ describe('buildPaletteCommands', () => {
     }).map((c) => c.label)
 
     expect(labels).toContain('New thread')
-    // No ClickUp key, no sprint page.
-    expect(labels).not.toContain('Go to sprint')
-    expect(labels).toContain('!triage')
-    expect(labels).not.toContain('!empty')
-    expect(labels).not.toContain('Empty')
-    expect(labels).toContain('Open Why the webhook signature fails')
     expect(labels).toContain('Open Auth')
     expect(labels).toContain('Run app in Auth')
     expect(labels).toContain('Pull 2 commits from main into Auth')
@@ -90,7 +67,6 @@ describe('buildPaletteCommands', () => {
 
   it('marks the core actions and ranks the recent workspaces', () => {
     const commands = palette({
-      clickupConfigured: true,
       recentWorkspaceIds: ['ws-2', 'ws-1'],
       workspaces: [
         workspaceFixture({ id: 'ws-1', name: 'One' }),
@@ -106,7 +82,6 @@ describe('buildPaletteCommands', () => {
     })
     expect(commands.filter((c) => c.core).map((c) => c.label)).toEqual([
       'New thread',
-      'Go to sprint',
       'Open settings',
     ])
     expect(

@@ -1,5 +1,4 @@
 import { expect, test } from '@playwright/test'
-import { setScenario } from './harness'
 import { mkdirSync } from 'node:fs'
 
 test('typing / anywhere in a Claude composer offers skills and inserts the pick', async ({
@@ -63,37 +62,6 @@ test('@ offers the repos set up in Cormux and sends the alias as the repo’s fo
   expect(prompts!.at(-1)!.text).toBe(
     'Copy the toast from /tmp/cormux-fixture/my-app and mail me@my-app.dev',
   )
-})
-
-test('# offers the sprint’s tasks and sends one as its name, link and description', async ({
-  page,
-}) => {
-  await setScenario(page, { clickup: true })
-  await page.goto('/')
-  await page.getByRole('button', { name: /^OAuth login,/ }).click()
-  const input = page.locator('#composer-input')
-  await input.click()
-  await input.pressSequentially('Fix #eng-19')
-  const picker = page.getByRole('listbox', { name: 'Sprint tasks' })
-  await expect(picker.getByRole('option')).toHaveText([
-    /#ENG-198\s*Session expires mid checkout on Safari\s*in progress/,
-    /#ENG-190\s*Move invoice PDFs/,
-  ])
-  await input.press('Enter')
-  await expect(input).toHaveValue('Fix #ENG-198 ')
-
-  // A heading isn't a task.
-  await input.pressSequentially('and keep # notes')
-  await expect(picker).toHaveCount(0)
-  await input.press('Enter')
-  await expect
-    .poll(async () => {
-      const prompts = await page.evaluate(() => window.__HARNESS__!.prompts)
-      return prompts?.at(-1)?.text ?? ''
-    })
-    .toMatch(
-      /^Fix ENG-198 “Session expires mid checkout on Safari” \(https:\/\/[^)]+\) and keep # notes\n\nClickUp tasks:\n\n### ENG-198 Session expires mid checkout on Safari\n## Problem/,
-    )
 })
 
 test('the picker opening under a still pointer keeps the first option highlighted', async ({

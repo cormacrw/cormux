@@ -5,18 +5,39 @@ import type { MediaKind } from '$lib/ipc/bindings'
 export type ResolvedMedia = {
   kind: MediaKind
   name: string
-  /** A loadable URL: a data URL for small images, the asset protocol otherwise. */
+  /** A loadable URL, through the asset protocol. */
   url: string
+  /** An image's size in pixels, when the core could read it. */
+  width?: number
+  height?: number
 }
 
 const resolvedCache = new Map<string, Promise<ResolvedMedia | null>>()
+// What has already landed, read without waiting: a row the virtual list brings back on screen
+// draws its media at full size in its first frame, instead of a placeholder that then grows.
+const landed = new Map<string, ResolvedMedia>()
+
+function keyOf(source: string, workdir: string | undefined) {
+  return `${workdir ?? ''}\0${source}`
+}
 
 function toResolved(media: ThreadMedia): ResolvedMedia {
   return {
     kind: media.kind,
     name: media.name,
-    url: media.previewUrl ?? convertFileSrc(media.path),
+    url: convertFileSrc(media.path),
+    ...(media.width && media.height
+      ? { width: media.width, height: media.height }
+      : {}),
   }
+}
+
+/** The media already resolved for this reference, or undefined until it has been. */
+export function resolvedMediaNow(
+  source: string,
+  workdir: string | undefined,
+): ResolvedMedia | undefined {
+  return landed.get(keyOf(source, workdir))
 }
 
 /**
@@ -29,7 +50,7 @@ export function resolveLocalMedia(
   source: string,
   workdir: string | undefined,
 ): Promise<ResolvedMedia | null> {
-  const key = `${workdir ?? ''}\0${source}`
+  const key = keyOf(source, workdir)
   const cached = resolvedCache.get(key)
   if (cached) return cached
   const forget = () => {
@@ -49,7 +70,8 @@ export function resolveLocalMedia(
       return null
     })
     .then((resolved) => {
-      if (!resolved) forget()
+      if (resolved) landed.set(key, resolved)
+      else forget()
       return resolved
     })
   resolvedCache.set(key, pending)

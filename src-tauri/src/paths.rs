@@ -27,11 +27,6 @@ pub fn for_display(path: &Path) -> String {
     canonical.to_string_lossy().to_string()
 }
 
-/// Secrets Cormux keeps outside the database. `None` without a home folder.
-pub fn credentials() -> Option<PathBuf> {
-    home().map(|home| home.join(".cormux/credentials.json"))
-}
-
 /// Writes `value` as JSON to a file only the user can read, making its folder when needed. The
 /// file is owner-only from the moment it's created, so a secret is never readable while being
 /// written.

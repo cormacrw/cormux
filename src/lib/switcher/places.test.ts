@@ -30,27 +30,20 @@ describe('switcherPlaces', () => {
   it('lists recent places first, then everything else', () => {
     const history = [ws('b'), { kind: 'newThread' } as Place, ws('a')]
     expect(
-      switcherPlaces(history, {
-        workspaceIds: ['a', 'b', 'c'],
-        sprintAvailable: true,
-      }).map(placeKey),
+      switcherPlaces(history, { workspaceIds: ['a', 'b', 'c'] }).map(placeKey),
     ).toEqual([
       'workspace:b',
       'newThread',
       'workspace:a',
       'workspace:c',
-      'sprint',
       'usage',
     ])
   })
 
-  it('leaves out deleted workspaces and a Sprint page that isn’t set up', () => {
-    const history = [ws('gone'), { kind: 'sprint' } as Place, ws('a')]
+  it('leaves out deleted workspaces', () => {
+    const history = [ws('gone'), ws('a')]
     expect(
-      switcherPlaces(history, {
-        workspaceIds: ['a'],
-        sprintAvailable: false,
-      }).map(placeKey),
+      switcherPlaces(history, { workspaceIds: ['a'] }).map(placeKey),
     ).toEqual(['workspace:a', 'newThread', 'usage'])
   })
 })
@@ -72,14 +65,12 @@ describe('selection', () => {
 })
 
 describe('placeOf', () => {
-  it('knows workspaces and the main pages, not Settings, scratches or repos', () => {
+  it('knows workspaces and the new thread page, not Settings or repos', () => {
     expect(
       placeOf({ view: 'workspace', workspaceId: 'ws-1', threadId: null }),
     ).toEqual(ws('ws-1'))
-    expect(placeOf({ view: 'sprint' })).toEqual({ kind: 'sprint' })
     expect(placeOf({ view: 'newThread' })).toEqual({ kind: 'newThread' })
     expect(placeOf({ view: 'settings' })).toBeNull()
-    expect(placeOf({ view: 'scratch', scratchId: 's-1' })).toBeNull()
     expect(placeOf({ view: 'repo', repoId: 'r-1' })).toBeNull()
   })
 })

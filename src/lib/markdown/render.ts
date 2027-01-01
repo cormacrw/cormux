@@ -95,24 +95,6 @@ function markCallouts(html: string): string {
   })
 }
 
-/** Documents (ClickUp task descriptions) also get headings and checklists. */
-const RICH = {
-  ALLOWED_TAGS: [
-    ...ALLOWED.ALLOWED_TAGS,
-    'h1',
-    'h2',
-    'h3',
-    'h4',
-    'h5',
-    'h6',
-    'hr',
-    'del',
-    's',
-    'input',
-  ],
-  ALLOWED_ATTR: [...ALLOWED.ALLOWED_ATTR, 'type', 'checked', 'disabled'],
-}
-
 /**
  * The images a renderer keeps: `keep` picks them, and each is marked with `attr` holding its
  * source, for the caller to mount. No image keeps its `src`, so nothing loads from the markup;
@@ -129,8 +111,6 @@ export type MarkdownRenderer = {
    * that changes every frame doesn't crowd the cache.
    */
   chat: (source: string, growing?: boolean) => string
-  /** A document as sanitised HTML; its checklists are disabled checkboxes. */
-  rich: (source: string) => string
 }
 
 export function markdownRenderer(images?: KeptImages): MarkdownRenderer {
@@ -166,21 +146,12 @@ export function markdownRenderer(images?: KeptImages): MarkdownRenderer {
     return markCallouts(purify.sanitize(raw, ALLOWED))
   }
 
-  const renderCached = memoByText(renderSafe, 300)
+  // Sized for a long thread: scrolling back brings rows back on screen, and each one that fell
+  // out of a smaller cache was parsed and sanitised again mid-scroll.
+  const renderCached = memoByText(renderSafe, 3000)
 
   return {
     chat: (source, growing = false) =>
       growing ? renderSafe(source) : renderCached(source),
-    rich(source) {
-      const raw = marked.parse(source, { async: false })
-      const html = purify.sanitize(raw, RICH)
-      // GFM task lists are the only inputs marked emits; anything else is dropped.
-      const doc = new DOMParser().parseFromString(html, 'text/html')
-      doc.querySelectorAll('input').forEach((input) => {
-        if (input.type !== 'checkbox') input.remove()
-        else input.disabled = true
-      })
-      return doc.body.innerHTML
-    },
   }
 }

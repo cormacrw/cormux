@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
   import {
     resolveLocalMedia,
+    resolvedMediaNow,
     type ResolvedMedia,
   } from '$lib/thread/reply/resolve-media'
   import FileWarning from '@lucide/svelte/icons/file-warning'
@@ -18,12 +20,20 @@
     workdir?: string
   } = $props()
 
-  let resolved = $state<ResolvedMedia | null | undefined>(undefined)
+  let resolved = $state.raw<ResolvedMedia | null | undefined>(
+    untrack(() => resolvedMediaNow(source, workdir)),
+  )
   let expanded = $state(false)
 
+  // Media seen before draws at its size in the first frame: a long thread unmounts rows off
+  // screen, and a placeholder that grew as each came back made the list jump while scrolling.
   $effect(() => {
     let live = true
-    resolved = undefined
+    // Read into a local, not back from `resolved`: reading it would make this effect re-run
+    // on its own write.
+    const now = resolvedMediaNow(source, workdir)
+    resolved = now
+    if (now) return
     void resolveLocalMedia(source, workdir).then((media) => {
       if (live) resolved = media
     })
@@ -64,11 +74,18 @@
       aria-label="Enlarge {resolved.name}"
       onclick={() => (expanded = true)}
     >
+      <!-- Its box is its size before it loads, so loading never moves the thread. -->
       <img
         src={resolved.url}
         alt={alt || resolved.name}
+        width={resolved.width}
+        height={resolved.height}
+        style:aspect-ratio={resolved.width && resolved.height
+          ? `${resolved.width} / ${resolved.height}`
+          : undefined}
         class="block max-h-96 w-full object-contain"
         loading="lazy"
+        decoding="async"
       />
     </button>
     {#if caption}
@@ -91,7 +108,7 @@
       src={resolved.url}
       controls
       preload="metadata"
-      class="block max-h-96 w-full rounded-lg border border-border bg-black"
+      class="block aspect-video max-h-96 w-full rounded-lg border border-border bg-black object-contain"
     >
       <track kind="captions" />
     </video>

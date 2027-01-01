@@ -46,9 +46,8 @@ fn said(kind: &str, payload: &str) -> Option<(Speaker, String)> {
     Some(match event {
         TranscriptEvent::UserMessage(super::UserMessage::MessageChunk { text, .. })
         | TranscriptEvent::Briefing(super::Briefing::Briefing { text, .. })
-        | TranscriptEvent::ThreadReports(super::ThreadReports::ThreadReports { text, .. }) => {
-            (Speaker::User, text)
-        }
+        | TranscriptEvent::ThreadReports(super::ThreadReports::ThreadReports { text, .. })
+        | TranscriptEvent::Wakeups(super::Wakeups::Wakeups { text, .. }) => (Speaker::User, text),
         TranscriptEvent::Agent(AgentEvent::MessageChunk { role, text }) => match role {
             MessageRole::Agent => (Speaker::Agent, text),
             MessageRole::Thought => (Speaker::Thought, text),
@@ -158,35 +157,6 @@ impl Transcript {
             })?;
         Ok(first)
     }
-
-    pub fn first_user_goal(&self, thread_id: &str) -> Result<String> {
-        let mut goal = String::new();
-        self.store
-            .visit_events(thread_id, Some(MESSAGE), false, |_, kind, payload| {
-                if let Some((Speaker::User, text)) = said(kind, payload)
-                    && !text.trim().is_empty()
-                {
-                    goal = text.trim().to_string();
-                    return false;
-                }
-                true
-            })?;
-        Ok(goal)
-    }
-
-    /// What was said and done in the newest `limit` rows, oldest first.
-    pub fn recent(&self, thread_id: &str, limit: usize) -> Result<Vec<Entry>> {
-        let mut rows = 0;
-        let mut kept = Vec::new();
-        self.store
-            .visit_events(thread_id, None, true, |_, kind, payload| {
-                kept.extend(said(kind, payload));
-                rows += 1;
-                rows < limit
-            })?;
-        kept.reverse();
-        Ok(join(kept))
-    }
 }
 
 #[cfg(test)]
@@ -283,37 +253,8 @@ mod tests {
         assert_eq!(transcript.page("t1", 0, 100, 1).unwrap().next, Some(1));
     }
 
-    /// The PR draft read `kind: payload` rows, so the prompt carried the store's encoding:
-    /// usage and plan JSON included.
     #[test]
-    fn the_recent_rows_read_as_who_said_what() {
-        let transcript = transcript();
-        transcript.record_user_message("t1", "go").unwrap();
-        transcript.append("t1", agent("a")).unwrap();
-        transcript
-            .append(
-                "t1",
-                HostEvent::Usage {
-                    used_tokens: 1,
-                    context_size: 2,
-                    cost_usd: None,
-                },
-            )
-            .unwrap();
-        transcript.append("t1", agent("b")).unwrap();
-
-        let recent: Vec<(&str, String)> = transcript
-            .recent("t1", 3)
-            .unwrap()
-            .into_iter()
-            .map(|entry| (entry.speaker.as_str(), entry.text))
-            .collect();
-
-        assert_eq!(recent, [("agent", "ab".to_string())]);
-    }
-
-    #[test]
-    fn first_message_and_goal_count_a_briefing_as_the_users() {
+    fn the_first_message_counts_a_briefing_as_the_users() {
         let transcript = transcript();
         transcript
             .append("t1", TranscriptEvent::briefing("Review PR #4"))
@@ -323,7 +264,6 @@ mod tests {
             transcript.first_message("t1").unwrap().as_deref(),
             Some("Review PR #4")
         );
-        assert_eq!(transcript.first_user_goal("t1").unwrap(), "Review PR #4");
         assert_eq!(transcript.last_message_seq("t1").unwrap(), 2);
         assert_eq!(transcript.last_message_seq("none").unwrap(), 0);
     }

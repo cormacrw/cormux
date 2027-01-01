@@ -31,6 +31,8 @@ impl ToolUse {
     pub fn asks_about(&self) -> Option<String> {
         match &self.role {
             ToolRole::Command { command, .. } => (!command.is_empty()).then(|| command.clone()),
+            // An MCP tool that runs a command (the host's `watch`) names it, as a shell call does.
+            ToolRole::Mcp { .. } if self.locations.is_empty() => self.detail.clone(),
             _ => self.locations.first().cloned(),
         }
     }

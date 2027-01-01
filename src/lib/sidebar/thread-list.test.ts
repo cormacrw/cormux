@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
   latestThread,
-  nestThreadList,
   nextThreadAfterSend,
   recentThreads,
   sortThreadList,
@@ -29,14 +28,13 @@ describe('thread order', () => {
 })
 
 describe('thread sections', () => {
-  const waiting = { id: 'a', urgency: 'attention' as const, workspace: {} }
-  const working = { id: 'b', urgency: 'quiet' as const, workspace: {} }
-  const leftover = { id: 'c', urgency: 'quiet' as const, workspace: null }
-  const items = [waiting, working, leftover]
+  const waiting = { id: 'a', urgency: 'attention' as const }
+  const working = { id: 'b', urgency: 'quiet' as const }
+  const items = [waiting, working]
 
   it('moves working threads out of the list', () => {
     expect(splitThreadList(items, null)).toEqual({
-      threads: [waiting, leftover],
+      threads: [waiting],
       working: [working],
     })
   })
@@ -49,49 +47,17 @@ describe('thread sections', () => {
   })
 })
 
-describe('nestThreadList', () => {
-  const item = (id: string, parentId: string | null = null) => ({
-    id,
-    parentId,
-  })
-
-  it('puts children right under their parent', () => {
-    const rows = nestThreadList([
-      item('kid', 'lead'),
-      item('other'),
-      item('lead'),
-      item('kid-2', 'lead'),
-    ])
-    expect(rows.map((row) => [row.id, row.nested])).toEqual([
-      ['other', false],
-      ['lead', false],
-      ['kid', true],
-      ['kid-2', true],
-    ])
-  })
-
-  it('keeps a child whose parent is not in the list', () => {
-    const rows = nestThreadList([item('kid', 'gone'), item('other')])
-    expect(rows.map((row) => [row.id, row.nested])).toEqual([
-      ['kid', false],
-      ['other', false],
-    ])
-  })
-})
-
 describe('nextThreadAfterSend', () => {
   const row = (
     id: string,
     activityAtMs: number,
     urgency: 'attention' | 'quiet' = 'attention',
-    workspace: object | null = {},
-  ) => ({ id, activityAtMs, urgency, workspace })
+  ) => ({ id, activityAtMs, urgency })
   const items = [
     row('current', 1),
     row('old', 2),
     row('mid', 5),
     row('new', 8),
-    row('scratch', 0, 'quiet', null),
     row('mine', 9, 'quiet'),
   ]
   const unread = new Set(['old', 'mid'])
@@ -120,10 +86,10 @@ describe('nextThreadAfterSend', () => {
 })
 
 describe('latestThread', () => {
-  const row = (id: string, workspace: object | null = {}) => ({ id, workspace })
-  const items = [row('scratch', null), row('newest'), row('older')]
+  const row = (id: string) => ({ id })
+  const items = [row('newest'), row('older')]
 
-  it('goes to the thread that moved last, skipping read-only scratches', () => {
+  it('goes to the thread that moved last', () => {
     expect(latestThread(items, null)?.id).toBe('newest')
   })
 
@@ -138,10 +104,10 @@ describe('latestThread', () => {
 })
 
 describe('recentThreads', () => {
-  const row = (id: string, workspace: object | null = {}) => ({ id, workspace })
-  const items = [row('a'), row('scratch', null), row('b'), row('c'), row('d')]
+  const row = (id: string) => ({ id })
+  const items = [row('a'), row('b'), row('c'), row('d')]
 
-  it('takes the latest few, skipping scratches and the one you are on', () => {
+  it('takes the latest few, skipping the one you are on', () => {
     expect(recentThreads(items, null, 3).map((item) => item.id)).toEqual([
       'a',
       'b',

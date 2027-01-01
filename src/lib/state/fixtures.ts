@@ -18,13 +18,14 @@ export function workspaceFixture(patch: Partial<Workspace> = {}): Workspace {
     summary: null,
     prNumber: null,
     prHtmlUrl: null,
+    mergedPrNumber: null,
     setupFailure: null,
     branchLock: null,
     runBlock: null,
-    createPrBlock: null,
     run: null,
     ownThreadId: 'th-1',
     deleteWhenMerged: false,
+    scheduled: [],
     runtime: IDLE_RUNTIME,
     ...patch,
   }
@@ -44,6 +45,7 @@ export function threadFixture(patch: Partial<Thread> = {}): Thread {
     usage: NO_USAGE,
     retired: false,
     parentThreadId: null,
+    startedByThreadId: null,
     ...patch,
   }
 }

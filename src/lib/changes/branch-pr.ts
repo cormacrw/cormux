@@ -21,10 +21,14 @@ export function branchPullRequest(input: {
   /** The PR the workspace opened, when `branch` is the one it opened it from. */
   opened: { number: number; url: string | null } | null
   stackPr: StackPullRequest | null | undefined
+  /** The PR GitHub says merged from this branch, for a branch gh-stack doesn't know. */
+  mergedNumber?: number
 }): BranchPr | null {
-  const { items, repoId, branch, opened, stackPr } = input
-  const stateOf = (number: number): StackPrState =>
-    stackPr?.number === number ? stackPr.state : 'open'
+  const { items, repoId, branch, opened, stackPr, mergedNumber } = input
+  const stateOf = (number: number): StackPrState => {
+    if (stackPr?.number === number) return stackPr.state
+    return mergedNumber === number ? 'merged' : 'open'
+  }
   if (opened) {
     const synced = prByNumber(items, repoId, opened.number)
     return {
@@ -49,6 +53,16 @@ export function branchPullRequest(input: {
       number: stackPr.number,
       url: known?.htmlUrl ?? stackPr.url,
       state: stackPr.state,
+      synced: known,
+    }
+  }
+  // Opened outside Cormux: once merged it leaves the synced list, which holds open PRs only.
+  if (mergedNumber != null) {
+    const known = prByNumber(items, repoId, mergedNumber)
+    return {
+      number: mergedNumber,
+      url: known?.htmlUrl ?? null,
+      state: 'merged',
       synced: known,
     }
   }

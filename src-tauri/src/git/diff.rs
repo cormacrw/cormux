@@ -118,15 +118,6 @@ pub struct DiffTarget {
     pub base: String,
 }
 
-impl DiffTarget {
-    pub fn head_against(base: impl Into<String>) -> Self {
-        Self {
-            head: "HEAD".into(),
-            base: base.into(),
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct WorktreeDiff {
@@ -400,17 +391,6 @@ impl LiveDiffEngine {
         self.updates.subscribe()
     }
 
-    /// `HEAD` against `base`, whatever the Changes panel is showing.
-    pub async fn compute_against(
-        &self,
-        workspace_id: &str,
-        path: &Path,
-        base: &str,
-    ) -> Result<WorktreeDiff> {
-        let target = DiffTarget::head_against(base);
-        compute_diff(&self.git, workspace_id, path, Some(&target)).await
-    }
-
     /// The diff of what the workspace shows now, stored for its subscribers.
     pub async fn compute(&self, workspace_id: &str, path: &Path) -> Result<WorktreeDiff> {
         let lock = self
@@ -653,7 +633,10 @@ mod tests {
     async fn a_worktree_not_made_yet_has_no_changes() {
         let git = fixtures::client();
         let dir = tempfile::tempdir().unwrap();
-        let target = DiffTarget::head_against("main".to_string());
+        let target = DiffTarget {
+            head: "HEAD".into(),
+            base: "main".into(),
+        };
         let diff = compute_diff(&git, "w", &dir.path().join("not-yet"), Some(&target))
             .await
             .unwrap();

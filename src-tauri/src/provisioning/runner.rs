@@ -225,7 +225,7 @@ async fn run_plan(state: &AppState, plan: &ProvisionPlan, run: &SetupRun) -> Res
         .await?;
     state.out.changed();
 
-    if let Err(error) = make_worktree(state, plan, run, &workspace).await {
+    if let Err(error) = make_worktree(state, run, &workspace).await {
         mark_failed(
             state,
             &run.workspace_id,
@@ -239,6 +239,7 @@ async fn run_plan(state: &AppState, plan: &ProvisionPlan, run: &SetupRun) -> Res
     if !alive(state, run).await {
         return Ok(());
     }
+    copy_from_checkout(state, run, &workspace, &repo.copy_paths).await;
 
     if setup.is_empty() {
         state.process.log(
@@ -254,10 +255,9 @@ async fn run_plan(state: &AppState, plan: &ProvisionPlan, run: &SetupRun) -> Res
 }
 
 /// One step teardown waits for: the worktree is there and watched once it's done, unless the
-/// run was over before it began. The thread says so once git has made it.
+/// run was over before it began. The thread hears about it once setup is done too.
 async fn make_worktree(
     state: &AppState,
-    plan: &ProvisionPlan,
     run: &SetupRun,
     workspace: &WorkspaceRecord,
 ) -> Result<()> {
@@ -266,13 +266,6 @@ async fn make_worktree(
     };
     if !workspace.worktree().exists() {
         crate::workspace_git::add_worktree(state, workspace).await?;
-        let step = TimelineStep::WorktreeCreated {
-            branch: workspace.branch.clone(),
-            base: workspace.base.clone(),
-        };
-        if let Err(error) = state.transcript.record_step(&plan.thread_id, step) {
-            log::warn!("could not record the worktree step: {error}");
-        }
     }
     // The Changes panel catches up on its next refresh; a watcher that can't start isn't a
     // reason to fail the thread's setup.
@@ -280,6 +273,41 @@ async fn make_worktree(
         log::warn!("watching {}'s changes: {error}", workspace.id);
     }
     Ok(())
+}
+
+/// Clones the folders the repo names from its main checkout, so setup has little left to do.
+/// Inside a setup step, so teardown doesn't remove the worktree under a clone. A folder that
+/// can't be copied is only noted: setup makes it the slow way.
+async fn copy_from_checkout(
+    state: &AppState,
+    run: &SetupRun,
+    workspace: &WorkspaceRecord,
+    copy_paths: &str,
+) {
+    if crate::worktree_copy::parse(copy_paths).is_empty() {
+        return;
+    }
+    let Some(_step) = state.setup.step(run).await else {
+        return;
+    };
+    let (checkout, worktree) = (expand_tilde(&workspace.repo_path), workspace.worktree());
+    let raw = copy_paths.to_string();
+    let copied = tokio::task::spawn_blocking(move || {
+        crate::worktree_copy::copy_all(&checkout, &worktree, &raw)
+    })
+    .await;
+    let copied = match copied {
+        Ok(copied) => copied,
+        Err(error) => {
+            log::warn!("copying folders into {}: {error}", workspace.id);
+            return;
+        }
+    };
+    for (folder, outcome) in copied {
+        state
+            .process
+            .log(&workspace.id, LogKind::Note, outcome.describe(&folder));
+    }
 }
 
 async fn run_setup_commands(
@@ -416,6 +444,10 @@ async fn finish_after_setup(
     }
     let id = &plan.workspace_id;
 
+    // Before the agent starts, so the timeline reads in the order things happened.
+    let workspace = state.workspaces.get(id).await?;
+    record_ready(state, plan, &workspace, setup_count);
+
     if let Some(prompt) = &plan.first_prompt {
         state
             .workspaces
@@ -435,22 +467,6 @@ async fn finish_after_setup(
             )
             .await?;
         state.out.changed();
-    }
-
-    let workspace = state.workspaces.get(id).await?;
-    let repo_name = state
-        .store
-        .repo_by_id(&workspace.repo_id)?
-        .map(|repo| repo.name)
-        .unwrap_or_default();
-    if let Err(error) = state.transcript.record_step(
-        &plan.thread_id,
-        TimelineStep::WorktreeReady {
-            repo: repo_name,
-            setup_commands: setup_count as u32,
-        },
-    ) {
-        log::warn!("recording the worktree step: {error}");
     }
 
     if plan.first_prompt.is_some() {
@@ -479,6 +495,32 @@ async fn finish_after_setup(
     }
     state.out.changed();
     Ok(())
+}
+
+/// One step for the worktree and its setup. A new branch's names the branch and its base; a
+/// PR's review says what it checked out itself.
+fn record_ready(
+    state: &AppState,
+    plan: &ProvisionPlan,
+    workspace: &WorkspaceRecord,
+    setup_count: usize,
+) {
+    let repo = match state.store.repo_by_id(&workspace.repo_id) {
+        Ok(repo) => repo.map(|repo| repo.name).unwrap_or_default(),
+        Err(error) => {
+            log::warn!("reading {}'s repo: {error}", workspace.id);
+            String::new()
+        }
+    };
+    let step = TimelineStep::WorktreeReady {
+        repo,
+        setup_commands: setup_count as u32,
+        branch: Some(workspace.branch.clone()),
+        base: Some(workspace.base.clone()),
+    };
+    if let Err(error) = state.transcript.record_step(&plan.thread_id, step) {
+        log::warn!("recording the worktree step: {error}");
+    }
 }
 
 /// Written once: a retried setup keeps the first.
@@ -793,8 +835,32 @@ mod tests {
         assert!(
             !steps
                 .iter()
-                .any(|event| event.payload.contains("worktreeCreated")),
+                .any(|event| event.payload.contains("worktreeReady")),
             "{steps:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn setup_clones_the_folders_the_repo_names_from_its_checkout() {
+        let (state, _dir, id, thread_id) = with_worktree().await;
+        let mut repo = state.store.repo("r1").unwrap();
+        repo.copy_paths = "node_modules\nmissing".into();
+        state.store.upsert_repo(&repo).unwrap();
+        let checkout = std::path::PathBuf::from(&repo.path);
+        std::fs::create_dir_all(checkout.join("node_modules/pkg")).unwrap();
+        std::fs::write(checkout.join("node_modules/pkg/index.js"), "ok").unwrap();
+
+        run(&state, plan(&id, &thread_id, None)).await;
+
+        let worktree = state.workspaces.get(&id).await.unwrap().worktree();
+        assert_eq!(
+            std::fs::read_to_string(worktree.join("node_modules/pkg/index.js")).unwrap(),
+            "ok"
+        );
+        assert!(!worktree.join("missing").exists());
+        assert_eq!(
+            state.workspaces.get(&id).await.unwrap().status,
+            WorkspaceLifecycle::Ready
         );
     }
 

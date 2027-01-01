@@ -1,10 +1,8 @@
 export type PaletteIcon =
-  | 'bang'
   | 'pull'
   | 'restart'
   | 'run'
   | 'settings'
-  | 'sprint'
   | 'stop'
   | 'thread'
   | 'usage'
@@ -14,13 +12,9 @@ export type PaletteReference = { name: string; url: string }
 
 export type PaletteCommand = {
   id: string
-  /** A bang completes into the field when picked, rather than running. */
-  kind?: 'bang'
   group: string
   label: string
   meta?: string
-  /** A quieter second line under the label. */
-  subtitle?: string
   kbd?: string
   /**
    * What a query can also find this by, without it being shown: a thread's references (the PRs,

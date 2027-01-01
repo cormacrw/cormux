@@ -76,9 +76,6 @@ test.describe('repos', () => {
     await expect(
       pageRoot.getByRole('button', { name: /^OAuth login/ }),
     ).toBeVisible()
-    await expect(
-      pageRoot.getByText('Why the webhook signature fails'),
-    ).toBeVisible()
 
     const colors = pageRoot.locator('[data-od-id="repo-branch-feat/colors"]')
     await expect(

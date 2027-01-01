@@ -104,13 +104,21 @@ pub enum TimelineStep {
         base: String,
         replayed_onto: u32,
     },
+    /// No longer recorded: `WorktreeReady` says the branch was made as well.
     WorktreeCreated {
         branch: String,
         base: String,
     },
+    /// The worktree is made and set up. `branch` and `base` are the new branch it's on and
+    /// where that was cut from; `None` for steps older builds
+    /// saved alongside a `WorktreeCreated` or for a PR's checkout.
     WorktreeReady {
         repo: String,
         setup_commands: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        branch: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        base: Option<String>,
     },
     PrOpened {
         number: i64,
@@ -149,6 +157,14 @@ fn plural(count: u32) -> &'static str {
     if count == 1 { "" } else { "s" }
 }
 
+fn capitalized(text: &str) -> String {
+    let mut chars = text.chars();
+    chars
+        .next()
+        .map(|first| first.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
+}
+
 impl TimelineStep {
     /// Display text only: nothing may read meaning from it.
     pub fn title(&self) -> String {
@@ -171,6 +187,9 @@ impl TimelineStep {
             }
             Self::BranchRebased { branch, base, .. } => format!("Rebased {branch} onto {base}"),
             Self::WorktreeCreated { .. } => "Created worktree".into(),
+            Self::WorktreeReady {
+                branch: Some(_), ..
+            } => "Created worktree".into(),
             Self::WorktreeReady { setup_commands, .. } if *setup_commands > 0 => {
                 "Ran worktree setup".into()
             }
@@ -207,11 +226,20 @@ impl TimelineStep {
             Self::WorktreeReady {
                 repo,
                 setup_commands,
-            } if *setup_commands > 0 => Some(format!(
-                "{setup_commands} commands from {repo} settings, see the Output tab"
-            )),
-            Self::WorktreeReady { repo, .. } => {
-                Some(format!("No setup commands configured for {repo}"))
+                branch,
+                base,
+            } => {
+                let setup = match setup_commands {
+                    0 => format!("no setup commands configured for {repo}"),
+                    count => format!(
+                        "ran {count} setup command{} from {repo} settings, see the Output tab",
+                        plural(*count)
+                    ),
+                };
+                Some(match (branch, base) {
+                    (Some(branch), Some(base)) => format!("{branch} ← {base} · {setup}"),
+                    _ => capitalized(&setup),
+                })
             }
             Self::PrOpened { branch, base, .. } => Some(format!("{branch} → {base}")),
         }
@@ -269,5 +297,38 @@ mod tests {
         };
         assert_eq!(pulled(1).title(), "Pulled 1 commit from main");
         assert_eq!(pulled(2).title(), "Pulled 2 commits from main");
+    }
+
+    #[test]
+    fn a_new_branchs_worktree_is_one_step_with_its_setup() {
+        let ready = |setup_commands, branch: Option<&str>| TimelineStep::WorktreeReady {
+            repo: "app".into(),
+            setup_commands,
+            branch: branch.map(Into::into),
+            base: branch.map(|_| "develop".into()),
+        };
+        assert_eq!(ready(1, Some("feat/x")).title(), "Created worktree");
+        assert_eq!(
+            ready(1, Some("feat/x")).detail().unwrap(),
+            "feat/x ← develop · ran 1 setup command from app settings, see the Output tab"
+        );
+        assert_eq!(
+            ready(0, Some("feat/x")).detail().unwrap(),
+            "feat/x ← develop · no setup commands configured for app"
+        );
+        assert_eq!(ready(2, None).title(), "Ran worktree setup");
+        assert_eq!(
+            ready(0, None).detail().unwrap(),
+            "No setup commands configured for app"
+        );
+    }
+
+    /// Steps older builds saved have no branch, and read as they did.
+    #[test]
+    fn a_ready_step_saved_without_its_branch_still_reads() {
+        let old = json!({ "kind": "worktreeReady", "repo": "app", "setup_commands": 1 });
+        let step: TimelineStep = serde_json::from_value(old.clone()).unwrap();
+        assert_eq!(step.title(), "Ran worktree setup");
+        assert_eq!(serde_json::to_value(&step).unwrap(), old);
     }
 }

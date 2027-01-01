@@ -277,81 +277,6 @@ async discardWorkspaceChanges(workspaceId: string, path: string | null) : Promis
     else return { status: "error", error: e  as any };
 }
 },
-/**
- * Checks the key with ClickUp, then saves it to `~/.cormux/credentials.json`.
- */
-async setClickupApiKey(key: string) : Promise<Result<null, Error>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("set_clickup_api_key", { key }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async clearClickupApiKey() : Promise<Result<null, Error>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("clear_clickup_api_key") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async clickupWorkspaces() : Promise<Result<ClickupOption[], Error>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("clickup_workspaces") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async clickupSpaces(workspaceId: string) : Promise<Result<ClickupOption[], Error>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("clickup_spaces", { workspaceId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async clickupFolders(spaceId: string) : Promise<Result<ClickupOption[], Error>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("clickup_folders", { spaceId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async clickupBoard() : Promise<Result<ClickupBoard, Error>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("clickup_board") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async clickupTask(taskId: string) : Promise<Result<ClickupTaskDetail, Error>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("clickup_task", { taskId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async setClickupTaskStatus(taskId: string, status: string) : Promise<Result<null, Error>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("set_clickup_task_status", { taskId, status }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async setClickupTaskPoints(taskId: string, points: number) : Promise<Result<null, Error>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("set_clickup_task_points", { taskId, points }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
 async listRepoBranches(repoId: string) : Promise<Result<RepoBranchesResult, Error>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("list_repo_branches", { repoId }) };
@@ -379,6 +304,18 @@ async deleteLocalBranch(repoId: string, branch: string, force: boolean) : Promis
 async createWorkspace(input: CreateWorkspaceInput) : Promise<Result<CreateWorkspaceResult, Error>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("create_workspace", { input }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Fetches the repo's default branch while a new thread's first message is written, so
+ * starting the thread needn't wait for it. Returns at once; the fetch runs on.
+ */
+async prefetchNewThreadBase(repoId: string) : Promise<Result<null, Error>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("prefetch_new_thread_base", { repoId }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -441,28 +378,6 @@ async switchWorkspaceBranch(input: SwitchWorkspaceBranchInput) : Promise<Result<
 async pullWorkspace(workspaceId: string) : Promise<Result<null, Error>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("pull_workspace", { workspaceId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * The PR prompt Settings shows until the user writes their own.
- */
-async defaultPrPrompt() : Promise<string> {
-    return await TAURI_INVOKE("default_pr_prompt");
-},
-async draftPrWhy(workspaceId: string) : Promise<Result<DraftPrWhyResult, Error>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("draft_pr_why", { workspaceId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async createWorkspacePullRequest(input: CreateWorkspacePullRequestInput) : Promise<Result<CreateWorkspacePullRequestResult, Error>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("create_workspace_pull_request", { input }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -548,6 +463,52 @@ async setDeleteWhenMerged(threadId: string, on: boolean) : Promise<Result<null, 
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * Asks GitHub whether the workspace's branch was merged, and keeps the answer on the
+ * workspace: the sidebar's merged icon for a branch gh-stack doesn't know.
+ */
+async checkWorkspaceMerged(workspaceId: string) : Promise<Result<null, Error>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("check_workspace_merged", { workspaceId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Cancels a timer or watch from the window.
+ */
+async cancelScheduled(id: string) : Promise<Result<null, Error>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("cancel_scheduled", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Snoozes a sidebar item until `until_ms`, or wakes it when that's null.
+ */
+async setSnooze(id: string, untilMs: number | null) : Promise<Result<null, Error>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("set_snooze", { id, untilMs }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Brings over the snoozes an older build kept in the window's own storage. Ones already
+ * in the core win; the rest are added as they were.
+ */
+async importSnoozes(snoozes: Snooze[]) : Promise<Result<null, Error>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("import_snoozes", { snoozes }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async openWorkspaceTerminal(workspaceId: string) : Promise<Result<null, Error>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("open_workspace_terminal", { workspaceId }) };
@@ -602,6 +563,22 @@ async setRepoSingleInstance(input: SetRepoSingleInstanceInput) : Promise<Result<
 async setRepoSetupCommands(input: SetRepoSetupCommandsInput) : Promise<Result<null, Error>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("set_repo_setup_commands", { input }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async setRepoCopyPaths(input: SetRepoCopyPathsInput) : Promise<Result<null, Error>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("set_repo_copy_paths", { input }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async suggestRepoCopyPaths(repoId: string) : Promise<Result<string[], Error>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("suggest_repo_copy_paths", { repoId }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -693,15 +670,10 @@ async resolveThreadMedia(source: string, workdir: string | null) : Promise<Resul
 }
 },
 /**
- * Discards the scratch's conversation. The repo is not changed.
+ * Keeps a preview document and returns the URL a sandboxed frame loads it from.
  */
-async endScratch(scratchId: string) : Promise<Result<null, Error>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("end_scratch", { scratchId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
+async htmlPreviewUrl(html: string) : Promise<string> {
+    return await TAURI_INVOKE("html_preview_url", { html });
 },
 /**
  * A fresh pairing code for a phone to scan, replacing any shown before.
@@ -780,14 +752,14 @@ toastRaised: "toast-raised"
 
 export const ATTACHED_LINE_PREFIX = "Attached: " as const;
 export const CONVERSATION_STEP_KINDS = ["sessionStarted","sessionResumed"] as const;
-export const DEFAULT_SETTINGS = {"bangs":[],"clickupFolderId":"","clickupHiddenStatuses":[],"clickupSpaceId":"","clickupWorkspaceId":"","defaultEngine":"claude","defaultRepo":"","editorApp":"","notifyApprovals":true,"prPrompt":"","reduceMotion":false,"remoteBatteryFloor":30,"remoteEnabled":false,"remoteKeepAwake":true,"remotePort":47600,"runEverything":false,"sendAndNext":"newestUnread","terminalApp":"","worktreeRoot":"~/.harness/worktrees"} as const;
+export const DEFAULT_SETTINGS = {"defaultEngine":"claude","defaultRepo":"","editorApp":"","notifyApprovals":true,"reduceMotion":false,"remoteBatteryFloor":30,"remoteEnabled":false,"remoteKeepAwake":true,"remotePort":47600,"runEverything":false,"sendAndNext":"newestUnread","terminalApp":"","worktreeRoot":"~/.harness/worktrees"} as const;
 export const ENGINE_EFFORTS = [{"id":"low","label":"Low"},{"id":"medium","label":"Medium"},{"id":"high","label":"High"},{"id":"xhigh","label":"Extra high"},{"id":"max","label":"Max"}] as const;
-export const ENGINE_MODELS = [{"id":"claude-fable-5-2","label":"Fable 5.2"},{"id":"claude-opus-5-6","label":"Opus 5.6"},{"id":"claude-sonnet-5-5","label":"Sonnet 5.5"},{"id":"claude-haiku-5-5","label":"Haiku 5.5"}] as const;
+export const ENGINE_MODELS = [{"id":"claude-fable-5-2","label":"Fable 5.2"},{"id":"claude-opus-5-6","label":"Opus 5.6"},{"id":"claude-opus-5-5","label":"Opus 5.5"},{"id":"claude-sonnet-5-5","label":"Sonnet 5.5"},{"id":"claude-haiku-5-5","label":"Haiku 5.5"}] as const;
 export const FIRST_CONVERSATION = "first" as const;
 export const MEDIA_EXTENSIONS = {"gif":"image","jpeg":"image","jpg":"image","m4v":"video","mov":"video","mp4":"video","png":"image","webm":"video","webp":"image"} as const;
 export const MID_TURN_THREAD_STATUSES = ["running","paused"] as const;
 export const OUTPUT_LINE_CAP = 500 as const;
-export const TRANSCRIPT_KINDS = {"briefing":"message","currentTool":"current_tool","engineExited":"exit","messageChunk":"message","permission":"permission","plan":"plan","promptsLanded":"landed","sessionStarted":"session","step":"tool","threadReports":"message","toolCall":"tool","toolCallUpdate":"tool_update","turnEnd":"turn_end","usage":"usage"} as const;
+export const TRANSCRIPT_KINDS = {"briefing":"message","currentTool":"current_tool","engineExited":"exit","messageChunk":"message","permission":"permission","plan":"plan","promptsLanded":"landed","sessionStarted":"session","step":"tool","threadReports":"message","toolCall":"tool","toolCallUpdate":"tool_update","turnEnd":"turn_end","usage":"usage","wakeups":"message"} as const;
 export const TURN_ENDING_EVENTS = ["turnEnd","engineExited"] as const;
 export const WORKING_THREAD_STATUSES = ["running","provisioning"] as const;
 
@@ -825,14 +797,6 @@ export type ApprovalRow = { id: string; threadId: string; status: ApprovalStatus
  */
 payload: ApprovalPayload | null }
 export type ApprovalStatus = "pending" | "approved" | "denied"
-/**
- * A short name like `!test` that stands for a saved prompt.
- */
-export type Bang = { id: string; 
-/**
- * Without the `!`: lowercase letters, digits, `-` and `_`.
- */
-name: string; prompt: string }
 /**
  * How a workspace came to be on another branch.
  */
@@ -874,28 +838,6 @@ export type Change = {
  * `origin` moved, so the repo rows' behind and ahead counts are stale.
  */
 repoGit: boolean }
-/**
- * Everything the sprint board renders: the current sprint, its lanes and its tasks.
- */
-export type ClickupBoard = { sprint: ClickupSprint; statuses: ClickupStatus[]; tasks: ClickupTask[]; 
-/**
- * The API key's owner, so the board's "mine" filter can pick out their tasks.
- */
-userId: number }
-/**
- * A workspace, space or folder offered by the Settings pickers.
- */
-export type ClickupOption = { id: string; name: string }
-export type ClickupSprint = { id: string; name: string; startMs: number | null; dueMs: number | null }
-export type ClickupStatus = { name: string; color: string | null; 
-/**
- * `open`, `custom`, `done` or `closed`. `custom` statuses are the ones between to do and done.
- */
-kind: string; order: number }
-export type ClickupTag = { name: string; fg: string | null; bg: string | null }
-export type ClickupTask = { id: string; customId: string | null; name: string; status: string; statusColor: string | null; points: number | null; assignees: ClickupUser[]; priority: string | null; priorityColor: string | null; parent: string | null; url: string }
-export type ClickupTaskDetail = { task: ClickupTask; description: string; tags: ClickupTag[]; creator: ClickupUser | null; listName: string | null; dueMs: number | null; createdMs: number | null; updatedMs: number | null }
-export type ClickupUser = { id: number; username: string; initials: string; color: string | null }
 export type ControlWorkspaceAppInput = { workspaceId: string; action: WorkspaceAppControlAction }
 /**
  * A conversation the thread can go back to.
@@ -931,8 +873,6 @@ engine?: EngineKind | null;
  * Images and files sent with the goal, as the first message's attachments.
  */
 attachments?: PromptAttachment[] }
-export type CreateWorkspacePullRequestInput = { workspaceId: string; body: string; title: string | null }
-export type CreateWorkspacePullRequestResult = { workspaceId: string; number: number; htmlUrl: string; title: string }
 export type CreateWorkspaceResult = { workspaceId: string }
 /**
  * A paired phone, as Settings lists it.
@@ -965,15 +905,6 @@ export type DiffTarget = {
  */
 head: string; base: string }
 export type DiffUpdate = { workspaceId: string; diff: WorktreeDiff | null }
-export type DraftPrWhyResult = { workspaceId: string; text: string; fromLlm: boolean; 
-/**
- * The branch the PR will target: the base, or the branch below in a stack.
- */
-base: string; 
-/**
- * What the PR will show, against `base`.
- */
-files: number; added: number; deleted: number }
 export type EditVerb = "Edited" | "Created" | "Deleted"
 /**
  * The engine a thread runs on, named on threads and in settings by its wire word.
@@ -993,11 +924,15 @@ export type Error =
 /**
  * The request itself was wrong: a missing value, an unknown id, a finding in the wrong state.
  */
-{ kind: "Invalid"; message: string } | { kind: "Io"; message: string } | { kind: "ShellEnv"; message: string } | { kind: "Git"; message: string } | { kind: "GitConflict"; message: { paths: string[] } } | { kind: "Workspace"; message: string } | { kind: "Engine"; message: string } | { kind: "Approval"; message: string } | { kind: "Mcp"; message: string } | { kind: "Process"; message: string } | { kind: "Github"; message: string } | { kind: "Clickup"; message: string } | { kind: "Llm"; message: string } | { kind: "Store"; message: string } | { kind: "Metrics"; message: string }
+{ kind: "Invalid"; message: string } | { kind: "Io"; message: string } | { kind: "ShellEnv"; message: string } | { kind: "Git"; message: string } | { kind: "GitConflict"; message: { paths: string[] } } | { kind: "Workspace"; message: string } | { kind: "Engine"; message: string } | { kind: "Approval"; message: string } | { kind: "Mcp"; message: string } | { kind: "Process"; message: string } | { kind: "Github"; message: string } | { kind: "Llm"; message: string } | { kind: "Store"; message: string } | { kind: "Metrics"; message: string }
 /**
  * What happened to a file, as git reports it.
  */
 export type FileStatus = "added" | "modified" | "deleted" | "renamed"
+/**
+ * Why a timer or watch went off: its time came, its check passed, or it ran out of time.
+ */
+export type Fired = "due" | "met" | "expired"
 /**
  * A merge stopped on these paths, waiting for the user to resolve or abort it.
  */
@@ -1096,9 +1031,6 @@ export type NotificationRaised = { payload: NotificationPayload }
 export type PersistedSnapshot = { repos: RepoRecord[]; workspaces: WorkspaceRow[]; threads: ThreadRow[]; 
 /**
  * Newest first.
- */
-scratches: ScratchRow[]; 
-/**
  * When each thread last moved; threads that never have are left out.
  */
 threadActivity: ThreadActivityRow[]; approvals: ApprovalRow[]; 
@@ -1109,7 +1041,15 @@ entities: EntityRow[]; pullRequests: PrRow[];
 /**
  * The threads to delete once their branch's pull request is merged.
  */
-deleteWhenMerged: string[] }
+deleteWhenMerged: string[]; 
+/**
+ * The timers and watches live threads' agents are waiting on, soonest first.
+ */
+scheduled: ScheduledRow[]; 
+/**
+ * The sidebar items put away until later that haven't come back yet, soonest first.
+ */
+snoozes: Snooze[] }
 export type PlanStep = { content: string; status: PlanStepStatus }
 /**
  * Where a plan step stands. Rows saved before this was typed hold `in_progress`; a word this
@@ -1204,7 +1144,11 @@ export type RepoRecord = { id: string; path: string; name: string;
  * The branch workspaces start from and the checkout keeps: the one recorded, else
  * [`crate::model::FALLBACK_DEFAULT_BRANCH`].
  */
-defaultBranch: string; setupCommands: string; runCommand: string | null; 
+defaultBranch: string; setupCommands: string; 
+/**
+ * Folders cloned from the main checkout into each new worktree before setup, one per line.
+ */
+copyPaths: string; runCommand: string | null; 
 /**
  * Running the app in one workspace stops it in the repo's other workspaces.
  */
@@ -1254,13 +1198,21 @@ export type SavedEvent = { seq: number;
  */
 atMs: number; conversation: string; event: TranscriptEvent }
 /**
- * A titled one-off conversation against a repo checkout. Its thread's owner id is the scratch id.
+ * What a thread's agent asked to be woken by: a time, or a shell check it repeats.
  */
-export type ScratchRow = { id: string; repoId: string; title: string; threadId: string; engine: string; status: ThreadStatus; 
+export type ScheduledKind = "timer" | "watch"
 /**
- * Unix milliseconds.
+ * A timer or watch a thread is waiting on.
  */
-createdAtMs: number }
+export type ScheduledRow = { id: string; threadId: string; kind: ScheduledKind; note: string; 
+/**
+ * A timer's time, or a watch's next check.
+ */
+dueAtMs: number; command: string | null; everySecs: number | null; until: WatchUntil | null; expiresAtMs: number | null; checks: number; lastCheckedAtMs: number | null; lastExit: number | null; lastOutput: string | null; 
+/**
+ * Set once it went off; it's delivered when the thread is next idle.
+ */
+fired: Fired | null; createdAtMs: number }
 /**
  * The thread ⌘↵ moves on to after sending. Snoozed threads are never picked.
  */
@@ -1281,6 +1233,11 @@ export type SentMessage = { seq: number;
  * The text with any attachments named after it.
  */
 text: string }
+export type SetRepoCopyPathsInput = { repoId: string; 
+/**
+ * One folder per line, named from the repo's root.
+ */
+copyPaths: string }
 export type SetRepoDefaultBranchInput = { repoId: string; defaultBranch: string }
 export type SetRepoRunCommandInput = { repoId: string; runCommand: string | null }
 export type SetRepoSetupCommandsInput = { repoId: string; setupCommands: string }
@@ -1316,22 +1273,6 @@ terminalApp: string;
  * The app Open in Editor launches; empty means Zed.
  */
 editorApp: string; 
-/**
- * Instructions for drafting a PR description; empty means the built-in default.
- */
-prPrompt: string; 
-/**
- * `!name` prompts, for any prompt bar and the command palette.
- */
-bangs: Bang[]; clickupWorkspaceId: string; clickupSpaceId: string; 
-/**
- * The sprint folder the ClickUp board shows.
- */
-clickupFolderId: string; 
-/**
- * Board lanes the user folded away, by status name.
- */
-clickupHiddenStatuses: string[]; 
 /**
  * The runner a phone connects to over Tailscale.
  */
@@ -1374,22 +1315,6 @@ terminalApp?: string | null;
  * The app Open in Editor launches; empty means Zed.
  */
 editorApp?: string | null; 
-/**
- * Instructions for drafting a PR description; empty means the built-in default.
- */
-prPrompt?: string | null; 
-/**
- * `!name` prompts, for any prompt bar and the command palette.
- */
-bangs?: Bang[] | null; clickupWorkspaceId?: string | null; clickupSpaceId?: string | null; 
-/**
- * The sprint folder the ClickUp board shows.
- */
-clickupFolderId?: string | null; 
-/**
- * Board lanes the user folded away, by status name.
- */
-clickupHiddenStatuses?: string[] | null; 
 /**
  * The runner a phone connects to over Tailscale.
  */
@@ -1436,11 +1361,7 @@ workspaces: WorkspaceRecord[]; workspaceGit: WorkspaceGitRuntime[]; memory: Memo
  * True when the last PR sync was signed in to `gh`, or, before one has run, when an earlier
  * sync's time is stored.
  */
-githubAuthConfigured: boolean; 
-/**
- * True when a ClickUp API key is saved. Every ClickUp surface hides without one.
- */
-clickupConfigured: boolean; workspaceApps: WorkspaceAppRuntime[]; 
+githubAuthConfigured: boolean; workspaceApps: WorkspaceAppRuntime[]; 
 /**
  * The runner a phone connects to: whether it is listening, where, and who is paired.
  */
@@ -1474,10 +1395,6 @@ workspaceBranchLocks: WorkspaceBranchLock[];
  */
 workspaceRunBlocks: WorkspaceRunBlock[]; 
 /**
- * Workspaces whose branch can't open a pull request now, and why.
- */
-workspaceCreatePrBlocks: WorkspaceCreatePrBlock[]; 
-/**
  * Each live workspace's own thread, for those with one.
  */
 workspaceOwnThreads: WorkspaceOwnThread[]; 
@@ -1489,6 +1406,7 @@ workspacesNeedingAttention: string[];
  * How many approvals wait on the user in each live workspace, for those with any.
  */
 workspacePendingApprovals: WorkspacePendingApprovals[] }
+export type Snooze = { id: string; untilMs: number }
 export type StackBranch = { name: string; 
 /**
  * The branch this one's pull request targets: the nearest unmerged branch below, or the trunk.
@@ -1579,9 +1497,15 @@ export type ThreadMedia = { kind: MediaKind; name: string;
  */
 path: string; 
 /**
- * A data URL for images small enough to show directly; `None` otherwise.
+ * A data URL for images small enough to show directly, for the phone; `None` otherwise,
+ * and always for the desktop webview, which loads `path`.
  */
-previewUrl: string | null }
+previewUrl: string | null; 
+/**
+ * An image's size in pixels, so its box is reserved before it loads; `None` for a
+ * recording or a header that couldn't be read.
+ */
+width: number | null; height: number | null }
 /**
  * The models or effort levels a thread can switch to, and the one it's on. A model is always
  * named; `None` for an effort is the engine's default, which only threads from before efforts
@@ -1607,7 +1531,7 @@ status: string; body: string }
  */
 export type ThreadReports = { type: "threadReports"; role: UserRole; text: string; reports: ThreadReport[] }
 /**
- * What a workspace's own thread does there. Threads without one (a scratch's, or helpers from
+ * What a workspace's own thread does there. Threads without one (helpers from
  * older builds) are stored with no role.
  */
 export type ThreadRole = "lead"
@@ -1621,11 +1545,11 @@ title: string;
  */
 role: ThreadRole | null; engine: string; sessionId: string | null; status: ThreadStatus; usedTokens: number | null; contextSize: number | null; costUsd: number | null; 
 /**
- * Kept to read but can't be continued: a workspace's older thread, or a scratch's.
+ * Kept to read but can't be continued: a workspace's older thread.
  */
 retired: boolean; 
 /**
- * The thread this one is a sub-thread of: listed under it, and reporting to it.
+ * The thread this one is a sub-thread of, which it reports to.
  */
 parentThreadId: string | null; 
 /**
@@ -1650,7 +1574,17 @@ export type TimelineStep = { kind: "agentStopped" } | { kind: "agentPaused" } | 
 /**
  * No longer recorded: older builds could rebase a workspace onto its base.
  */
-{ kind: "branchRebased"; branch: string; base: string; replayed_onto: number } | { kind: "worktreeCreated"; branch: string; base: string } | { kind: "worktreeReady"; repo: string; setup_commands: number } | { kind: "prOpened"; number: number; branch: string; base: string } | 
+{ kind: "branchRebased"; branch: string; base: string; replayed_onto: number } | 
+/**
+ * No longer recorded: `WorktreeReady` says the branch was made as well.
+ */
+{ kind: "worktreeCreated"; branch: string; base: string } | 
+/**
+ * The worktree is made and set up. `branch` and `base` are the new branch it's on and
+ * where that was cut from; `None` for steps older builds
+ * saved alongside a `WorktreeCreated` or for a PR's checkout.
+ */
+{ kind: "worktreeReady"; repo: string; setup_commands: number; branch?: string | null; base?: string | null } | { kind: "prOpened"; number: number; branch: string; base: string } | 
 /**
  * A step an older build saved with only its English title, which drew it the way `icon`
  * and `run` say: between turns, or among the agent's steps.
@@ -1694,7 +1628,7 @@ export type ToolRole = { kind: "read" } | { kind: "search" } | { kind: "edit"; v
  * One row of a thread's transcript. The wire form is the stored payload: each variant carries its
  * own `type`, so they share one union in the UI.
  */
-export type TranscriptEvent = StepEvent | UserMessage | Briefing | ThreadReports | StreamLagged | AgentEvent | HostEvent
+export type TranscriptEvent = StepEvent | UserMessage | Briefing | ThreadReports | Wakeups | StreamLagged | AgentEvent | HostEvent
 /**
  * A window of a thread's transcript, oldest first. Rows this build can't read are left out (and
  * logged); the seqs bound every row read, so paging carries on past them.
@@ -1761,6 +1695,35 @@ focusedMs: number; pullRequests: number; approvals: number; medianApprovalWaitMs
 export type UserMessage = { type: "messageChunk"; role: UserRole; text: string; queued?: boolean | null }
 export type UserRole = "user"
 /**
+ * One timer or watch that went off.
+ */
+export type Wakeup = { id: string; kind: ScheduledKind; fired: Fired; 
+/**
+ * What the agent said it was waiting for.
+ */
+note: string; 
+/**
+ * A watch's shell check, what it last exited with and printed, and how often it ran.
+ */
+command: string | null; exit: number | null; output: string | null; checks: number }
+/**
+ * The timers and watches that went off for a thread, in one prompt, as `ThreadReports` are:
+ * `text` is what the engine got, and the timeline draws `wakeups`, a card each.
+ */
+export type Wakeups = { type: "wakeups"; role: UserRole; text: string; wakeups: Wakeup[] }
+/**
+ * When a watch's check counts as passed.
+ */
+export type WatchUntil = 
+/**
+ * The check exits 0.
+ */
+"exitZero" | 
+/**
+ * The check prints something other than it did the first time.
+ */
+"outputChanges"
+/**
  * What a workspace is doing that only the running app knows: how far its setup got. The webview
  * words it.
  */
@@ -1796,14 +1759,10 @@ export type WorkspaceAppStatus = "stopped" | "starting" | "running" | "crashed"
  * A workspace whose branch can't move now, and why, for the snapshot.
  */
 export type WorkspaceBranchLock = { workspaceId: string; reason: string }
-/**
- * A workspace that can't open a pull request now, and why, for the snapshot.
- */
-export type WorkspaceCreatePrBlock = { workspaceId: string; reason: string }
 export type WorkspaceGitRuntime = { workspaceId: string; behind: number; conflict: GitConflictState | null }
 /**
  * What a workspace is for. Stored as `lead`; older builds also had `review` workspaces, which
- * migration 043 turned into Lead ones.
+ * migration 20270101053054_no_code_review turned into Lead ones.
  */
 export type WorkspaceKind = 
 /**
@@ -1837,7 +1796,11 @@ summary: string | null; summaryAt: string | null; kind: WorkspaceKind; prNumber:
 /**
  * The workspace's own run command, which Run starts instead of the repo's.
  */
-runCommand: string | null }
+runCommand: string | null; 
+/**
+ * The pull request GitHub merged from `branch`, once Cormux has seen it merge.
+ */
+mergedPrNumber: number | null }
 /**
  * A workspace whose app Run can't start now, and why, for the snapshot.
  */

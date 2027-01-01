@@ -66,10 +66,7 @@ export type HarnessScenario = {
   decisions?: Partial<
     Pick<
       Snapshot,
-      | 'workspaceCreatePrBlocks'
-      | 'workspaceBranchLocks'
-      | 'workspaceRunBlocks'
-      | 'repoRemovalBlocks'
+      'workspaceBranchLocks' | 'workspaceRunBlocks' | 'repoRemovalBlocks'
     >
   >
   /**
@@ -83,14 +80,6 @@ export type HarnessScenario = {
       runBlock: string | null
     }
   >
-  /**
-   * How `update_settings` answers a list of bangs whose names, as sent, are `names`: the names
-   * it saved them under, or why it refused. A list no entry names is saved as sent.
-   */
-  bangSaves?: {
-    names: string[]
-    reply: { names: string[] } | { error: string }
-  }[]
   /** Branch names `add_stack_branch` refuses, and why. */
   refusedBranches?: Record<string, string>
   /** The usage the Lead's engine reported. */
@@ -101,8 +90,15 @@ export type HarnessScenario = {
   }
   /** Links agents pinned with `attach_entity`. */
   entities?: Snapshot['persisted']['entities']
+  /** Timers and watches agents set with `schedule_wakeup` and `watch`. */
+  scheduled?: Snapshot['persisted']['scheduled']
   /** The fixture workspace's branch, for how a long one fits in the sidebar. */
   workspaceBranch?: string
+  /**
+   * A PR the fixture workspace opened, and whether the core has seen GitHub merge it (the
+   * synced list only holds open PRs, so a merged one isn't in it).
+   */
+  workspacePr?: { number: number; merged: boolean }
   /** Synced PRs; this also flips GitHub to connected. */
   pullRequests?: Snapshot['persisted']['pullRequests']
   /**
@@ -110,13 +106,16 @@ export type HarnessScenario = {
    * Tailscale with no phone paired: why it can't listen, say, or the phones already paired.
    */
   remote?: Partial<RemoteStatus>
-  /** A stored ClickUp key and a picked sprint folder. */
-  clickup?: boolean
   /** The workspace whose teardown preview reports nothing to lose. */
   cleanTeardown?: string
   fullscreen?: boolean
   /** Another Lead workspace, "Billing fix" (`ws-billing`), for anything across workspaces. */
   secondWorkspace?: boolean
+  /**
+   * With `secondWorkspace`: the Lead thread's agent started Billing fix's thread, as a
+   * sub-thread that reports to it or as one left to the user.
+   */
+  startedByLead?: 'subThread' | 'independent'
   /** An older Lead thread in the fixture workspace, retired behind the live one. */
   retiredThread?: boolean
 }
@@ -134,7 +133,6 @@ export type HarnessControls = {
   openedTerminal: string | null
   openedEditor: string | null
   resumed: ResumeThreadSessionInput | null
-  clickupCalls: { cmd: string; args: unknown }[]
   /** `HarnessScenario.stack` of `remote`: whether GitHub answers yet. */
   stackRemoteUp: boolean
   /** Sets a workspace's status without driving an agent. */

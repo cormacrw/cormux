@@ -1,11 +1,11 @@
 import { chartBlock } from './blocks/chart'
 import { diffBlock } from './blocks/diff'
 import { findingsBlock } from './blocks/findings'
+import { htmlPreviewBlock } from './blocks/html-preview'
 import { jsonBlock } from './blocks/json'
 import { mathBlock } from './blocks/math'
 import { mermaidBlock } from './blocks/mermaid'
 import { runBlock } from './blocks/run'
-import { tasksBlock } from './blocks/tasks'
 
 /**
  * Every block a reply can hold. A new one is a parser here plus its component in the UI's
@@ -15,11 +15,11 @@ export const BLOCKS = [
   diffBlock,
   mermaidBlock,
   chartBlock,
+  htmlPreviewBlock,
   jsonBlock,
   runBlock,
   mathBlock,
   findingsBlock,
-  tasksBlock,
 ] as const
 
 type VisibleDef = Exclude<(typeof BLOCKS)[number], { hidden: true }>

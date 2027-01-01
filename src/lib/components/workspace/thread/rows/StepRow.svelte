@@ -41,7 +41,7 @@
       ? { verb: step.role.verb, path: editPath(step) }
       : null,
   )
-  const chips = $derived(newChips(step, prev, !ctx.workspace))
+  const chips = $derived(newChips(step, prev))
   const status = $derived(stepStatus(step, live))
   const failed = $derived(step.kind === 'tool' && step.status === 'failed')
   const clock = $derived(formatThreadTime(step.atMs))
@@ -60,14 +60,13 @@
   {#if edit}
     <span class="shrink-0 text-foreground/80">{edit.verb}</span>
     {#if edit.path}
-      {@const file = ctx.workspace?.diffFile(edit.path)}
+      {@const file = ctx.workspace.diffFile(edit.path)}
       <button
         type="button"
         class="min-w-0 truncate font-mono text-[11px] text-primary underline-offset-2 hover:underline disabled:cursor-default disabled:no-underline"
         title={edit.path}
         aria-label="View diff for {edit.path}"
-        disabled={!ctx.workspace}
-        onclick={() => ctx.workspace?.revealFile(edit.path)}
+        onclick={() => ctx.workspace.revealFile(edit.path)}
       >
         {basename(edit.path)}
       </button>

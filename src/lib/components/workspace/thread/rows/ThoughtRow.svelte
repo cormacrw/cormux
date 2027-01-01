@@ -31,9 +31,9 @@
     >
       <ReplyMarkdown
         text={item.text}
-        workdir={ctx.workspace?.workdir}
+        workdir={ctx.workspace.workdir}
         findPr={ctx.findPr}
-        revealFile={ctx.workspace?.revealFile}
+        revealFile={ctx.workspace.revealFile}
       />
     </div>
   </Fold>

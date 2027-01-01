@@ -37,12 +37,7 @@ test('right-click snoozes a thread into its own section, and back out', async ({
   await page.waitForTimeout(400) // let the section finish opening
   await page.screenshot({ path: 'e2e/output/snoozed-section.png' })
 
-  // Kept across a reload, since it's how you left the sidebar.
-  await page.reload()
-  await expect(
-    page.locator('[data-od-id="snoozed-list"]').locator(row),
-  ).toBeVisible()
-
+  // Keeping it across a reload is the core's (`snooze.rs`); the harness starts afresh.
   await page
     .locator('[data-od-id="snoozed-list"]')
     .locator(row)
@@ -102,13 +97,4 @@ test('right-click Delete asks first, then removes the thread', async ({
   await teardown.getByRole('button', { name: 'Teardown' }).click()
   await expect(teardown).toHaveCount(0)
   await expect(row).toHaveCount(0)
-
-  // A read-only scratch gets its own delete confirmation.
-  const scratch = page.getByRole('button', { name: /^Why the webhook/ })
-  await scratch.click({ button: 'right' })
-  await page.locator('[data-od-id="thread-row-delete"]').click()
-  const confirm = page.getByRole('alertdialog')
-  await expect(confirm).toBeVisible()
-  await confirm.getByRole('button', { name: /delete/i }).click()
-  await expect(scratch).toHaveCount(0)
 })

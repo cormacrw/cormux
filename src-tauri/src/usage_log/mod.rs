@@ -85,16 +85,6 @@ pub enum UsageEvent {
         thread_id: String,
         count: u32,
     },
-    /// A pull request Cormux opened, which it always opens as a draft.
-    PullRequestCreated {
-        workspace_id: String,
-        repo: Option<String>,
-        /// Based on another branch of a stack rather than the workspace's base.
-        stacked: bool,
-        files_changed: u32,
-        lines_added: u32,
-        lines_deleted: u32,
-    },
 }
 
 impl UsageEvent {
@@ -105,10 +95,7 @@ impl UsageEvent {
             | Self::ApprovalAnswered { thread_id, .. }
             | Self::ApprovalsCancelled { thread_id, .. } => Some(thread_id),
             Self::TurnEnded(turn) => Some(&turn.thread_id),
-            Self::AppStarted { .. }
-            | Self::AppQuit { .. }
-            | Self::WorkspaceDeleted { .. }
-            | Self::PullRequestCreated { .. } => None,
+            Self::AppStarted { .. } | Self::AppQuit { .. } | Self::WorkspaceDeleted { .. } => None,
         }
     }
 }
@@ -149,7 +136,7 @@ pub struct TurnRecord {
     pub thread_id: String,
     pub workspace_id: Option<String>,
     pub repo: Option<String>,
-    /// `lead` or `reviewer`; none for a scratch's thread.
+    /// `lead` or `reviewer`; none for a helper thread from an older build.
     pub thread_role: Option<String>,
     pub engine: String,
     pub model: Option<String>,

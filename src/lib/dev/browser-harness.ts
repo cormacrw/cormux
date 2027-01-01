@@ -1,4 +1,3 @@
-import { clickupHandlers } from './harness/handlers/clickup'
 import { coreHandlers } from './harness/handlers/core'
 import { remoteHandlers } from './harness/handlers/remote'
 import { usageHandlers } from './harness/handlers/usage'
@@ -37,7 +36,6 @@ function isRealTauri(): boolean {
 /** Every command in `bindings.ts`; `satisfies` is what fails `pnpm check` on a missing one. */
 function commandHandlers(runtime: HarnessRuntime) {
   return {
-    ...clickupHandlers(runtime),
     ...coreHandlers(runtime),
     ...diffHandlers(runtime),
     ...gitHandlers(runtime),

@@ -1,4 +1,4 @@
-import { reportHeading, reportStanding } from './thread-report'
+import { wakeupHeading } from './wakeup'
 import type { TimelineItem } from './timeline-types'
 import { stepText, workedForLabel } from './timeline/step-text'
 
@@ -25,13 +25,8 @@ function announcementForItem(item: TimelineItem): string | null {
       return item.title.replaceAll('`', '')
     case 'approval':
       return `${role} needs approval: ${item.title}, ${item.what}`
-    case 'reports':
-      return item.reports
-        .map(
-          (report) =>
-            `${reportHeading(report)}: ${reportStanding(report).label}`,
-        )
-        .join('. ')
+    case 'wakeups':
+      return item.wakeups.map(wakeupHeading).join('. ')
     case 'plan':
       return `${role} proposed a plan`
   }

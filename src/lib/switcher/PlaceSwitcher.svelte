@@ -1,6 +1,5 @@
 <script lang="ts">
   import MessageSquarePlus from '@lucide/svelte/icons/message-square-plus'
-  import Kanban from '@lucide/svelte/icons/square-kanban'
   import ChartColumn from '@lucide/svelte/icons/chart-column'
   import StatusDot from '$lib/sidebar/components/StatusDot.svelte'
   import { repos, workspaces } from '$lib/state'
@@ -29,7 +28,6 @@
 
   const PAGES = {
     newThread: { label: 'New thread', icon: MessageSquarePlus },
-    sprint: { label: 'Sprint', icon: Kanban },
     usage: { label: 'Usage', icon: ChartColumn },
   } as const
 

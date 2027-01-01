@@ -104,10 +104,18 @@ export function seedFixtures(db: HarnessDb, scenario: HarnessScenario) {
   Object.assign(snapshot.settings, scenario.settings)
   if (scenario.leadUsage) seedLeadUsage(db, scenario.leadUsage)
   if (scenario.entities) persisted.entities = scenario.entities
+  if (scenario.scheduled) persisted.scheduled = scenario.scheduled
   if (scenario.workspaceBranch) {
     const { row, record } = findWorkspace(db, WORKSPACE_ID)
     row!.branch = scenario.workspaceBranch
     record!.branch = scenario.workspaceBranch
+  }
+  if (scenario.workspacePr) {
+    const { row } = findWorkspace(db, WORKSPACE_ID)
+    const { number, merged } = scenario.workspacePr
+    row!.prNumber = number
+    row!.prHtmlUrl = `https://github.com/acme/app/pull/${number}`
+    row!.mergedPrNumber = merged ? number : null
   }
   if (scenario.pullRequests) {
     persisted.pullRequests = scenario.pullRequests
@@ -125,7 +133,11 @@ export function seedFixtures(db: HarnessDb, scenario: HarnessScenario) {
     })
     persisted.workspaces.push(row)
     snapshot.workspaces.push(record)
-    persisted.threads.push(leadThreadFixture('th-billing', 'ws-billing'))
+    persisted.threads.push({
+      ...leadThreadFixture('th-billing', 'ws-billing'),
+      startedByThreadId: scenario.startedByLead ? 'th-lead' : null,
+      parentThreadId: scenario.startedByLead === 'subThread' ? 'th-lead' : null,
+    })
     snapshot.workspaceOwnThreads.push({
       workspaceId: 'ws-billing',
       threadId: 'th-billing',
@@ -149,13 +161,5 @@ export function seedFixtures(db: HarnessDb, scenario: HarnessScenario) {
     })
   }
   if (scenario.remote) Object.assign(db.runner, scenario.remote)
-  if (scenario.clickup) {
-    snapshot.clickupConfigured = true
-    Object.assign(snapshot.settings, {
-      clickupWorkspaceId: 'team-1',
-      clickupSpaceId: 'space-1',
-      clickupFolderId: 'folder-sprints',
-    })
-  }
   Object.assign(snapshot, scenario.decisions)
 }

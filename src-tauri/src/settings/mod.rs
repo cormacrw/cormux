@@ -11,15 +11,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use specta::Type;
 
-use rusqlite::{Connection, OptionalExtension};
-
 use crate::engines::EngineKind;
 use crate::error::{Error, Result};
-use crate::store::{RustMigration, Store};
-
-/// Scratch macros, which bangs replaced.
-const LEGACY_MACROS: &str = "scratchMacros";
-const BANGS: &str = "bangs";
+use crate::store::Store;
 
 pub const DEFAULT_WORKTREE_ROOT: &str = "~/.harness/worktrees";
 
@@ -58,16 +52,6 @@ settings! {
     terminal_app: String,
     /// The app Open in Editor launches; empty means Zed.
     editor_app: String,
-    /// Instructions for drafting a PR description; empty means the built-in default.
-    pr_prompt: String,
-    /// `!name` prompts, for any prompt bar and the command palette.
-    bangs: Vec<Bang>,
-    clickup_workspace_id: String,
-    clickup_space_id: String,
-    /// The sprint folder the ClickUp board shows.
-    clickup_folder_id: String,
-    /// Board lanes the user folded away, by status name.
-    clickup_hidden_statuses: Vec<String>,
     /// The runner a phone connects to over Tailscale.
     remote_enabled: bool,
     /// The port the runner listens on.
@@ -88,16 +72,6 @@ pub enum SendAndNext {
     Oldest,
 }
 
-/// A short name like `!test` that stands for a saved prompt.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct Bang {
-    pub id: String,
-    /// Without the `!`: lowercase letters, digits, `-` and `_`.
-    pub name: String,
-    pub prompt: String,
-}
-
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -110,12 +84,6 @@ impl Default for Settings {
             worktree_root: DEFAULT_WORKTREE_ROOT.into(),
             terminal_app: String::new(),
             editor_app: String::new(),
-            pr_prompt: String::new(),
-            bangs: Vec::new(),
-            clickup_workspace_id: String::new(),
-            clickup_space_id: String::new(),
-            clickup_folder_id: String::new(),
-            clickup_hidden_statuses: Vec::new(),
             remote_enabled: false,
             remote_port: crate::remote::DEFAULT_PORT,
             remote_keep_awake: true,
@@ -165,8 +133,7 @@ impl Settings {
         serde_json::from_value(Value::Object(fields)).unwrap_or(defaults)
     }
 
-    /// Saves what `patch` changes, all or nothing. Bang names are tidied into bang shape and
-    /// must be there and unique.
+    /// Saves what `patch` changes, all or nothing.
     pub fn update(store: &Store, mut patch: SettingsPatch) -> Result<()> {
         for path in [
             &mut patch.worktree_root,
@@ -177,9 +144,6 @@ impl Settings {
         .flatten()
         {
             *path = path.trim().to_string();
-        }
-        if let Some(bangs) = &mut patch.bangs {
-            check_bangs(bangs)?;
         }
         if patch
             .remote_port
@@ -245,94 +209,6 @@ fn stored_value(default: &Value, raw: &str) -> Option<Value> {
     }
 }
 
-/// Older builds saved bangs that today's `Bang` doesn't read: under `scratchMacros` (the scratch
-/// macros bangs replaced, named like `Daily standup`) while no bangs were saved, with names not
-/// in bang shape, or with items missing their id. They are rewritten once as today's `bangs`.
-pub const MIGRATION: RustMigration = RustMigration {
-    name: "034_bangs_in_shape",
-    run: shape_stored_bangs,
-};
-
-fn shape_stored_bangs(conn: &Connection) -> Result<()> {
-    let stored = |key: &str| -> Result<Option<String>> {
-        Ok(conn
-            .query_row("SELECT value FROM settings WHERE key = ?1", [key], |row| {
-                row.get(0)
-            })
-            .optional()?)
-    };
-    let (saved, macros) = (stored(BANGS)?, stored(LEGACY_MACROS)?);
-    if saved.is_none() && macros.is_none() {
-        return Ok(());
-    }
-    let bangs = parse_bangs(saved.as_ref())
-        .or_else(|| parse_bangs(macros.as_ref()))
-        .unwrap_or_default();
-    let text = serde_json::to_string(&bangs).map_err(|error| Error::Store(error.to_string()))?;
-    conn.execute(
-        "INSERT INTO settings (key, value) VALUES (?1, ?2)
-         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-        [BANGS, text.as_str()],
-    )?;
-    conn.execute("DELETE FROM settings WHERE key = ?1", [LEGACY_MACROS])?;
-    Ok(())
-}
-
-/// A saved bang list as older builds wrote it; `None` when there's none to read.
-fn parse_bangs(raw: Option<&String>) -> Option<Vec<Bang>> {
-    let items: Vec<serde_json::Value> = serde_json::from_str(raw?).ok()?;
-    Some(
-        items
-            .into_iter()
-            .filter_map(|item| {
-                let field = |name: &str| item.get(name).and_then(|value| value.as_str());
-                let id = field("id").filter(|id| !id.is_empty())?;
-                Some(Bang {
-                    id: id.into(),
-                    name: bang_name(field("name").unwrap_or("")),
-                    prompt: field("prompt").unwrap_or("").into(),
-                })
-            })
-            .collect(),
-    )
-}
-
-fn check_bangs(bangs: &mut [Bang]) -> Result<()> {
-    let mut seen = std::collections::HashSet::new();
-    for bang in bangs {
-        bang.name = bang_name(&bang.name);
-        if bang.name.is_empty() {
-            return Err(Error::Invalid(
-                "Give the bang a name, like test or review.".into(),
-            ));
-        }
-        if !seen.insert(bang.name.clone()) {
-            return Err(Error::Invalid(format!("!{} already exists.", bang.name)));
-        }
-    }
-    Ok(())
-}
-
-/// Bang shape: no `!`, lowercase, spaces as `-`, and only letters, digits, `-` and `_`.
-fn bang_name(raw: &str) -> String {
-    let mut name = String::new();
-    let mut in_space = false;
-    for c in raw.trim().trim_start_matches('!').to_lowercase().chars() {
-        if c.is_whitespace() {
-            if !in_space {
-                name.push('-');
-            }
-            in_space = true;
-            continue;
-        }
-        in_space = false;
-        if c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-' {
-            name.push(c);
-        }
-    }
-    name
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -341,41 +217,6 @@ mod tests {
     fn nothing_stored_reads_as_the_defaults() {
         let store = Store::in_memory().unwrap();
         assert_eq!(Settings::load(&store), Settings::default());
-    }
-
-    /// Bug: the core saved any bang list, and only one Svelte component kept names unique, so
-    /// two drafts renamed alike were both saved.
-    #[test]
-    fn bang_names_are_tidied_and_must_be_there_and_unique() {
-        let store = Store::in_memory().unwrap();
-        let bang = |id: &str, name: &str| Bang {
-            id: id.into(),
-            name: name.into(),
-            prompt: "p".into(),
-        };
-        let save = |bangs: Vec<Bang>| {
-            Settings::update(
-                &store,
-                SettingsPatch {
-                    bangs: Some(bangs),
-                    ..Default::default()
-                },
-            )
-        };
-
-        save(vec![bang("a", " !Fix  Tests "), bang("b", "lint")]).unwrap();
-        let names: Vec<String> = Settings::load(&store)
-            .bangs
-            .into_iter()
-            .map(|bang| bang.name)
-            .collect();
-        assert_eq!(names, ["fix-tests", "lint"]);
-
-        let taken = save(vec![bang("a", "fix-tests"), bang("b", "Fix tests")]).unwrap_err();
-        assert_eq!(taken.to_string(), "!fix-tests already exists.");
-        let blank = save(vec![bang("a", " ! ")]).unwrap_err();
-        assert!(matches!(blank, Error::Invalid(_)), "{blank}");
-        assert_eq!(Settings::load(&store).bangs.len(), 2, "nothing saved");
     }
 
     #[test]
@@ -412,12 +253,6 @@ mod tests {
                 reduce_motion: Some(true),
                 notify_approvals: Some(false),
                 worktree_root: Some("  ~/trees ".into()),
-                bangs: Some(vec![Bang {
-                    id: "b1".into(),
-                    name: "test".into(),
-                    prompt: "Run the tests".into(),
-                }]),
-                clickup_hidden_statuses: Some(vec!["done".into()]),
                 ..Default::default()
             },
         )
@@ -435,8 +270,6 @@ mod tests {
         assert!(settings.reduce_motion);
         assert!(!settings.notify_approvals);
         assert_eq!(settings.worktree_root, DEFAULT_WORKTREE_ROOT);
-        assert_eq!(settings.bangs[0].name, "test");
-        assert_eq!(settings.clickup_hidden_statuses, ["done"]);
         assert_eq!(settings.default_engine(), EngineKind::Claude);
     }
 
@@ -446,8 +279,6 @@ mod tests {
         let settings = Settings {
             run_everything: true,
             terminal_app: " iTerm ".into(),
-            pr_prompt: "  Keep it short".into(),
-            clickup_hidden_statuses: vec!["done".into()],
             ..Settings::default()
         };
         settings.save(&store);
@@ -459,9 +290,6 @@ mod tests {
         assert_eq!(rows["runEverything"], "true");
         assert_eq!(rows["defaultEngine"], "claude");
         assert_eq!(rows["terminalApp"], "iTerm");
-        assert_eq!(rows["prPrompt"], "  Keep it short");
-        assert_eq!(rows["clickupHiddenStatuses"], r#"["done"]"#);
-        assert_eq!(rows["bangs"], "[]");
         assert_eq!(
             Settings::load(&store),
             Settings {
@@ -484,16 +312,6 @@ mod tests {
             worktree_root: "~/trees".into(),
             terminal_app: "iTerm".into(),
             editor_app: "Cursor".into(),
-            pr_prompt: "Keep it short".into(),
-            bangs: vec![Bang {
-                id: "b1".into(),
-                name: "test".into(),
-                prompt: "Run the tests".into(),
-            }],
-            clickup_workspace_id: "team".into(),
-            clickup_space_id: "space".into(),
-            clickup_folder_id: "folder".into(),
-            clickup_hidden_statuses: vec!["done".into()],
             remote_enabled: true,
             remote_port: 5151,
             remote_keep_awake: false,
@@ -527,47 +345,5 @@ mod tests {
         let settings = rows(&[("defaultEngine", "cursor"), ("notifyApprovals", "maybe")]);
         assert_eq!(settings.default_engine, EngineKind::Claude);
         assert!(settings.notify_approvals);
-    }
-
-    #[test]
-    fn older_builds_bangs_are_rewritten_once_in_shape() {
-        let migrated = |pairs: &[(&str, &str)]| {
-            let store = Store::in_memory().unwrap();
-            let rows: Vec<(&str, String)> = pairs
-                .iter()
-                .map(|(key, value)| (*key, value.to_string()))
-                .collect();
-            store.set_settings(&rows).unwrap();
-            store.with_conn(shape_stored_bangs).unwrap();
-            let keys: Vec<String> = store
-                .with_read(crate::store::settings_in)
-                .unwrap()
-                .into_iter()
-                .map(|(key, _)| key)
-                .collect();
-            assert!(!keys.contains(&LEGACY_MACROS.to_string()), "{keys:?}");
-            Settings::load(&store).bangs
-        };
-        assert_eq!(
-            migrated(&[(
-                "scratchMacros",
-                r#"[{"id":"m1","name":"Daily standup","prompt":"Go"},{"name":"no id"}]"#,
-            )]),
-            [Bang {
-                id: "m1".into(),
-                name: "daily-standup".into(),
-                prompt: "Go".into(),
-            }]
-        );
-        assert!(migrated(&[("bangs", "[]"), ("scratchMacros", r#"[{"id":"m1"}]"#)]).is_empty());
-        assert_eq!(
-            migrated(&[("bangs", r#"[{"id":"b1","name":"!Fix It"}]"#)]),
-            [Bang {
-                id: "b1".into(),
-                name: "fix-it".into(),
-                prompt: String::new(),
-            }]
-        );
-        assert!(migrated(&[]).is_empty());
     }
 }

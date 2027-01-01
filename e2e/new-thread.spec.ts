@@ -75,13 +75,12 @@ test('⌘↵ starts a thread and stays on the new thread page', async ({
   await expect(composer).toBeFocused()
 })
 
-test('the new thread page offers skills and hints at them and bangs', async ({
+test('the new thread page offers skills and hints at them', async ({
   page,
 }) => {
   await page.goto('/')
   const foot = page.locator('[data-od-id="composer-foot"]')
   await expect(foot).toContainText('skills')
-  await expect(foot).toContainText('bangs')
   await expect(foot).not.toContainText('send')
   await expect(foot).not.toContainText('new line')
 
@@ -134,7 +133,7 @@ test('a new thread runs on the agent picked in its prompt bar, with that agent�
   await page.goto('/')
   // Claude Code is the default; Codex is installed too, Antigravity isn't.
   await page.getByRole('button', { name: 'Model: Fable 5.2' }).click()
-  await page.getByRole('menuitemradio', { name: 'Opus' }).click()
+  await page.getByRole('menuitemradio', { name: 'Opus 5.6' }).click()
   await page.getByRole('button', { name: 'Agent: Claude Code' }).click()
   await expect(page.getByRole('menuitemradio')).toHaveText([
     'Claude Code',
@@ -243,7 +242,7 @@ test('a thread row carries no status dot and no status text', async ({
   await expect(row.locator('.status-flash')).toHaveCount(0)
 
   const rows = page.locator('[data-od-id="thread-list"] button')
-  await expect(rows).toHaveCount(3)
+  await expect(rows).toHaveCount(2)
   const setStatus = (name: string, status: WorkspaceLifecycle) =>
     page.evaluate(
       ({ name, status }) => window.__HARNESS__!.setStatus(name, status),
@@ -322,7 +321,9 @@ test('the shortcuts swap one picker for another, keeping the arrow keys', async 
   await expect(menu).toContainText('Model')
   // The arrow keys start from the model the thread would start on.
   await page.keyboard.press('ArrowDown')
-  await expect(menu.getByRole('menuitemradio', { name: 'Opus' })).toBeFocused()
+  await expect(
+    menu.getByRole('menuitemradio', { name: 'Opus 5.6' }),
+  ).toBeFocused()
 
   await page.keyboard.press('ControlOrMeta+Shift+E')
   await expect(menu).toContainText('Effort')

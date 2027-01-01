@@ -147,34 +147,20 @@ describe('step status', () => {
 describe('chips', () => {
   it('marks a step that ran without asking', () => {
     const [read] = stepsOf(autoApproved, call('r', { kind: 'read' }))
-    expect(stepChips(read!, false)).toEqual([
+    expect(stepChips(read!)).toEqual([
       { label: 'Read-only, auto-approved', tone: 'muted' },
     ])
   })
 
-  it('marks scratch reads read-only with no worktree, but not its commands', () => {
-    const [read, ran] = stepsOf(
-      call('r', { kind: 'read' }),
-      call('c', command('git log')),
-    )
-    expect(stepChips(read!, true)).toEqual([
-      { label: 'Read-only, no worktree', tone: 'muted' },
-    ])
-    expect(stepChips(ran!, true)).toEqual([])
-  })
-
   it('claims nothing about a step the core never checked', () => {
     const [fixed] = stepsOf(step(legacyFixed))
-    expect(stepChips(fixed!, false)).toEqual([])
+    expect(stepChips(fixed!)).toEqual([])
   })
 
   it('shows a run of reads its shared chip once', () => {
-    const [first, second] = stepsOf(
-      call('a', { kind: 'read' }),
-      call('b', { kind: 'read' }),
-    )
-    expect(newChips(first!, undefined, true)).toHaveLength(1)
-    expect(newChips(second!, first, true)).toEqual([])
+    const [read] = stepsOf(autoApproved, call('r', { kind: 'read' }))
+    expect(newChips(read!, undefined)).toHaveLength(1)
+    expect(newChips(read!, read)).toEqual([])
   })
 })
 

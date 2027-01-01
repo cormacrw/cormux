@@ -17,9 +17,6 @@ class Nav {
   get threadId(): string | null {
     return this.route.view === 'workspace' ? this.route.threadId : null
   }
-  get scratchId(): string | null {
-    return this.route.view === 'scratch' ? this.route.scratchId : null
-  }
   get repoId(): string | null {
     return this.route.view === 'repo' ? this.route.repoId : null
   }

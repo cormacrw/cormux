@@ -55,6 +55,7 @@ pub fn tool_use(name: &str, input: &Value) -> ToolUse {
                 .or_else(|| field("url"))
                 .or_else(|| field("query"))
                 .or_else(|| field("skill"))
+                .or_else(|| field("command"))
                 .or_else(|| field("description")),
         ),
     };
@@ -219,6 +220,19 @@ mod tests {
                 server: "Github".into(),
                 action: "Get pr".into(),
             }
+        );
+    }
+
+    #[test]
+    fn a_host_tool_that_runs_a_command_names_it_when_it_asks() {
+        let tool = tool_use(
+            "mcp__cormux__watch",
+            &json!({ "command": "gh pr checks 42", "note": "CI" }),
+        );
+        assert_eq!(tool.asks_about().as_deref(), Some("gh pr checks 42"));
+        assert_eq!(
+            tool_use("mcp__cormux__list_threads", &json!({})).asks_about(),
+            None
         );
     }
 

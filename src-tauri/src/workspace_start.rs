@@ -152,10 +152,18 @@ pub async fn start_workspace(
     let plan = lead_plan(&workspace_id, &thread_id, &goal, prompt);
     let state_bg = state.clone();
     let draft_branch = branch;
+    let (repo_path, fetch_base) = (created.workspace.repo_path.clone(), base.clone());
     tauri::async_runtime::spawn(async move {
         let state = state_bg;
-        if auto_named && let Err(error) = name_branch(&state, &plan.workspace_id, &goal).await {
-            log::warn!("keeping the drafted branch {draft_branch}: {error}");
+        if auto_named {
+            // The base doesn't depend on the branch's name, so it fetches while Haiku names it.
+            let (named, ()) = tokio::join!(
+                name_branch(&state, &plan.workspace_id, &goal),
+                state.git.prefetch_base(Path::new(&repo_path), &fetch_base),
+            );
+            if let Err(error) = named {
+                log::warn!("keeping the drafted branch {draft_branch}: {error}");
+            }
         }
         crate::provisioning::run(&state, plan).await;
     });
@@ -348,6 +356,23 @@ pub mod commands {
         Ok(CreateWorkspaceResult {
             workspace_id: started.workspace_id,
         })
+    }
+
+    /// Fetches the repo's default branch while a new thread's first message is written, so
+    /// starting the thread needn't wait for it. Returns at once; the fetch runs on.
+    #[tauri::command]
+    #[specta::specta]
+    pub async fn prefetch_new_thread_base(
+        repo_id: String,
+        state: State<'_, AppState>,
+    ) -> Result<()> {
+        let repo = state.store.repo(&repo_id)?;
+        let path = crate::paths::expand_tilde(&repo.path);
+        let state = state.inner().clone();
+        tauri::async_runtime::spawn(async move {
+            state.git.prefetch_base(&path, &repo.default_branch).await;
+        });
+        Ok(())
     }
 
     #[tauri::command]
@@ -572,8 +597,11 @@ esac
             .unwrap();
         assert_eq!(thread.len(), 1);
         assert_eq!(thread[0].title, "Lead");
-        assert!(has_step(&f.state, &started.thread_id, "feat/x ← main"));
-        assert!(has_step(&f.state, &started.thread_id, "Worktree ready"));
+        assert!(has_step(
+            &f.state,
+            &started.thread_id,
+            "feat/x ← main · no setup commands configured"
+        ));
         assert_eq!(
             f.state
                 .transcript

@@ -1,6 +1,5 @@
 <script lang="ts">
   import { openWorkspace } from '$lib/nav/open'
-  import { navigate } from '$lib/core/nav.svelte'
   import { formatRelativeAge } from '$lib/format/relative-time'
   import { workspaceStatusLine } from '$lib/state/activity'
   import { appStatusView } from '$lib/run-app/status'
@@ -12,6 +11,8 @@
   import LoaderCircle from '@lucide/svelte/icons/loader-circle'
   import AlarmClock from '@lucide/svelte/icons/alarm-clock'
   import AlarmClockOff from '@lucide/svelte/icons/alarm-clock-off'
+  import Eye from '@lucide/svelte/icons/eye'
+  import { waitingWord } from '$lib/thread/wakeup'
   import * as ContextMenu from '$lib/components/ui/context-menu'
   import { SNOOZE_OPTIONS, formatSnoozeUntil } from '$lib/sidebar/snooze'
   import { snoozes } from '$lib/sidebar/snooze-store.svelte'
@@ -28,12 +29,23 @@
   const workspace = $derived(item.workspace)
   const attention = $derived(item.urgency === 'attention')
   // In progress isn't your problem: a spinner where the age goes, and everything else steps back.
-  const working = $derived(workspace != null && !attention)
+  const working = $derived(!attention)
+  // Its agent is waiting on a timer or watch, not working: what it waits on where the age goes.
+  const waiting = $derived.by(() => {
+    if (!working || workspace.scheduled.length === 0) return null
+    if (
+      workspace.lifecycle === 'running' ||
+      workspace.lifecycle === 'provisioning'
+    )
+      return null
+    return {
+      watch: workspace.scheduled.some((row) => row.kind === 'watch'),
+      word: waitingWord(workspace.scheduled, nowMs),
+    }
+  })
 
   const isCurrent = $derived(
-    workspace
-      ? nav.view === 'workspace' && nav.workspaceId === item.id
-      : nav.view === 'scratch' && nav.scratchId === item.id,
+    nav.view === 'workspace' && nav.workspaceId === item.id,
   )
 
   // Moved since you last had it open. The one you're on is caught up as it moves.
@@ -44,15 +56,11 @@
     if (isCurrent) seen.markSeen(item.id, item.activityAtMs)
   })
 
-  const status = $derived(
-    workspace
-      ? workspaceStatusLine(workspace)
-      : { text: 'Read-only', failed: false },
-  )
+  const status = $derived(workspaceStatusLine(workspace))
   const statusLine = $derived(status.text)
 
   // The branch's pull request, the same one the header shows.
-  const pr = $derived(workspace ? workspacePr(workspace) : null)
+  const pr = $derived(workspacePr(workspace))
   // Open PRs split by what they're waiting on: a draft isn't ready, an approved one can merge.
   const prState = $derived.by(() => {
     if (!pr) return null
@@ -70,12 +78,11 @@
     return `PR #${pr.number} open`
   })
 
-  // Only what the row can't otherwise say: a setup that failed, or a leftover that can't be
-  // prompted.
-  const showStatus = $derived(!workspace || status.failed)
+  // Only what the row can't otherwise say: a setup that failed.
+  const showStatus = $derived(status.failed)
 
   // The workspace's dev app, shown so a running server is findable without opening it.
-  const appPort = $derived(workspace ? appStatusView(workspace).port : null)
+  const appPort = $derived(appStatusView(workspace).port)
 
   const age = $derived(
     item.activityAtMs ? formatRelativeAge(item.activityAtMs, nowMs) : null,
@@ -92,10 +99,13 @@
       unread ? 'unread' : null,
       item.repoName,
       item.branch,
-      attention ? `needs attention, ${statusLine}` : statusLine,
+      attention
+        ? `needs attention, ${statusLine}`
+        : waiting
+          ? `waiting, ${waiting.word}`
+          : statusLine,
       appPort ? `app running on port ${appPort}` : null,
       prLabel,
-      item.parentTitle ? `started by ${item.parentTitle}` : null,
       snoozedUntil
         ? `snoozed until ${formatSnoozeUntil(snoozedUntil, nowMs)}`
         : null,
@@ -104,15 +114,13 @@
       .join(', '),
   )
 
-  // The same confirmation as the header's: a workspace's teardown, or a scratch's delete.
+  // The same confirmation as the header's.
   function confirmDelete() {
-    if (workspace) shellDialogs.open('teardown', { workspaceId: item.id })
-    else shellDialogs.open('endScratch', { scratchId: item.id })
+    shellDialogs.open('teardown', { workspaceId: item.id })
   }
 
   function open() {
-    if (workspace) openWorkspace(item.id)
-    else navigate({ view: 'scratch', scratchId: item.id })
+    openWorkspace(item.id)
   }
 </script>
 
@@ -126,7 +134,6 @@
       type="button"
       class={cn(
         'thread-row relative grid w-full grid-cols-[minmax(0,1fr)] overflow-hidden rounded-lg px-2.5 py-2 text-left transition-[background-color,transform,box-shadow] duration-(--dur-fast) ease-(--ease-out-snappy) outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 active:scale-[0.98] aria-[current=page]:bg-sidebar-accent dark:hover:bg-muted/50',
-        item.nested && 'pl-6',
         unread && 'font-bold',
       )}
       aria-current={isCurrent ? 'page' : undefined}
@@ -151,7 +158,22 @@
               working ? 'text-muted-foreground' : 'text-sidebar-foreground',
             )}>{item.title}</span
           >
-          {#if working}
+          {#if waiting}
+            <span
+              class="flex shrink-0 items-center gap-1 font-mono text-[10px] text-muted-foreground/80 tabular-nums"
+              data-od-id="thread-row-waiting"
+              title={waiting.watch
+                ? 'Its agent is watching for something'
+                : 'Its agent set a timer'}
+              >{#if waiting.watch}<Eye
+                  class="size-3"
+                  aria-hidden="true"
+                />{:else}<AlarmClock
+                  class="size-3"
+                  aria-hidden="true"
+                />{/if}{waiting.word}</span
+            >
+          {:else if working}
             <LoaderCircle
               class="size-3 shrink-0 self-center animate-spin text-muted-foreground"
               data-od-id="thread-row-spinner"
@@ -232,11 +254,6 @@
                 {/if}
               </span>
             {/if}
-          </span>
-        {/if}
-        {#if item.parentTitle && !item.nested}
-          <span class="truncate text-[11px] text-muted-foreground">
-            Started by {item.parentTitle}
           </span>
         {/if}
         {#if showStatus}

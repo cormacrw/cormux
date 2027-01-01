@@ -30,11 +30,7 @@ class SwitcherStore {
   }
 
   /** Opens the switcher on the first press, then moves the selection on each one after. */
-  step(
-    by: 1 | -1,
-    current: Place | null,
-    input: { workspaceIds: string[]; sprintAvailable: boolean },
-  ) {
+  step(by: 1 | -1, current: Place | null, input: { workspaceIds: string[] }) {
     if (!this.open) {
       const list = switcherPlaces(this.history, input)
       if (!list.length) return

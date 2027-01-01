@@ -3,7 +3,7 @@ import type {
   PlanStepStatus,
   TimelineStep,
   ToolCallStatus,
-  ThreadReport,
+  Wakeup,
   ToolRole,
 } from '$lib/ipc/bindings'
 import type { RunSummary } from './reply/blocks/run'
@@ -54,10 +54,10 @@ export type TimelineItem =
       queued?: true
     }
   | {
-      /** What the thread's sub-threads reported to it, which its next turn starts on. */
-      kind: 'reports'
+      /** The timers and watches that went off for the thread, which its next turn starts on. */
+      kind: 'wakeups'
       id: string
-      reports: ThreadReport[]
+      wakeups: Wakeup[]
       seq: number
       atMs: number
     }

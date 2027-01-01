@@ -12,7 +12,6 @@ use crate::error::Result;
 use crate::github::PrRow;
 use crate::harness_config::{RepoRunCommand, WorkspaceRunCommand};
 use crate::metrics::MemorySample;
-use crate::scratch::ScratchRow;
 use crate::settings::Settings;
 use crate::state::AppState;
 use crate::store::types::{RepoRecord, ThreadRow, WorkspaceRow};
@@ -27,7 +26,6 @@ pub struct PersistedSnapshot {
     pub workspaces: Vec<WorkspaceRow>,
     pub threads: Vec<ThreadRow>,
     /// Newest first.
-    pub scratches: Vec<ScratchRow>,
     /// When each thread last moved; threads that never have are left out.
     pub thread_activity: Vec<ThreadActivityRow>,
     pub approvals: Vec<ApprovalRow>,
@@ -36,6 +34,10 @@ pub struct PersistedSnapshot {
     pub pull_requests: Vec<PrRow>,
     /// The threads to delete once their branch's pull request is merged.
     pub delete_when_merged: Vec<String>,
+    /// The timers and watches live threads' agents are waiting on, soonest first.
+    pub scheduled: Vec<crate::schedule::ScheduledRow>,
+    /// The sidebar items put away until later that haven't come back yet, soonest first.
+    pub snoozes: Vec<crate::snooze::Snooze>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -51,8 +53,6 @@ pub struct Snapshot {
     /// True when the last PR sync was signed in to `gh`, or, before one has run, when an earlier
     /// sync's time is stored.
     pub github_auth_configured: bool,
-    /// True when a ClickUp API key is saved. Every ClickUp surface hides without one.
-    pub clickup_configured: bool,
     pub workspace_apps: Vec<WorkspaceAppRuntime>,
     /// The runner a phone connects to: whether it is listening, where, and who is paired.
     pub remote: crate::remote::RemoteStatus,
@@ -70,8 +70,6 @@ pub struct Snapshot {
     pub workspace_branch_locks: Vec<crate::workspaces::WorkspaceBranchLock>,
     /// Workspaces whose app Run can't start now, and why.
     pub workspace_run_blocks: Vec<crate::app::WorkspaceRunBlock>,
-    /// Workspaces whose branch can't open a pull request now, and why.
-    pub workspace_create_pr_blocks: Vec<crate::github::WorkspaceCreatePrBlock>,
     /// Each live workspace's own thread, for those with one.
     pub workspace_own_threads: Vec<WorkspaceOwnThread>,
     /// The live workspaces that need the user, by `workspaces::needs_attention`.
@@ -144,6 +142,7 @@ fn needing_attention(
             .find(|thread| thread.id == thread_id)
             .map(|thread| thread.status)
     };
+    let scheduled = crate::schedule::waiting_workspaces(&persisted.scheduled, own);
     workspaces
         .iter()
         .filter(|workspace| {
@@ -155,7 +154,8 @@ fn needing_attention(
                 .iter()
                 .find(|row| row.workspace_id == workspace.id)
                 .map_or(0, |row| row.count as usize);
-            crate::workspaces::needs_attention(workspace, own_status, waiting)
+            let scheduled = scheduled.contains_key(&workspace.id);
+            crate::workspaces::needs_attention(workspace, own_status, waiting, scheduled)
         })
         .map(|workspace| workspace.id.clone())
         .collect()
@@ -167,12 +167,13 @@ fn persisted(store: &crate::store::Store) -> Result<PersistedSnapshot> {
             repos: crate::store::repos_in(conn)?,
             workspaces: crate::store::live_workspaces_in(conn)?,
             threads: crate::store::workspace_threads_in(conn)?,
-            scratches: crate::scratch::all(conn)?,
             thread_activity: crate::transcript::activity_in(conn)?,
             approvals: crate::approvals::visible_in(conn)?,
             entities: crate::entities::visible(conn)?,
             pull_requests: crate::github::pull_requests_in(conn)?,
             delete_when_merged: crate::merge_cleanup::live_in(conn)?,
+            scheduled: crate::schedule::live_in(conn)?,
+            snoozes: crate::snooze::live_in(conn)?,
         })
     })
 }
@@ -205,10 +206,6 @@ pub async fn build(state: &AppState) -> Result<Snapshot> {
     let own = crate::store::types::own_threads(&persisted.threads);
     let workspace_own_threads = own_threads(&own);
     let workspace_run_blocks = crate::app::run_blocks(&workspaces, &workspace_run_commands);
-    let workspace_create_pr_blocks =
-        crate::github::create_pr_blocks(&persisted.workspaces, &persisted.pull_requests, |row| {
-            state.stacks.pr(&row.id, &row.branch)
-        });
     let workspace_pending_approvals = pending_approvals(&persisted);
     let workspaces_needing_attention = needing_attention(
         &workspaces,
@@ -226,7 +223,6 @@ pub async fn build(state: &AppState) -> Result<Snapshot> {
         workspace_git,
         memory: state.metrics.latest(),
         github_auth_configured: state.pr_sync.auth_configured(state),
-        clickup_configured: state.clickup.is_configured(),
         workspace_apps: state.apps.snapshot(),
         remote,
         repo_run_commands,
@@ -236,7 +232,6 @@ pub async fn build(state: &AppState) -> Result<Snapshot> {
         repo_thumbnails,
         workspace_branch_locks,
         workspace_run_blocks,
-        workspace_create_pr_blocks,
         workspace_own_threads,
         workspaces_needing_attention,
         workspace_pending_approvals,

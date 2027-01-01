@@ -40,10 +40,9 @@ struct SnapshotSettings: Decodable {
     var remoteKeepAwake: Bool = true
     var defaultEngine: String = "claude"
     var defaultRepo: String = ""
-    var bangs: [Bang] = []
 
     enum CodingKeys: String, CodingKey {
-        case remoteBatteryFloor, remoteKeepAwake, defaultEngine, defaultRepo, bangs
+        case remoteBatteryFloor, remoteKeepAwake, defaultEngine, defaultRepo
     }
 
     init() {}
@@ -54,14 +53,7 @@ struct SnapshotSettings: Decodable {
         remoteKeepAwake = c.value(.remoteKeepAwake, or: true)
         defaultEngine = c.value(.defaultEngine, or: "claude")
         defaultRepo = c.value(.defaultRepo, or: "")
-        bangs = c.lossy(Bang.self, .bangs)
     }
-}
-
-struct Bang: Decodable, Identifiable, Equatable {
-    var id: String
-    var name: String
-    var prompt: String
 }
 
 struct PersistedSnapshot: Decodable {

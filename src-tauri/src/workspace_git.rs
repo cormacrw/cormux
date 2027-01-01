@@ -287,7 +287,7 @@ pub async fn add_worktree(state: &AppState, workspace: &WorkspaceRecord) -> Resu
             .worktree_add_detached(&repo, &worktree, &workspace.branch)
             .await?;
     } else {
-        let start = state.git.latest_base(&repo, &workspace.base).await?;
+        let start = state.git.new_branch_base(&repo, &workspace.base).await?;
         state
             .git
             .worktree_add(&repo, &worktree, &workspace.branch, &start)

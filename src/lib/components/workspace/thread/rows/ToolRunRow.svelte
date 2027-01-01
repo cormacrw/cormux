@@ -42,15 +42,14 @@
         data-od-id="files-touched"
       >
         {#each edited as path (path)}
-          {@const file = ctx.workspace?.diffFile(path)}
+          {@const file = ctx.workspace.diffFile(path)}
           <li>
             <button
               type="button"
               class="file-ref"
               title={path}
               aria-label="View diff for {path}"
-              disabled={!ctx.workspace}
-              onclick={() => ctx.workspace?.revealFile(path)}
+              onclick={() => ctx.workspace.revealFile(path)}
             >
               {basename(path)}
               {#if file}

@@ -23,10 +23,10 @@ Harness is keyboard-first. A user supervising several workspaces needs to jump b
 
 An empty query lists only two groups, so the palette opens on where you're likely to go:
 
-1. **Recent threads**: the three workspaces with the latest activity, the same ones `⌘U` steps through in turn (the one you're on, snoozed threads and read-only scratches left out).
-2. **Actions**: the core actions only: New thread, Go to sprint (once ClickUp is set up) and Open settings.
+1. **Recent threads**: the three workspaces with the latest activity, the same ones `⌘U` steps through in turn (the one you're on and snoozed threads left out).
+2. **Actions**: the core actions only: New thread and Open settings.
 
-Everything below (settings shortcuts, repos, bangs, scratches, app and git commands, the other workspaces) is still there, but only shows up once a query matches it.
+Everything below (settings shortcuts, repos, app and git commands, the other workspaces) is still there, but only shows up once a query matches it.
 
 ## Commands
 
@@ -37,14 +37,13 @@ Commands are rebuilt every time the palette renders, so they always reflect curr
 | Label | Icon | Key hint | Effect |
 | --- | --- | --- | --- |
 | New workspace | plus | `⌘N` | Opens the New workspace dialog. |
-| Go to Homebase | layers | | Shows Homebase. |
 | Open settings | sliders | | Shows Settings. |
 | Enable reduced motion / Disable reduced motion | sliders | | Toggles the Reduce motion setting. Label flips with the current value. |
 
 ### Workspaces (one per workspace)
 
 - Label: `Open <workspace name>`.
-- Meta: the same status text as the Homebase card: `2 agents working`, `Idle` or `Needs Attention`. When the workspace's branch has a pull request (the one its sidebar row shows), its number comes first: `PR #482 · Needs Attention`.
+- Meta: the workspace's status text: `2 agents working`, `Idle` or `Needs Attention`. When the workspace's branch has a pull request (the one its sidebar row shows), its number comes first: `PR #482 · Needs Attention`.
 - Effect: opens the workspace on its first thread.
 
 ### App (one or two per workspace that has finished provisioning)
@@ -81,30 +80,27 @@ Run and Restart first open the workspace, then perform the action. Stop acts wit
 | --- | --- | --- |
 | `⌘K` / `Ctrl+K` | Anywhere | Open or close the command palette. |
 | `⌘N` / `Ctrl+N` | Anywhere | Open the New workspace dialog. |
-| `⌘S` / `Ctrl+S` | Anywhere | Open the New scratch dialog. |
 | `⇧⌘N` / `Ctrl+Shift+N` | Workspace view, no dialog open | Start a new thread in the workspace. |
-| `⇧⌘]` / `⇧⌘[` | Workspace view, no dialog open | Go to the next or previous tab (threads, Plan, Git, Output), wrapping around. |
-| `⇧⌘P` / `Ctrl+Shift+P` | A Claude thread on screen, no dialog open | Switch plan mode on or off (see [27](27-plan-mode.md)). |
-| `⌘H` / `Ctrl+H` | Anywhere but a dialog | Go to Homebase. Replaces the macOS Hide shortcut; **Hide Cormux** stays in the app menu without one. |
+| `⇧⌘]` / `⇧⌘[` | Workspace view, no dialog open | Go to the next or previous tab (threads, Git, Output), wrapping around. |
 | `⌘1`–`⌘9` / `Ctrl+1`–`Ctrl+9` | Anywhere but a dialog | Open the Nth workspace in sidebar order. No-op if there isn't one. |
 | `Ctrl+Tab` / `Ctrl+⇧Tab` | Anywhere but a dialog | Switch between workspaces and the main pages, most recent first (see below). |
 | `⌘G` / `Ctrl+G` | Workspace view, no dialog open | Open the Git tab (stack and diff). |
-| `⌘F` / `Ctrl+F` | A workspace thread or scratch on screen, no dialog open | Find in the conversation (see [11](11-agent-conversation.md#find-in-conversation)). |
+| `⌘F` / `Ctrl+F` | A workspace thread on screen, no dialog open | Find in the conversation (see [11](11-agent-conversation.md#find-in-conversation)). |
 | `Ctrl+\`` | Workspace view, no dialog open | Toggle between the Output tab and the tab you came from. |
 | `Esc` | A popover is open | Close the popover and return focus to its trigger. |
 | `←` `→` `Home` `End` | Focus on a workspace tab | Move between thread and Output tabs. |
 | `↵` / `⇧↵` | Composer | Send / new line. |
 | `⌘↵` / `Ctrl+↵` | A thread on screen | Jump to the composer. |
 | `Esc` | A thread whose agent is working, nothing else open | Stop the agent. |
-| `⌘↵` / `Ctrl+↵` | New workspace Initial Prompt, Create PR reason | Submit the form. |
+| `⌘↵` / `Ctrl+↵` | New workspace Initial Prompt | Submit the form. |
 
 ## Switching places (Ctrl+Tab)
 
-Works like the macOS app switcher, over workspaces and the main pages (Homebase, TODOs, and Sprint once ClickUp is set up).
+Works like the macOS app switcher, over workspaces and the New thread page.
 
 - A quick `Ctrl+Tab` goes straight back to the previous place; another flips back again.
 - Holding `Ctrl` shows a list (`place-switcher`) after a moment: places visited, most recent first, then any not visited yet (workspaces in sidebar order, then pages). A workspace shows its status dot, name, branch and repo; a page its sidebar icon. Each `Tab` moves down, `⇧Tab` up, wrapping around. Letting go of `Ctrl`, or `↵`, goes to the highlighted place; clicking one goes there too. `Esc`, or switching to another app, closes it without moving.
-- From a page it doesn't list (Settings, a scratch, a repo), the first press highlights the most recent place.
+- From a page it doesn't list (Settings, a repo), the first press highlights the most recent place.
 - Coming back to a workspace opens the thread that was showing when you left.
 - The highlighted place is announced to screen readers as it changes.
 
@@ -126,7 +122,7 @@ Nothing beyond what the underlying actions simulate.
 
 ## Known gaps and open questions
 
-- No commands for: Create PR, Rebase, Teardown, New thread, Switch branch, open a specific thread, or jump to a Settings section.
+- No commands for: Rebase, Teardown, New thread, Switch branch, open a specific thread, or jump to a Settings section.
 - No search across thread content, files or PRs. Decide whether the palette should become a real search.
 - No fuzzy matching or ranking; results are in fixed group order.
 - `⌘N` is also the browser's "new window" shortcut; in a real desktop shell this is fine, but in a browser build it will conflict.

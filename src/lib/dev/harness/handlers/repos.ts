@@ -24,6 +24,14 @@ export function repoHandlers({ db, emitStateChanged }: HarnessRuntime) {
       emitStateChanged(CHANGE.state)
       return null
     },
+    set_repo_copy_paths: ({ input }: Input<'set_repo_copy_paths'>) => {
+      const repo = findRepo(input.repoId)
+      if (repo) repo.copyPaths = input.copyPaths
+      emitStateChanged(CHANGE.state)
+      return null
+    },
+    // What a JavaScript and Rust repo's checkout usually ignores.
+    suggest_repo_copy_paths: () => ['node_modules', 'src-tauri/target'],
     set_repo_single_instance: ({
       input,
     }: Input<'set_repo_single_instance'>) => {

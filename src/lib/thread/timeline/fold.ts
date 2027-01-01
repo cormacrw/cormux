@@ -67,6 +67,27 @@ function joinsRun(step: TimelineStep): boolean {
 const summarizedRun = memoByText(summarizeRun)
 
 type ToolCallEvent = Extract<TranscriptEvent, { type: 'toolCall' }>
+
+/**
+ * Cormux's own tools for other threads and for links. What they do shows in the References
+ * panel, so the conversation doesn't draw the call as well.
+ */
+const REFERENCE_ACTIONS = new Set([
+  'create thread',
+  'list threads',
+  'get thread',
+  'read thread',
+  'send to thread',
+  'attach entity',
+])
+
+function showsAsReference({ role }: ToolCallEvent): boolean {
+  return (
+    role.kind === 'mcp' &&
+    role.server.toLowerCase() === 'cormux' &&
+    REFERENCE_ACTIONS.has(role.action.toLowerCase())
+  )
+}
 type TimelineEvent = FoldInput['events'][number] & { output?: string }
 
 function toolStep(
@@ -155,6 +176,8 @@ export type FoldState = {
   sealMessage: boolean
   // Set when the user sends the prompt; cleared when that turn ends.
   runStartedAt: number
+  // How many items there were when sub-threads' reports last started a turn.
+  reportsAt: number
   /**
    * Messages sent mid-turn that the agent hasn't read yet, by seq in the order sent. Each goes
    * into the timeline where `promptsLanded` says the agent took it in; until then the timeline
@@ -181,6 +204,7 @@ export function foldState(
     autoApproved,
     sealMessage,
     runStartedAt: 0,
+    reportsAt: 0,
     pending,
   }
 }
@@ -277,12 +301,21 @@ function foldEvent(
     case 'threadReports': {
       flushRun(run, items, state.runSeq)
       landPending(state, atMs)
-      // The thread's next turn starts on them, as it does on a message from the user.
+      // The thread's next turn starts on them, as it does on a message from the user. They draw
+      // nothing: the sub-thread is in the References panel, and the agent says what came back.
+      if (!state.runStartedAt && atMs) state.runStartedAt = atMs
+      state.reportsAt = items.length
+      state.sealMessage = true
+      break
+    }
+    case 'wakeups': {
+      flushRun(run, items, state.runSeq)
+      landPending(state, atMs)
       if (!state.runStartedAt && atMs) state.runStartedAt = atMs
       items.push({
-        kind: 'reports',
-        id: `reports-${seq}`,
-        reports: event.reports,
+        kind: 'wakeups',
+        id: `wakeups-${seq}`,
+        wakeups: event.wakeups,
         seq,
         atMs,
       })
@@ -320,6 +353,10 @@ function foldEvent(
     case 'toolCall': {
       // A question or a plan asking to start shows as its approval card instead.
       if (event.hidden) break
+      if (showsAsReference(event)) {
+        state.autoApproved = false
+        break
+      }
       if (!run.length) state.runSeq = seq
       const step = toolStep(event, seq, atMs, output, state.autoApproved)
       state.autoApproved = false
@@ -340,8 +377,11 @@ function foldEvent(
       const steps = event.entries.map((entry) => entry.content)
       const statuses = event.entries.map((entry) => entry.status)
       // An agent re-sends its list as it works: that ticks the turn's plan off, not a new one.
-      const lastUser = items.findLastIndex(
-        (row) => row.kind === 'user' || row.kind === 'reports',
+      const lastUser = Math.max(
+        items.findLastIndex(
+          (row) => row.kind === 'user' || row.kind === 'wakeups',
+        ),
+        state.reportsAt - 1,
       )
       const current = items.findLastIndex((row) => row.kind === 'plan')
       const plan = current > lastUser ? items[current] : undefined

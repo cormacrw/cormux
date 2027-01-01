@@ -755,10 +755,17 @@ impl Session {
                 if allowed {
                     self.call_host(id, name, arguments, replied);
                 } else {
+                    // A host tool that runs a command (`watch`) names it on the card.
                     let tool = map::tool_use(
                         &json!({ "type": "dynamicToolCall", "tool": name }),
                         &self.host_server(),
-                    );
+                    )
+                    .map(|mut tool| {
+                        if let Some(command) = arguments.get("command").and_then(Value::as_str) {
+                            tool.locations = vec![command.to_string()];
+                        }
+                        tool
+                    });
                     let call = text("callId").map(str::to_string);
                     let waiting = Waiting::HostTool { name, arguments };
                     if let Some(tool) = tool {
