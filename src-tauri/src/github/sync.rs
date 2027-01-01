@@ -75,7 +75,17 @@ impl PrSyncScheduler {
     /// Syncs and tells the window when the list changed. A call while one is running waits for
     /// it instead of asking GitHub again.
     pub async fn sync_app(&self, state: &AppState) -> Result<()> {
-        let Some(changed) = self.syncing.run(self.tick(state)).await else {
+        Self::told(state, self.syncing.run(self.tick(state)).await)
+    }
+
+    /// Syncs after a change to what's synced (a repo added or removed), so a sync that read the
+    /// repos before it can't stand in. Callers during a sync share one after it.
+    pub async fn resync_app(&self, state: &AppState) -> Result<()> {
+        Self::told(state, self.syncing.run_after(self.tick(state)).await)
+    }
+
+    fn told(state: &AppState, ran: Option<Result<bool>>) -> Result<()> {
+        let Some(changed) = ran else {
             return Ok(());
         };
         if !changed? {
