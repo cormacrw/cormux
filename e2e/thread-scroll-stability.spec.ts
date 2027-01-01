@@ -113,3 +113,72 @@ test('activity in other threads leaves the open thread’s DOM alone', async ({
   ).toBe(0)
   expect(errors).toEqual([])
 })
+
+/** `turns` questions and answers in `threadId`, each answer `lines` lines tall. */
+function turnsIn(threadId: string, turns: number, lines: number) {
+  const rows = []
+  let seq = 1
+  const row = (role: string, text: string) => ({
+    id: (threadId === 'th-lead' ? 20_000 : 40_000) + seq,
+    threadId,
+    seq: seq++,
+    kind: 'message',
+    payload: JSON.stringify({ type: 'messageChunk', role, text }),
+    createdAt: '2026-09-29 12:00:00',
+  })
+  for (let i = 0; i < turns; i++) {
+    rows.push(row('user', `Question ${i}`))
+    const body = Array.from({ length: lines }, (_, l) => `Line ${l}.`)
+    rows.push(row('agent', `Answer ${i}\n\n${body.join('\n\n')}`))
+  }
+  return rows
+}
+
+const timelineHeight = (page: Page) =>
+  page.evaluate(
+    () =>
+      (document.querySelector('#timeline > div') as HTMLElement).offsetHeight,
+  )
+
+async function openBilling(page: Page) {
+  await page.getByRole('button', { name: /^Billing fix,/ }).click()
+  await expect(page.getByText('Short 199', { exact: true })).toBeInViewport()
+  await page.waitForTimeout(300)
+}
+
+test('a thread doesn’t take the row heights another thread measured', async ({
+  page,
+}) => {
+  test.setTimeout(60_000)
+  // Both threads' rows are keyed by their seq, so the same keys in both: the Lead's answers are
+  // tall and Billing's short.
+  const billing = turnsIn('th-billing', 200, 1).map((row) => ({
+    ...row,
+    payload: row.payload.replace('Answer', 'Short'),
+  }))
+  await setScenario(page, {
+    secondWorkspace: true,
+    timeline: [...turnsIn('th-lead', 200, 12), ...billing],
+  })
+  await page.goto('/')
+  await openBilling(page)
+  const fresh = await timelineHeight(page)
+
+  await page.reload()
+  await page.getByRole('button', { name: /^OAuth login,/ }).click()
+  await expect(page.getByText('Answer 199', { exact: true })).toBeInViewport()
+  // Draw, and so measure, the Lead's rows all the way up. A wheel first, as scrolling from code
+  // doesn't unpin the thread from its end.
+  await page.locator('#thread-scroll').hover()
+  await page.mouse.wheel(0, -300)
+  await page.evaluate(async () => {
+    const scroller = document.getElementById('thread-scroll')!
+    for (let i = 0; i < 400 && scroller.scrollTop > 0; i++) {
+      scroller.scrollTop -= scroller.clientHeight
+      await new Promise((done) => requestAnimationFrame(() => done(null)))
+      await new Promise((done) => requestAnimationFrame(() => done(null)))
+    }
+  })
+  await openBilling(page)
+  expect(Math.abs((await timelineHeight(page)) - fresh)).toBeLessThan(50)
+})

@@ -291,10 +291,12 @@
   })
 
   // Keyed by row, not position: loading older messages shifts every index, and by position
-  // each row would inherit another's measured height and jump as it re-measured.
+  // each row would inherit another's measured height and jump as it re-measured. The thread is
+  // in the key too: the list outlives a switch to another thread, whose `reply-<seq>` keys repeat
+  // this one's, and its rows drew at this thread's heights until they re-measured.
   const rowKeyAt = (index: number) => {
     const row = rows[index]
-    return row ? rowKey(row) : index
+    return row ? `${threadId}:${rowKey(row)}` : index
   }
   const estimateAt = (index: number) => estimateRowHeight(rows[index])
 
