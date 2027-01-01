@@ -16,6 +16,9 @@ pub struct RepoRecord {
     pub run_command: Option<String>,
     /// Running the app in one workspace stops it in the repo's other workspaces.
     pub single_instance: bool,
+    /// The file in the media folder the repo shows as its thumbnail, picked in Settings; `None`
+    /// shows its letter badge. A paired phone loads it from `/v1/media/<thumbnail>`.
+    pub thumbnail: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]

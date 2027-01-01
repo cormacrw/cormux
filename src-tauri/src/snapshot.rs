@@ -64,6 +64,8 @@ pub struct Snapshot {
     pub workspace_run_commands: Vec<WorkspaceRunCommand>,
     /// Repos Remove would refuse now, and why.
     pub repo_removal_blocks: Vec<crate::repos::RepoRemovalBlock>,
+    /// The file each repo with a thumbnail shows, for the webview's asset protocol.
+    pub repo_thumbnails: Vec<crate::repos::thumbnail::RepoThumbnail>,
     /// Workspaces whose branch can't be switched now, and why.
     pub workspace_branch_locks: Vec<crate::workspaces::WorkspaceBranchLock>,
     /// Workspaces whose app Run can't start now, and why.
@@ -196,6 +198,7 @@ pub async fn build(state: &AppState) -> Result<Snapshot> {
     let repo_run_commands = crate::harness_config::repo_run_commands(&persisted.repos);
     let repo_committed_setups = crate::harness_config::committed_setups(&persisted.repos);
     let repo_removal_blocks = crate::repos::removal_blocks(&persisted.repos, &persisted.workspaces);
+    let repo_thumbnails = crate::repos::thumbnail::paths(&state.data_dir.media(), &persisted.repos);
     let workspace_run_commands =
         crate::harness_config::workspace_run_commands(&persisted.workspaces, &repo_run_commands);
     let workspace_branch_locks = crate::workspaces::branch_locks(&workspaces, &persisted.threads);
@@ -230,6 +233,7 @@ pub async fn build(state: &AppState) -> Result<Snapshot> {
         repo_committed_setups,
         workspace_run_commands,
         repo_removal_blocks,
+        repo_thumbnails,
         workspace_branch_locks,
         workspace_run_blocks,
         workspace_create_pr_blocks,

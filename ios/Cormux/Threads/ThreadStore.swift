@@ -269,6 +269,20 @@ actor MediaResolver {
         return value
     }
 
+    /// The bytes of a file the runner names directly, such as a repo's thumbnail, fetched once
+    /// per runner. A thumbnail's name changes with every pick, so a kept copy is never stale.
+    func fileData(name: String, api: RunnerAPI) async -> Data? {
+        guard !name.isEmpty, !name.hasPrefix("."), !name.contains("/") else { return nil }
+        let path = "/v1/media/\(RunnerAPI.segment(name))"
+        let key = "\(api.endpoint.host)\u{0}\(path)"
+        if let task = images[key] { return await task.value }
+        let task = Task<Data?, Never> { try? await api.mediaData(path: path) }
+        images[key] = task
+        let value = await task.value
+        if value == nil { images[key] = nil }
+        return value
+    }
+
     /// The bytes of a `data:<mime>;base64,<…>` URL.
     static func dataURL(_ url: String) -> Data? {
         guard url.hasPrefix("data:"), let comma = url.firstIndex(of: ","),

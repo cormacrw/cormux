@@ -16,6 +16,8 @@ struct ThreadSummary: Identifiable, Equatable {
     var title: String
     var repoId: String
     var repoName: String
+    /// The repo's thumbnail in the Mac's media folder; nil shows its letter badge.
+    var repoThumbnail: String? = nil
     var branch: String
     var engine: String
     var status: ThreadStatus
@@ -150,6 +152,7 @@ struct HomeModel: Equatable {
         let persisted = snapshot.persisted
         let live = Dictionary(keepingFirst: snapshot.workspaces.map { ($0.id, $0) })
         let repoNames = Dictionary(keepingFirst: persisted.repos.map { ($0.id, $0.name) })
+        let repoThumbnails = Dictionary(keepingFirst: persisted.repos.compactMap { repo in repo.thumbnail.map { (repo.id, $0) } })
         let needing = Set(snapshot.workspacesNeedingAttention)
         let ownThread = Dictionary(keepingFirst: snapshot.workspaceOwnThreads.map { ($0.workspaceId, $0.threadId) })
         let activity = Dictionary(keepingFirst: persisted.threadActivity.map { ($0.threadId, $0.atMs) })
@@ -186,6 +189,7 @@ struct HomeModel: Equatable {
                 title: title,
                 repoId: workspace.repoId,
                 repoName: repoNames[workspace.repoId] ?? workspace.repoId,
+                repoThumbnail: repoThumbnails[workspace.repoId],
                 branch: workspace.branch,
                 engine: thread.engine,
                 status: thread.status,

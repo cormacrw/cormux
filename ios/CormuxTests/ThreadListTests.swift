@@ -8,9 +8,12 @@ final class ThreadListTests: XCTestCase {
         needing: [String],
         pending: [(id: String, thread: String, question: Bool)] = [],
         lifecycles: [String: String] = [:],
-        deleteWhenMerged: [String]? = nil
+        deleteWhenMerged: [String]? = nil,
+        repoThumbnail: String? = nil
     ) throws -> Snapshot {
         let workspaces = Set(threads.map(\.workspace)).sorted()
+        var repo: [String: Any] = ["id": "r1", "name": "atlas-web", "defaultBranch": "main"]
+        if let repoThumbnail { repo["thumbnail"] = repoThumbnail }
         func json(_ value: Any) -> String {
             String(decoding: try! JSONSerialization.data(withJSONObject: value), as: UTF8.self)
         }
@@ -25,7 +28,7 @@ final class ThreadListTests: XCTestCase {
             "workspacesNeedingAttention": needing,
             "workspacePendingApprovals": [],
             "persisted": [
-                "repos": [["id": "r1", "name": "atlas-web", "defaultBranch": "main"]],
+                "repos": [repo],
                 "workspaces": workspaces.map { ["id": $0, "repoId": "r1", "name": "Name \($0)", "branch": "b/\($0)", "createdAtMs": 1] },
                 "threads": threads.map { ["id": $0.id, "workspaceId": $0.workspace, "title": "Lead", "engine": "claude", "status": $0.status, "retired": false] },
                 "threadActivity": threads.compactMap { thread in thread.at.map { ["threadId": thread.id, "atMs": $0] } },
@@ -54,6 +57,20 @@ final class ThreadListTests: XCTestCase {
         // A Mac from before the feature sends no list: nothing reads as ticked.
         let older = HomeModel(snapshot: try snapshot(threads: [("t", "w1", "idle", 1)], needing: []))
         XCTAssertEqual(older.thread("t")?.deleteWhenMerged, false)
+    }
+
+    func testARepoThumbnailPickedOnTheMacReachesItsThreads() throws {
+        let home = HomeModel(snapshot: try snapshot(
+            threads: [("t", "w1", "idle", 1)],
+            needing: [],
+            repoThumbnail: "repo-thumbnail-00ab.png"
+        ))
+        XCTAssertEqual(home.thread("t")?.repoThumbnail, "repo-thumbnail-00ab.png")
+        XCTAssertEqual(home.repos.first?.thumbnail, "repo-thumbnail-00ab.png")
+
+        // A Mac from before the feature, or a repo without one, shows the letter.
+        let plain = HomeModel(snapshot: try snapshot(threads: [("t", "w1", "idle", 1)], needing: []))
+        XCTAssertNil(plain.thread("t")?.repoThumbnail)
     }
 
     func testWaitingComesFirstMostRecentFirst() throws {

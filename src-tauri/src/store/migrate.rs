@@ -98,7 +98,8 @@ const MIGRATIONS: &[Migration] = migrations![
     "038_thread_started_by",
     "040_delete_when_merged",
     "041_usage_events",
-    "042_no_code_review",
+    "042_repo_thumbnail",
+    "043_no_code_review",
 ];
 
 fn create_ledger(conn: &Connection) -> Result<()> {
@@ -500,7 +501,7 @@ mod tests {
         assert_eq!(
             workspace("review"),
             ("develop".into(), "lead".into(), "idle".into()),
-            "042 made review workspaces Lead ones"
+            "043 made review workspaces Lead ones"
         );
         assert_eq!(
             workspace("other"),
@@ -826,7 +827,7 @@ mod tests {
 
     #[test]
     fn code_reviews_data_goes_and_its_workspaces_stay_as_leads() {
-        let conn = migrated_before(42);
+        let conn = migrated_before(43);
         conn.execute_batch(
             "INSERT INTO repos (id, path, name) VALUES ('r', '/tmp/r', 'r');
              INSERT INTO workspaces (id, repo_id, name, branch, worktree_path, status, kind)

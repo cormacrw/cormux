@@ -74,6 +74,7 @@ commands.allow = [
   "set_repo_single_instance",
   "set_repo_setup_commands",
   "set_repo_default_branch",
+  "set_repo_thumbnail",
   "get_repo_git",
   "add_repo",
   "remove_repo",

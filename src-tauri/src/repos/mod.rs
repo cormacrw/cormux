@@ -2,6 +2,7 @@
 
 pub mod commands;
 mod store;
+pub mod thumbnail;
 
 use std::path::Path;
 
@@ -380,6 +381,7 @@ pub async fn add(state: &AppState, input: AddRepoInput) -> Result<RepoRecord> {
         setup_commands,
         run_command,
         single_instance: false,
+        thumbnail: None,
     };
     state.store.upsert_repo(&record)?;
     state.out.repo_git_moved();
@@ -441,6 +443,9 @@ pub async fn remove(state: &AppState, input: RemoveRepoInput) -> Result<()> {
     }
 
     state.store.delete_repo(&repo.id)?;
+    if let Some(name) = &repo.thumbnail {
+        thumbnail::discard(&state.data_dir.media(), name, &state.store.repos()?);
+    }
     state.out.changed();
 
     state.out.toast_parts(
@@ -655,6 +660,7 @@ mod tests {
                 setup_commands: String::new(),
                 run_command: None,
                 single_instance: false,
+                thumbnail: None,
             })
             .unwrap();
     }
