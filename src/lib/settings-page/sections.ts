@@ -12,6 +12,7 @@ import PromptsSettings from '$lib/settings/components/PromptsSettings.svelte'
 import RemoteSettings from '$lib/remote/RemoteSettings.svelte'
 import ReposSettings from '$lib/settings/components/ReposSettings.svelte'
 import ShortcutsSettings from '$lib/settings/components/ShortcutsSettings.svelte'
+import UsageLogSettings from '$lib/usage/UsageLogSettings.svelte'
 
 type SettingsSection = {
   id: SettingsSectionId
@@ -94,6 +95,14 @@ export const SETTINGS_SECTIONS = [
       'Reach this Mac from the Cormux phone app, over your Tailscale network.',
     component: RemoteSettings,
     odId: 'settings-remote-section',
+  },
+  {
+    id: 'usage',
+    label: 'Usage',
+    description:
+      'A log of how you use Cormux on this Mac, kept here for you to export.',
+    component: UsageLogSettings,
+    odId: 'settings-usage-section',
   },
   {
     id: 'shortcuts',
