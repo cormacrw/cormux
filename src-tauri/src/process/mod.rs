@@ -4,7 +4,7 @@
 
 mod session;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -46,6 +46,10 @@ pub struct ProcessSupervisor {
     /// Per workspace, woken on each new line of its log, so a workspace's Output stream isn't
     /// woken by every other one's.
     activity: Arc<Mutex<HashMap<String, Arc<Notify>>>>,
+    /// Log file names opened this run. Opening one for append leaves its modified time alone,
+    /// so a workspace's log from an earlier run, opened again before the sweep gets to it,
+    /// would look stale; the sweep skips these.
+    opened_logs: Arc<Mutex<HashSet<String>>>,
 }
 
 /// One line of a workspace's log: what a command printed, or what Cormux says about the run.
@@ -162,10 +166,18 @@ pub enum Exit {
 }
 
 fn log_path(name: &str) -> PathBuf {
-    std::env::temp_dir().join(format!("{LOG_FILE_PREFIX}{name}.log"))
+    std::env::temp_dir().join(log_file_name(name))
 }
 
-fn open_log(name: &str) -> Result<File> {
+fn log_file_name(name: &str) -> String {
+    format!("{LOG_FILE_PREFIX}{name}.log")
+}
+
+/// Opens `name`'s log, noting it in `opened` first, under the lock the sweep holds to remove a
+/// file, so the sweep never unlinks one this run has open.
+fn open_log(opened: &Mutex<HashSet<String>>, name: &str) -> Result<File> {
+    let mut opened = crate::sync::lock(opened);
+    opened.insert(log_file_name(name));
     OpenOptions::new()
         .create(true)
         .append(true)
@@ -180,6 +192,7 @@ impl ProcessSupervisor {
             sessions: Arc::new(Mutex::new(HashMap::new())),
             logs: Arc::new(Mutex::new(HashMap::new())),
             activity: Arc::default(),
+            opened_logs: Arc::default(),
         }
     }
 
@@ -195,16 +208,17 @@ impl ProcessSupervisor {
 
     /// Logs left by earlier runs; a live session's file stays open under it if it's a second app.
     /// Reads the whole temp folder, so it's kept off launch's main thread.
-    /// Only logs untouched since launch go: one this launch opened meanwhile is written to.
+    /// Only logs untouched since launch and not opened by this run go.
     pub fn remove_stale_logs_later(&self) {
         let launched = std::time::SystemTime::now();
+        let opened = self.opened_logs.clone();
         tauri::async_runtime::spawn_blocking(move || {
-            remove_stale_logs(&std::env::temp_dir(), launched);
+            remove_stale_logs(&std::env::temp_dir(), launched, &opened);
         });
     }
 }
 
-fn remove_stale_logs(dir: &Path, before: std::time::SystemTime) {
+fn remove_stale_logs(dir: &Path, before: std::time::SystemTime, opened: &Mutex<HashSet<String>>) {
     {
         let Ok(entries) = std::fs::read_dir(dir) else {
             return;
@@ -218,8 +232,11 @@ fn remove_stale_logs(dir: &Path, before: std::time::SystemTime) {
                     .and_then(|meta| meta.modified())
                     .is_ok_and(|modified| modified < before)
             };
-            if name.starts_with(LOG_FILE_PREFIX)
-                && name.ends_with(".log")
+            if !name.starts_with(LOG_FILE_PREFIX) || !name.ends_with(".log") {
+                continue;
+            }
+            let opened = crate::sync::lock(opened);
+            if !opened.contains(name.as_ref())
                 && stale()
                 && let Err(error) = std::fs::remove_file(entry.path())
             {
@@ -235,7 +252,7 @@ impl ProcessSupervisor {
         if let Some(lines) = logs.get(workspace_id) {
             return lines.clone();
         }
-        let file = open_log(workspace_id).unwrap_or_else(|error| {
+        let file = open_log(&self.opened_logs, workspace_id).unwrap_or_else(|error| {
             log::warn!("{error}; writing it nowhere");
             File::create("/dev/null").expect("/dev/null opens")
         });
@@ -341,7 +358,11 @@ impl ProcessSupervisor {
             .map_err(|error| Error::Process(error.to_string()))?;
 
         let forward = forward_to.map(|workspace_id| self.workspace_log(workspace_id));
-        let lines = Arc::new(Lines::new(open_log(&id.to_string())?, forward, None));
+        let lines = Arc::new(Lines::new(
+            open_log(&self.opened_logs, &id.to_string())?,
+            forward,
+            None,
+        ));
         let events = SessionEvents {
             state: lines.state.subscribe(),
         };
@@ -1221,9 +1242,35 @@ mod tests {
         std::thread::sleep(Duration::from_millis(20));
         let new = dir.path().join(format!("{LOG_FILE_PREFIX}new.log"));
         std::fs::write(&new, "x").unwrap();
-        remove_stale_logs(dir.path(), launched);
+        remove_stale_logs(dir.path(), launched, &Mutex::default());
         assert!(!old.exists());
         assert!(other.exists());
         assert!(new.exists(), "opened since launch, so kept");
+    }
+
+    /// Bug: a workspace's log keeps its name across runs, and opening it for append leaves its
+    /// modified time alone, so one reopened at launch (a session started, nothing printed yet)
+    /// looked stale to the sweep and was unlinked from under its writer.
+    #[test]
+    fn a_log_this_run_opened_survives_the_sweep() {
+        let proc = supervisor();
+        let id = format!("sweep-{}", uuid::Uuid::new_v4());
+        let dir = tempfile::tempdir().unwrap();
+        let earlier = dir.path().join(log_file_name(&id));
+        std::fs::write(&earlier, "from the last run\n").unwrap();
+        let hour_ago = std::time::SystemTime::now() - Duration::from_secs(3600);
+        File::options()
+            .write(true)
+            .open(&earlier)
+            .unwrap()
+            .set_modified(hour_ago)
+            .unwrap();
+        proc.workspace_log(&id);
+        let launched = std::time::SystemTime::now();
+
+        remove_stale_logs(dir.path(), launched, &proc.opened_logs);
+        let kept = earlier.exists();
+        let _ = std::fs::remove_file(log_path(&id));
+        assert!(kept, "opened this run, so kept");
     }
 }
