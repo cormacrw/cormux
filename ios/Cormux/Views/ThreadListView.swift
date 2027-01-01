@@ -247,7 +247,7 @@ struct ThreadListView: View {
             } label: {
                 Label("Approve", systemImage: "checkmark")
             }
-            .tint(theme.fill)
+            .tint(theme.swipeFill)
             Button {
                 denying = ApprovalTarget(row: row)
             } label: {
@@ -260,14 +260,14 @@ struct ThreadListView: View {
             } label: {
                 Label("Answer", systemImage: "questionmark.bubble")
             }
-            .tint(theme.fill)
+            .tint(theme.swipeFill)
         case .finished, .paused, .setupFailed:
             Button {
                 router.open(thread: thread.id)
             } label: {
                 Label("Reply", systemImage: "arrowshape.turn.up.left")
             }
-            .tint(theme.fill)
+            .tint(theme.swipeFill)
         case nil:
             Button {
                 Task {

@@ -313,7 +313,7 @@ private struct TimelineRow: View {
                     ReplyView(text: report.body, workdir: workdir)
                 }
                 .padding(14)
-                .background(theme.bubble, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .background(theme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             }
         }
     }
@@ -334,9 +334,10 @@ struct UserBubble: View {
             if !shown.isEmpty {
                 Text(shown)
                     .textSelection(.enabled)
+                    .foregroundStyle(theme.onFill)
                     .padding(.horizontal, 15)
                     .padding(.vertical, 10)
-                    .background(theme.bubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .background(theme.fill, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                     .frame(maxWidth: 320, alignment: .trailing)
                     .accessibilityLabel("You said: \(shown)")
             }

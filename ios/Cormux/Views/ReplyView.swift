@@ -37,7 +37,7 @@ struct ReplyView: View {
         })
     }
 
-    static func markdownTheme(_ theme: AppTheme, size: CGFloat) -> Theme {
+    static func markdownTheme(_ theme: Accent, size: CGFloat) -> Theme {
         Theme.gitHub
             .text {
                 FontSize(size)
