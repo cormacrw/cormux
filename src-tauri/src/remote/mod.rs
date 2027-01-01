@@ -122,6 +122,9 @@ struct Inner {
     wake: Arc<Notify>,
     power: Power,
     power_wake: Arc<Notify>,
+    /// Supervisor passes made, for tests to count.
+    #[cfg(test)]
+    passes: std::sync::atomic::AtomicUsize,
 }
 
 #[derive(Clone)]
@@ -211,6 +214,8 @@ impl Remote {
             wake: Arc::default(),
             power: Power::default(),
             power_wake: Arc::default(),
+            #[cfg(test)]
+            passes: std::sync::atomic::AtomicUsize::new(0),
         }))
     }
 
@@ -416,6 +421,8 @@ async fn supervise(state: AppState) {
     let router = server::router(state.clone());
     let (mut loopback, mut tailnet) = (None, None);
     loop {
+        #[cfg(test)]
+        state.remote.0.passes.fetch_add(1, Ordering::SeqCst);
         let settings = Settings::load(&state.store);
         let enabled = settings.remote_enabled;
         let address = if enabled { tailnet::address() } else { None };
@@ -442,6 +449,12 @@ async fn supervise(state: AppState) {
             *current = shown;
             moved
         });
+        // Off, nothing can change until Settings does, which wakes this; on, the tailnet
+        // address can come and go, so it's looked at again every few seconds.
+        if !enabled {
+            state.remote.0.wake.notified().await;
+            continue;
+        }
         tokio::select! {
             () = tokio::time::sleep(RECONCILE) => {}
             () = state.remote.0.wake.notified() => {}
@@ -457,6 +470,7 @@ pub fn start(state: &AppState) {
         move || {
             let settings = Settings::load(&store);
             crate::power::Wanted {
+                watch: settings.remote_enabled,
                 keep_awake: settings.remote_enabled && settings.remote_keep_awake,
                 floor: settings.remote_battery_floor,
             }
@@ -494,6 +508,23 @@ mod tests {
                 error: None,
             },
         );
+    }
+
+    /// Bug: with the runner off, the supervisor still read Settings every 5 seconds. Off, it now
+    /// waits for Settings to change.
+    #[tokio::test(start_paused = true)]
+    async fn the_supervisor_sleeps_while_the_runner_is_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, _recording) =
+            AppState::recorded(crate::paths::DataDir::new(dir.path().to_path_buf()));
+        let passes = |state: &AppState| state.remote.0.passes.load(Ordering::SeqCst);
+        tokio::spawn(supervise(state.clone()));
+        tokio::time::sleep(RECONCILE * 12).await;
+        assert_eq!(passes(&state), 1);
+
+        state.remote.settings_changed();
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        assert_eq!(passes(&state), 2, "a settings change looks again at once");
     }
 
     #[test]
