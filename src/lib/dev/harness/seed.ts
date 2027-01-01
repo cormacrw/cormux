@@ -65,13 +65,6 @@ function seedReviewFindings(
         'This is a review workspace; its Reviewer already reviews the PR.',
     },
   ]
-  db.snapshot.workspaceCreatePrBlocks = [
-    {
-      workspaceId: WORKSPACE_ID,
-      reason:
-        'A review workspace submits a review rather than opening a pull request.',
-    },
-  ]
   persisted.reviews = [
     { workspaceId: WORKSPACE_ID, status: 'ready', submitted: false },
   ]
@@ -198,13 +191,5 @@ export function seedFixtures(db: HarnessDb, scenario: HarnessScenario) {
     })
   }
   if (scenario.remote) Object.assign(db.runner, scenario.remote)
-  if (scenario.clickup) {
-    snapshot.clickupConfigured = true
-    Object.assign(snapshot.settings, {
-      clickupWorkspaceId: 'team-1',
-      clickupSpaceId: 'space-1',
-      clickupFolderId: 'folder-sprints',
-    })
-  }
   Object.assign(snapshot, scenario.decisions)
 }

@@ -172,41 +172,4 @@ final class ReplyBlockTests: XCTestCase {
         let segments = ReplyParser.parse("Before.\n\n```math\nx\n```\n\nAfter.", streaming: false)
         XCTAssertEqual(segments, [.markdown("Before.\n\n"), .block(.math("x")), .markdown("\nAfter.\n")])
     }
-
-    // MARK: Tasks
-
-    func testTaskDraftsShowAfterTheProse() {
-        let text = """
-        Plan below.
-
-        <cormux-tasks>
-        ```json
-        [{"kind":"epic","title":" Ship it ","points":5,"children":[{"title":"Build","points":2,"children":[{"title":"Part"}]}]},{"title":"Loose","points":true}]
-        ```
-        </cormux-tasks>
-        """
-        let segments = ReplyParser.parse(text, streaming: false)
-        XCTAssertEqual(segments.first, .markdown("Plan below.\n"))
-        guard case .block(.tasks(let drafts))? = segments.last else { return XCTFail("no tasks") }
-        XCTAssertEqual(drafts.map(\.title), ["Ship it", "Loose"])
-        XCTAssertEqual(drafts[0].kind, .epic)
-        XCTAssertEqual(drafts[0].children.first?.kind, .task)
-        XCTAssertEqual(drafts[0].children.first?.children.first?.kind, .subtask)
-        XCTAssertNil(drafts[1].points, "a boolean is not an estimate")
-        let rollup = DraftRollup(drafts)
-        XCTAssertEqual(rollup.epics, 1)
-        XCTAssertEqual(rollup.tasks, 2)
-        XCTAssertEqual(rollup.subtasks, 1)
-        XCTAssertEqual(rollup.points, 2, "epics are never estimated")
-        XCTAssertEqual(rollup.unestimatedLeaves, 2)
-    }
-
-    func testMalformedTaskDraftsStayInTheProse() {
-        let text = "Plan.\n\n<cormux-tasks>{not json</cormux-tasks>"
-        let segments = ReplyParser.parse(text, streaming: false)
-        XCTAssertEqual(segments.count, 1)
-        guard case .markdown(let prose)? = segments.first else { return XCTFail("expected prose") }
-        XCTAssertTrue(prose.contains("<cormux-tasks>"))
-        XCTAssertEqual(ReplyParser.parse("Plan.\n\n<cormux-tasks>[{\"ti", streaming: true), [.markdown("Plan.\n")])
-    }
 }

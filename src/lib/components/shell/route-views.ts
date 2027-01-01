@@ -16,8 +16,6 @@ export const ROUTE_VIEWS: Record<
   workspace: { component: WorkspaceView },
   settings: { load: () => import('../../settings-page/SettingsView.svelte') },
   repo: { load: () => import('../repo/RepoView.svelte') },
-  scratch: { load: () => import('../scratch/ScratchView.svelte') },
-  sprint: { load: () => import('../../clickup/components/SprintView.svelte') },
 }
 
 /** Fetches every lazy view and dialog once the app has settled, so the first click doesn't land on a blank frame. */

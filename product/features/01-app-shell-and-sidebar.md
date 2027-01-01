@@ -2,7 +2,7 @@
 
 ## Summary
 
-Harness is a desktop app window with a persistent left sidebar and a main area that shows one of three views: **Homebase**, **Settings**, or a **Workspace**. The sidebar is the global navigation and the always-on status board: it lists every workspace and every agent thread with live status, so the user can see what needs them without opening anything.
+Harness is a desktop app window with a persistent left sidebar and a main area that shows one of three views: a **New thread** page, **Settings**, or a **Workspace**. The sidebar is the global navigation and the always-on status board: it lists every workspace and every agent thread with live status, so the user can see what needs them without opening anything.
 
 ## Why it exists
 
@@ -20,9 +20,7 @@ The user supervises several agents at once. The sidebar answers "what needs me r
 From top to bottom:
 
 1. **Title bar.** A draggable strip with macOS-style window controls (close, minimise, maximise). The controls are decorative in the prototype (`aria-hidden`). There is no logo and no product name; both were removed deliberately.
-2. **Command bar.** A full-width field-like button reading **Search or start…** with a `⌘K` key hint. It's the way into everything: it opens the command palette, anchored over the bar, for starting workspaces and scratches, jumping anywhere and running commands (see [02](02-command-palette-and-shortcuts.md)). There is no separate New workspace item; `⌘N` and the palette start one.
-3. **Homebase** nav item, with a layers icon. Marked `aria-current="page"` while Homebase is showing.
-4. **TODOs**, **Week** (the week planner) and, with ClickUp set up, **Sprint** nav items.
+2. **Command bar.** A full-width field-like button reading **Search or start…** with a `⌘K` key hint. It's the way into everything: it opens the command palette, anchored over the bar, for starting threads, jumping anywhere and running commands (see [02](02-command-palette-and-shortcuts.md)). There is no separate New workspace item; `⌘N` and the palette start one.
 5. **Repos** section.
    - Section label **Repos** with a count of added repos on the right.
    - One row per repo, in Settings order: a folder icon, the repo name on line 1 and its default branch (monospace) on line 2.
@@ -34,7 +32,6 @@ From top to bottom:
    - Each row: a status dot, the workspace name on line 1, and on line 2 the status word plus agent count, for example `Running · 3 agents`. If any thread in the workspace has approvals waiting, an amber numeric badge sits at the right edge.
    - The row for the open workspace is marked `aria-current="page"` and shown with a stronger background (no coloured side stripe).
    - Empty state: **No workspaces yet**.
-7. **Scratches** section, when there are any.
 8. **Footer.**
    - **Memory meter**: a CPU icon, a horizontal bar and a value like `1.4 GB`. Grouped as "Memory usage" for screen readers.
    - **Settings** icon button (sliders icon). Shows as selected (`aria-current="page"`) while the Settings page is open.
@@ -52,15 +49,12 @@ The sidebar uses one shared status mapping for workspaces and threads:
 
 Thread rows always show the activity text (or `Paused`), not the status word.
 
-Note that the workspace **cards** on Homebase use a different, simpler vocabulary ("X agents working", "Idle", "Needs Attention"). See [04](04-homebase-workspace-cards.md). The sidebar is deliberately more granular.
-
 ## Behaviour
 
 - **Thread rows have no status dot.** Each section lists its threads by most recent activity first (Snoozed excepted, see below). A working thread by a small spinner where its age would be. When the workspace's branch has a pull request, a PR icon sits at the bottom right of the row, after the branch, which truncates to make room: green when open, grey for a draft, violet once merged and amber in the merge queue. It's the same PR the workspace header shows.
 - **Right-clicking a thread row** opens a menu to snooze it or delete it. Snooze offers four presets: **1 hour**, **3 hours**, **Tomorrow** (9:00) and **Next week** (Monday 9:00), each showing when it would end. A snoozed thread leaves the list at once, even the one you're on, for a collapsible **Snoozed** section below **Working** (closed by default, soonest back first), where its row shows the day it comes back. It returns to the list on its own when the time is up, as soon as you send it a message (from the composer, review comments or findings), or through **Unsnooze** in the same menu. Snoozes are kept per machine. **Delete…** opens the same confirmation as the header's: the teardown dialog for a workspace, or the delete confirmation for a read-only scratch.
 - **Clicking a workspace row** opens that workspace on its first thread (index 0) with the Thread tab selected, scrolls the conversation to the end and moves focus to the workspace heading.
 - **Clicking an agent row** opens the workspace that thread belongs to with that thread's tab selected.
-- **Clicking Homebase** returns to Homebase and focuses its heading.
 - **Clicking the Settings button** opens the Settings page. Clicking it while Settings is already open does nothing.
 - The sidebar re-renders on every state change (approvals, status changes, new threads, teardown), so counts and badges are always current.
 - **Memory meter** updates every 4 seconds.
@@ -71,7 +65,7 @@ The main area shows exactly one view at a time. The browser/window title follows
 
 | View | Window title |
 | --- | --- |
-| Homebase | `Cormux · Homebase` |
+| New thread | `Cormux · New thread` |
 | Settings | `Cormux · Settings` |
 | Workspace | `Cormux · <workspace name>` |
 

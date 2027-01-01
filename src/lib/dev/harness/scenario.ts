@@ -61,7 +61,6 @@ export type HarnessScenario = {
     Pick<
       Snapshot,
       | 'workspaceReviewBlocks'
-      | 'workspaceCreatePrBlocks'
       | 'workspaceBranchLocks'
       | 'workspaceRunBlocks'
       | 'repoRemovalBlocks'
@@ -78,14 +77,6 @@ export type HarnessScenario = {
       runBlock: string | null
     }
   >
-  /**
-   * How `update_settings` answers a list of bangs whose names, as sent, are `names`: the names
-   * it saved them under, or why it refused. A list no entry names is saved as sent.
-   */
-  bangSaves?: {
-    names: string[]
-    reply: { names: string[] } | { error: string }
-  }[]
   /** Branch names `add_stack_branch` refuses, and why. */
   refusedBranches?: Record<string, string>
   /** The usage the Lead's engine reported. */
@@ -105,8 +96,6 @@ export type HarnessScenario = {
    * Tailscale with no phone paired: why it can't listen, say, or the phones already paired.
    */
   remote?: Partial<RemoteStatus>
-  /** A stored ClickUp key and a picked sprint folder. */
-  clickup?: boolean
   /** The workspace whose teardown preview reports nothing to lose. */
   cleanTeardown?: string
   fullscreen?: boolean
@@ -129,7 +118,6 @@ export type HarnessControls = {
   openedTerminal: string | null
   openedEditor: string | null
   resumed: ResumeThreadSessionInput | null
-  clickupCalls: { cmd: string; args: unknown }[]
   /** `HarnessScenario.stack` of `remote`: whether GitHub answers yet. */
   stackRemoteUp: boolean
   /** Sets a workspace's status without driving an agent. */

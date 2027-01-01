@@ -186,31 +186,6 @@ test('a failed Restore says why, with every finding dismissed', async ({
   await expect(panel.getByText('Store locked')).toBeVisible()
 })
 
-test('a task whose description ClickUp won’t give still goes, and you’re told', async ({
-  page,
-}) => {
-  await setScenario(page, {
-    clickup: true,
-    failing: { clickup_task: 'ClickUp is down' },
-  })
-  await page.goto('/')
-  await page.getByRole('button', { name: /^OAuth login,/ }).click()
-  const input = page.locator('#composer-input')
-  await input.click()
-  await input.pressSequentially('Fix #eng-198')
-  await input.press('Escape')
-  await input.press('Enter')
-  await expect(
-    toast(page, /Sent without the description of “Session expires/),
-  ).toBeVisible()
-  await expect
-    .poll(async () => {
-      const prompts = await page.evaluate(() => window.__HARNESS__!.prompts)
-      return prompts?.at(-1)?.text ?? ''
-    })
-    .toMatch(/^Fix ENG-198 “Session expires mid checkout on Safari”/)
-})
-
 test('a turn that ended off screen takes its tool out of the live status', async ({
   page,
 }) => {

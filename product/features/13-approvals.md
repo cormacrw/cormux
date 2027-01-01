@@ -11,7 +11,7 @@ Agents should move fast on safe work and stop on anything destructive or irrever
 ## Where it lives
 
 - Inline in the conversation (see [11](11-agent-conversation.md)), as `<div class="approval" data-od-id="approval-<id>">`.
-- Surfaced as counts in: the thread tab badge, sidebar workspace row badge, sidebar agent row badge, Homebase card badge (`Needs Attention`), and the palette's workspace meta.
+- Surfaced as counts in: the thread tab badge, sidebar workspace row badge, sidebar agent row badge, and the palette's workspace meta.
 
 ## Anatomy
 
@@ -29,8 +29,6 @@ Agents should move fast on safe work and stop on anything destructive or irrever
   - Approved: `Approved by you · just now` (green).
   - Denied: `<deny label> · just now`, for example `Keep file · just now` (neutral).
 - The card is visually quietened.
-
-A plan an agent hands over in plan mode (see [27](27-plan-mode.md)) is an approval too, but it's reviewed in the Plan tab, so instead of a card the conversation shows a slim row: `Plan ready for review · <plan title>` and a **Review plan** link (later `Plan approved` or `Plan sent back`, with **Open plan**).
 
 ## Sample approvals and their effects
 

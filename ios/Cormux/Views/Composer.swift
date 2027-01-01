@@ -67,53 +67,6 @@ struct PhotoStrip: View {
     }
 }
 
-/// Bangs saved on the Mac, offered while the last word typed starts with `!`.
-struct BangSuggestions: View {
-    @Binding var text: String
-    let bangs: [Bang]
-
-    private var matches: (prefix: Substring, found: [Bang])? {
-        guard !bangs.isEmpty,
-              let word = text.split(separator: " ", omittingEmptySubsequences: false).last
-                ?? text[...].split(separator: "\n").last,
-              word.hasPrefix("!"), !word.contains("\n")
-        else { return nil }
-        let needle = word.dropFirst().lowercased()
-        let starts = bangs.filter { $0.name.lowercased().hasPrefix(needle) }
-        let rest = bangs.filter { !$0.name.lowercased().hasPrefix(needle) && $0.name.lowercased().contains(needle) }
-        let found = starts + rest
-        return found.isEmpty ? nil : (word, found)
-    }
-
-    var body: some View {
-        if let matches {
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(matches.found.prefix(5)) { bang in
-                    Button {
-                        text = String(text.dropLast(matches.prefix.count)) + bang.prompt
-                    } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("!\(bang.name)").font(.subheadline.monospaced())
-                            Text(bang.prompt)
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.vertical, 6)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .accessibilityLabel("Bangs")
-        }
-    }
-}
-
 /// The message field under a conversation: photos, a send button, and stop while the agent works.
 struct Composer: View {
     let store: ThreadStore
@@ -137,7 +90,6 @@ struct Composer: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            BangSuggestions(text: $draft, bangs: client.home?.bangs ?? [])
             HStack(alignment: .bottom, spacing: 8) {
                 PhotosPicker(selection: $picks, maxSelectionCount: 6, matching: .images) {
                     Image(systemName: "plus")

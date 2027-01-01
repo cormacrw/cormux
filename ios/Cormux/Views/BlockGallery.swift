@@ -197,13 +197,6 @@ struct BlockGallery: View {
         error[E0382]: borrow of moved value: `reply`
         ```
         """),
-        ("tasks", """
-        Here's how I'd break it down.
-
-        <cormux-tasks>
-        [{"kind":"epic","title":"iOS reply blocks","outcome":"The phone draws every block the Mac does","description":"Ported from the desktop's reply blocks.","scope":{"in":["Charts, diagrams, math","Diffs, runs, JSON"],"out":["Inline math"]},"acceptance":["Every sample renders"],"children":[{"kind":"task","title":"Mermaid on iOS","description":"Bundled mermaid in a sandboxed web view.","acceptance":["Flowchart renders","Broken diagrams stay code"],"labels":["ios","web"],"priority":"High","points":3,"status":"In progress","ref":"CX-12","url":"https://example.com/CX-12","children":[{"title":"Snapshot cache","points":1},{"title":"Dark mode"}]},{"kind":"task","title":"Charts with Swift Charts","points":2}]},{"title":"A loose task","acceptance":["Shows outside an epic"]}]
-        </cormux-tasks>
-        """),
     ]
 }
 #endif

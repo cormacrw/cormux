@@ -51,7 +51,6 @@ struct NewThreadView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(alignment: .leading, spacing: 8) {
                 ConnectionNotice().padding(.horizontal, -16)
-                BangSuggestions(text: $first, bangs: client.home?.bangs ?? [])
                 VStack(alignment: .leading, spacing: 0) {
                     PhotoStrip(photos: $photos)
                     HStack(alignment: .bottom, spacing: 8) {

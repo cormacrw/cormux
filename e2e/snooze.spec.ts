@@ -102,13 +102,4 @@ test('right-click Delete asks first, then removes the thread', async ({
   await teardown.getByRole('button', { name: 'Teardown' }).click()
   await expect(teardown).toHaveCount(0)
   await expect(row).toHaveCount(0)
-
-  // A read-only scratch gets its own delete confirmation.
-  const scratch = page.getByRole('button', { name: /^Why the webhook/ })
-  await scratch.click({ button: 'right' })
-  await page.locator('[data-od-id="thread-row-delete"]').click()
-  const confirm = page.getByRole('alertdialog')
-  await expect(confirm).toBeVisible()
-  await confirm.getByRole('button', { name: /delete/i }).click()
-  await expect(scratch).toHaveCount(0)
 })

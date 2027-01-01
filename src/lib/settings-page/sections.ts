@@ -2,13 +2,10 @@ import type { Component } from 'svelte'
 import type { SettingsSectionId } from '$lib/core/route'
 import AgentsSettings from '$lib/settings/components/AgentsSettings.svelte'
 import AppearanceSettings from '$lib/settings/components/AppearanceSettings.svelte'
-import BangsSettings from '$lib/bangs/BangsSettings.svelte'
-import ClickupSettings from '$lib/clickup/components/ClickupSettings.svelte'
 import ExperimentalSettings from '$lib/settings/components/ExperimentalSettings.svelte'
 import GeneralSettings from '$lib/settings/components/GeneralSettings.svelte'
 import GithubSettings from '$lib/settings/components/GithubSettings.svelte'
 import NotificationsSettings from '$lib/settings/components/NotificationsSettings.svelte'
-import PromptsSettings from '$lib/settings/components/PromptsSettings.svelte'
 import RemoteSettings from '$lib/remote/RemoteSettings.svelte'
 import ReposSettings from '$lib/settings/components/ReposSettings.svelte'
 import ShortcutsSettings from '$lib/settings/components/ShortcutsSettings.svelte'
@@ -45,13 +42,6 @@ export const SETTINGS_SECTIONS = [
     component: AgentsSettings,
   },
   {
-    id: 'prompts',
-    label: 'Prompts',
-    description: 'What Cormux asks agents on your behalf.',
-    component: PromptsSettings,
-    odId: 'settings-prompts-section',
-  },
-  {
     id: 'github',
     label: 'GitHub',
     description: 'Pull requests sync through the gh CLI.',
@@ -59,25 +49,10 @@ export const SETTINGS_SECTIONS = [
     odId: 'settings-github-section',
   },
   {
-    id: 'clickup',
-    label: 'ClickUp',
-    description: "Your team's current sprint as a board.",
-    component: ClickupSettings,
-    odId: 'settings-clickup-section',
-  },
-  {
     id: 'repos',
     label: 'Repos',
     description: 'Local folders that new workspaces can check out from.',
     component: ReposSettings,
-    flush: true,
-  },
-  {
-    id: 'bangs',
-    label: 'Bangs',
-    description:
-      'Short names for prompts you use a lot. Type !name in any prompt bar to put the prompt in, or in the command palette to start a thread with it.',
-    component: BangsSettings,
     flush: true,
   },
   {

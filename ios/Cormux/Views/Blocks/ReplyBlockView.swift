@@ -13,7 +13,6 @@ struct ReplyBlockView: View {
         case .json(let value): JSONBlockView(value: value)
         case .run(let run): RunSummaryView(run: run)
         case .math(let tex): WebBlockView(kind: .math, source: tex)
-        case .tasks(let drafts): TaskDraftsView(drafts: drafts)
         }
     }
 }

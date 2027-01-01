@@ -60,15 +60,7 @@ export function matchedReference(
   return referenceMatching(command, q)?.name
 }
 
-const GROUP_ORDER = [
-  'Actions',
-  'Bangs',
-  'Workspaces',
-  'Scratches',
-  'Threads',
-  'App',
-  'Git',
-] as const
+const GROUP_ORDER = ['Actions', 'Workspaces', 'Threads', 'App', 'Git'] as const
 
 type PaletteGroup = (typeof GROUP_ORDER)[number]
 

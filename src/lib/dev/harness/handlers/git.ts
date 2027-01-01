@@ -5,7 +5,6 @@ import type { HandlerSlice, Input, Unsupported } from '../types'
 export const gitUnsupported = [
   'abort_workspace_git',
   'create_workspace_branch',
-  'create_workspace_pull_request',
   'pull_workspace',
 ] as const satisfies Unsupported
 
@@ -29,13 +28,6 @@ const STACK_ADD_BLOCKS: Record<string, string> = {
   'feat/oauth-api': 'New branches go on top. Check out feat/oauth-ui first.',
   'feat/oauth-login': 'New branches go on top. Check out feat/oauth-ui first.',
 }
-// Each stacked branch's PR base, as the core drafts it: the branch below it.
-const STACK_PR_BASES: Record<string, string> = {
-  'feat/oauth-api': 'main',
-  'feat/oauth-login': 'feat/oauth-api',
-  'feat/oauth-ui': 'feat/oauth-login',
-}
-
 export function gitHandlers({
   scenario,
   controls,
@@ -169,25 +161,6 @@ export function gitHandlers({
     },
     push_stack: () => null,
     sync_stack: () => null,
-    default_pr_prompt: () => 'Write the description for this pull request.',
-    draft_pr_why: ({ workspaceId }: { workspaceId: string }) => {
-      const branch = currentBranch(workspaceId)
-      const stacked = stackBranches.includes(branch)
-      const [added, deleted, , files] = stacked
-        ? (STACK_STATS[branch] ?? [0, 0, 0, 0])
-        : [42, 7, 0, 3]
-      return {
-        workspaceId,
-        text: 'Lets people sign in with their Google account.',
-        fromLlm: false,
-        base: stacked
-          ? (STACK_PR_BASES[branch] ?? 'main')
-          : (findWorkspace(workspaceId).record?.base ?? 'main'),
-        files,
-        added,
-        deleted,
-      }
-    },
     get_repo_git: () => [],
     list_repo_branches: () => ({
       branches: ['main', 'develop', 'feat/oauth-login'].map((name) => ({

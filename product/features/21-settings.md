@@ -17,7 +17,7 @@ Defaults matter in a tool used many times a day: which engine new workspaces use
 ## Layout
 
 - **Title** `Settings` (`h1`, focused on arrival).
-- **Section list** (left, sticky): Appearance, General, Agents, Prompts, GitHub, ClickUp, Repos, Bangs, Notifications, Keyboard shortcuts.
+- **Section list** (left, sticky): Appearance, General, Agents, GitHub, Repos, Notifications, Remote, Keyboard shortcuts, Experimental.
 - **Sections** (right), each with a heading, a one-line description, and one or more grouped panels of rows.
 - **Narrow windows:** the section list becomes a row of buttons above the content.
 
@@ -40,15 +40,12 @@ Used as: the pre-selected engine in the New workspace dialog, and the engine for
 ### Repos
 Description: `Local folders that new workspaces can check out from.` Full detail in [22](22-repos.md).
 
-### Bangs
-Description: `Short names for prompts you use a lot. Type !name in any prompt bar to put the prompt in, or in the command palette to start a scratch with it.` One row per bang (`!name` in monospace, the prompt's first line) with **Configure** and **Remove**, then an **Add a bang** field with a `!` prefix. Names are tidied as typed: the `!` dropped, spaces become `-`, lowercase, only letters, digits, `-` and `_`. A blank or taken name is refused when adding (`Give the bang a name, like test or review.`, `!name already exists.`); renaming to one that's taken keeps the old name. Adding a bang expands it and focuses **Prompt**; edits save 350ms after typing stops. A bang without a prompt is flagged `Needs a prompt` and isn't offered anywhere. Stored as JSON in the `bangs` settings row; until it's first saved, the old `scratchMacros` row is read instead. See [23](23-scratches.md#bangs).
-
 ### General
 Description: `Defaults for new workspaces and how the app behaves.`
 
 | Row | Control | Default | Description |
 | --- | --- | --- | --- |
-| Default repository | Select of added repos | First repo | `Pre-selected whenever you pick a repo for a new workspace or scratch` |
+| Default repository | Select of added repos | First repo | `Pre-selected whenever you pick a repo for a new workspace` |
 | Teardown after merge | Switch | On | `Delete the worktree once its branch is merged` |
 | Worktree location | Read-only path `~/.harness/worktrees` | | `Where each workspace's checkout lives on disk` |
 | Reduce motion | Switch | Off | `Turn off pulses and transitions` |
@@ -56,7 +53,6 @@ Description: `Defaults for new workspaces and how the app behaves.`
 ### GitHub
 
 - **GitHub account**: whether the gh CLI is signed in.
-- **PR prompt** (`settings-pr-prompt`): a textarea holding the instructions Create PR gives the model when drafting a description ([18](18-create-pr.md)). Prefilled with the default; edits save 350ms after typing stops. **Reset to default** appears once it differs. Stored in the `prPrompt` settings row, empty when it matches the default.
 
 ## Behaviour
 
@@ -64,7 +60,7 @@ Description: `Defaults for new workspaces and how the app behaves.`
 - **Default engine:** choosing a row updates the default immediately, moves the `Default` tag, and keeps focus on the chosen radio.
 - **Switches** toggle immediately and keep focus.
 - **Reduce motion** also applies instantly across the whole app (adds a `reduce-motion` class to the document). The palette has a matching command.
-- **Default repository** is pre-selected in the New workspace and New scratch dialogs. If that repo is removed, the first repo is used.
+- **Default repository** is pre-selected for a new thread. If that repo is removed, the first repo is used.
 - The default base branch is set per repo, in Settings → Repos (see [22](22-repos.md)).
 - Opening Settings while already on it does nothing.
 
@@ -90,7 +86,7 @@ state.settings = {
 
 - Settings aren't persisted; a reload resets them. A real build stores them (per user, maybe per machine).
 - **Auto-approve read-only tools** doesn't change any behaviour.
-- **Teardown after merge** has no effect, because there's no merge flow (Create PR replaced Merge).
+- **Teardown after merge** has no effect, because there's no merge flow.
 - **Worktree location** can't be changed.
 
 ## Known gaps and open questions

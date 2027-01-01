@@ -64,19 +64,14 @@
     type TriggerWord,
   } from '$lib/composer/triggers'
   import { expandMessage } from '$lib/composer/expand-message'
-  import { bangPreview } from '$lib/bangs/bangs'
-  import Zap from '@lucide/svelte/icons/zap'
-  import { clickup } from '$lib/clickup/store.svelte'
   import { repos } from '$lib/state/repos.svelte'
   import { toastCoreError } from '$lib/feedback/wire-feedback'
   import { composerDrafts } from '$lib/composer/drafts-store.svelte'
-  import { settings } from '$lib/settings/store.svelte'
   import { shellDialogs } from '$lib/state/shell-dialogs.svelte'
   import ArrowUp from '@lucide/svelte/icons/arrow-up'
   import LoaderCircle from '@lucide/svelte/icons/loader-circle'
   import FileText from '@lucide/svelte/icons/file-text'
   import Folder from '@lucide/svelte/icons/folder'
-  import Kanban from '@lucide/svelte/icons/square-kanban'
   import Paperclip from '@lucide/svelte/icons/paperclip'
   import X from '@lucide/svelte/icons/x'
   import Sparkles from '@lucide/svelte/icons/sparkles'
@@ -114,8 +109,8 @@
   )
   let draggingFiles = $state(false)
 
-  // Typing `/` opens the skill picker, `@` the repos set up in Cormux (the folder goes in on
-  // send), `#` your sprint tasks, and `!` your bangs (picking one puts its prompt in).
+  // Typing `/` opens the skill picker, and `@` the repos set up in Cormux (the folder goes in
+  // on send).
   const skillsOwner = $derived(target.listSkills)
   let skills = $derived<Skill[] | null>(startsOver(skillsOwner, null))
   let skillsAsked = $derived(startsOver(skillsOwner, false))
@@ -124,13 +119,10 @@
   let pickerDismissed = $derived(startsOver(draftId, false))
   /** Where the caret is in the draft; the picker follows the trigger word it's in. */
   let caret = $derived(startsOver(draftId, 0))
-  const sprintTasks = $derived(clickup.sprintTasks)
   const picker = $derived(
     pickerAt(draft, caret, {
       skills,
       repos: repos.items,
-      tasks: sprintTasks,
-      bangs: settings.values.bangs,
     }),
   )
   const pickerOptions = $derived.by(() => {
@@ -148,20 +140,6 @@
               : option.item.source === 'plugin'
                 ? 'plugin'
                 : null,
-        }))
-      case 'bang':
-        return picker.options.map((option) => ({
-          ...base,
-          ...option,
-          detail: bangPreview(option.item.prompt, 80),
-          badge: null,
-        }))
-      case 'task':
-        return picker.options.map((option) => ({
-          ...base,
-          ...option,
-          detail: option.item.name,
-          badge: option.item.status,
         }))
       case 'repo':
         return picker.options.map((option) => ({
@@ -187,8 +165,8 @@
   })
 
   function chooseFrom(word: TriggerWord) {
-    return (option: { insert: string; as: 'word' | 'text' }) =>
-      applyPick(replaceWord(draft, word, option.insert, option.as))
+    return (option: { insert: string }) =>
+      applyPick(replaceWord(draft, word, option.insert))
   }
 
   function applyPick(next: { text: string; caret: number }) {
@@ -330,7 +308,7 @@
     })
     onSent?.()
     sendingDrafts.add(threadId)
-    const outgoing = await expandMessage(text)
+    const outgoing = expandMessage(text)
     const sent = await target
       .send(outgoing, modEnter, attached)
       .finally(() => sendingDrafts.delete(threadId))
@@ -499,13 +477,7 @@
     <ul
       id="composer-picker"
       role="listbox"
-      aria-label={shownKind === 'repo'
-        ? 'Repositories'
-        : shownKind === 'task'
-          ? 'Sprint tasks'
-          : shownKind === 'bang'
-            ? 'Bangs'
-            : 'Skills'}
+      aria-label={shownKind === 'repo' ? 'Repositories' : 'Skills'}
       class="composer-picker absolute inset-x-1 bottom-full mx-auto mb-1 flex max-w-(--thread-column) flex-col gap-0.5 rounded-xl border border-border/80 bg-background-solid p-1 text-popover-foreground shadow-lg"
       data-od-id="{shownKind}-picker"
     >
@@ -525,17 +497,7 @@
             if (event.movementX || event.movementY) pickerIndex = index
           }}
         >
-          {#if option.kind === 'bang'}
-            <Zap
-              class="size-3.5 shrink-0 text-muted-foreground"
-              aria-hidden="true"
-            />
-          {:else if option.kind === 'task'}
-            <Kanban
-              class="size-3.5 shrink-0 text-muted-foreground"
-              aria-hidden="true"
-            />
-          {:else if option.kind === 'repo'}
+          {#if option.kind === 'repo'}
             <Folder
               class="size-3.5 shrink-0 text-muted-foreground"
               aria-hidden="true"
@@ -702,10 +664,6 @@
         {#if repos.items.length}
           <kbd class="rounded border border-border/60 px-1">@</kbd> repos
         {/if}
-        {#if sprintTasks.length}
-          <kbd class="rounded border border-border/60 px-1">#</kbd> tasks
-        {/if}
-        <kbd class="rounded border border-border/60 px-1">!</kbd> bangs
       </span>
 
       {#if target.stop}

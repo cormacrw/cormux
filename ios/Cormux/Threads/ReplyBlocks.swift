@@ -10,7 +10,6 @@ enum ReplyBlock: Equatable {
     case json(OrderedJSON)
     case run(RunOutput)
     case math(String)
-    case tasks([TaskDraft])
 
     /// A top-level fence, tried in the desktop's `BLOCKS` order. `language` is the first word of
     /// the info string, lowercased; `''` is a fence without one.
@@ -235,98 +234,5 @@ enum JSONTreeBlock {
     static func parse(_ code: String) -> OrderedJSON? {
         guard code.split(separator: "\n", omittingEmptySubsequences: false).count >= minLines else { return nil }
         return OrderedJSON.parse(code)
-    }
-}
-
-// MARK: - Tasks
-
-/// `tasks.ts`: work an agent has scoped before creating it, as a JSON array inside
-/// `<cormux-tasks>` tags.
-struct TaskDraft: Equatable {
-    enum Kind: String { case epic, task, subtask }
-
-    var kind: Kind
-    var title: String
-    var description: String?
-    /// Epics: the outcome this body of work exists to produce.
-    var outcome: String?
-    /// Epics: what is and is not part of the work.
-    var scopeIn: [String] = []
-    var scopeOut: [String] = []
-    /// How anyone can tell this node is done.
-    var acceptance: [String] = []
-    var priority: String?
-    var points: Double?
-    var labels: [String] = []
-    var status: String?
-    /// The tracker's own reference (e.g. `ENG-123`), once the task exists.
-    var ref: String?
-    var url: String?
-    var children: [TaskDraft] = []
-
-    private static func string(_ value: OrderedJSON?) -> String? {
-        guard let text = value?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else {
-            return nil
-        }
-        return text
-    }
-
-    private static func strings(_ value: OrderedJSON?) -> [String] {
-        (value?.arrayValue ?? []).compactMap { string($0) }
-    }
-
-    private static func normalize(_ raw: OrderedJSON, depth: Int) -> TaskDraft? {
-        guard let title = string(raw["title"]) else { return nil }
-        let kind = raw["kind"]?.stringValue.flatMap(Kind.init(rawValue:)) ?? (depth >= 2 ? .subtask : .task)
-        var draft = TaskDraft(kind: kind, title: title)
-        draft.description = string(raw["description"])
-        draft.outcome = string(raw["outcome"])
-        if let scope = raw["scope"], scope.isObject {
-            draft.scopeIn = strings(scope["in"])
-            draft.scopeOut = strings(scope["out"])
-        }
-        draft.acceptance = strings(raw["acceptance"])
-        draft.priority = string(raw["priority"])
-        if let points = raw["points"]?.finiteNumber, points > 0 { draft.points = points }
-        draft.labels = strings(raw["labels"])
-        draft.status = string(raw["status"])
-        draft.ref = string(raw["ref"])
-        draft.url = string(raw["url"])
-        // The hierarchy is three levels deep; anything deeper is dropped rather than rendered
-        // as an ever-narrower tree.
-        if depth < 3, let children = raw["children"]?.arrayValue {
-            draft.children = children.filter(\.isObject).compactMap { normalize($0, depth: depth + 1) }
-        }
-        return draft
-    }
-
-    static func parse(_ body: String) -> [TaskDraft]? {
-        guard let entries = OrderedJSON.parse(body)?.arrayValue else { return nil }
-        return entries.filter(\.isObject).compactMap { normalize($0, depth: 0) }
-    }
-}
-
-/// Counts across a hierarchy, for the summary line over the rendered tree.
-struct DraftRollup: Equatable {
-    var epics = 0
-    var tasks = 0
-    var subtasks = 0
-    /// Points on work nodes; epics are never estimated.
-    var points: Double = 0
-    /// Leaf work (no children) carrying no estimate.
-    var unestimatedLeaves = 0
-
-    init(_ drafts: [TaskDraft]) {
-        func visit(_ draft: TaskDraft) {
-            switch draft.kind {
-            case .epic: epics += 1
-            case .task: tasks += 1
-            case .subtask: subtasks += 1
-            }
-            if draft.kind != .epic, let value = draft.points { points += value }
-            if draft.kind != .epic, draft.children.isEmpty, draft.points == nil { unestimatedLeaves += 1 }
-            draft.children.forEach(visit)
-        }
-        drafts.forEach(visit)
     }
 }

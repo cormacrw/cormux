@@ -727,13 +727,6 @@ impl Git {
             .collect())
     }
 
-    pub async fn push(&self, worktree: &Path, branch: &str) -> Result<()> {
-        let output = self
-            .run(worktree, &["push", "-u", "origin", branch])
-            .await?;
-        Self::require_success(&output, "push")
-    }
-
     pub async fn branch_delete(&self, repo: &Path, branch: &str) -> Result<()> {
         let output = self.run(repo, &["branch", "-D", branch]).await?;
         Self::require_success(&output, "branch -D")

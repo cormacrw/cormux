@@ -334,7 +334,6 @@ impl Store {
         self.with_conn(|conn| write_thread(conn, thread))
     }
 
-    /// Any thread, including a scratch's.
     pub fn thread_by_id(&self, thread_id: &str) -> Result<Option<ThreadRow>> {
         self.with_read(|conn| {
             Ok(conn
@@ -576,7 +575,6 @@ pub(crate) fn live_workspaces_in(conn: &Connection) -> Result<Vec<WorkspaceRow>>
     )
 }
 
-/// Scratches' threads aren't listed.
 pub(crate) fn workspace_threads_in(conn: &Connection) -> Result<Vec<ThreadRow>> {
     query_all(
         conn,

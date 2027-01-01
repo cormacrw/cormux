@@ -26,11 +26,6 @@ pub fn for_display(path: &Path) -> String {
     canonical.to_string_lossy().to_string()
 }
 
-/// Secrets Cormux keeps outside the database. `None` without a home folder.
-pub fn credentials() -> Option<PathBuf> {
-    home().map(|home| home.join(".cormux/credentials.json"))
-}
-
 /// The settings a repo can commit for Cormux.
 pub fn repo_config(repo: &Path) -> PathBuf {
     repo.join(".cormux/config.json")

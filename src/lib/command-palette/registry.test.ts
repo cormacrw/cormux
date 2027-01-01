@@ -14,24 +14,8 @@ describe('buildPaletteCommands', () => {
   it('includes core action and workspace commands', () => {
     const labels = buildPaletteCommands({
       reduceMotion: false,
-      clickupConfigured: false,
       workspaces: [
         workspaceFixture({ runtime: { ...IDLE_RUNTIME, behind: 2 } }),
-      ],
-      scratches: [
-        {
-          id: 'scratch-1',
-          title: 'Why the webhook signature fails',
-          repoId: 'repo-1',
-          threadId: 'th-s',
-          engine: 'claude',
-          status: 'idle',
-          createdAtMs: null,
-        },
-      ],
-      bangs: [
-        { id: 'bang-1', name: 'triage', prompt: 'Check CI' },
-        { id: 'bang-2', name: 'empty', prompt: '' },
       ],
       threadsOf: threadsOf([threadFixture()]),
       repos: [
@@ -58,12 +42,6 @@ describe('buildPaletteCommands', () => {
     }).map((c) => c.label)
 
     expect(labels).toContain('New thread')
-    // No ClickUp key, no sprint page.
-    expect(labels).not.toContain('Go to sprint')
-    expect(labels).toContain('!triage')
-    expect(labels).not.toContain('!empty')
-    expect(labels).not.toContain('Empty')
-    expect(labels).toContain('Open Why the webhook signature fails')
     expect(labels).toContain('Open Auth')
     expect(labels).toContain('Run app in Auth')
     expect(labels).toContain('Pull 2 commits from main into Auth')
@@ -73,10 +51,7 @@ describe('buildPaletteCommands', () => {
   it("offers a workspace's retired threads, not its live one", () => {
     const labels = buildPaletteCommands({
       reduceMotion: false,
-      clickupConfigured: false,
       workspaces: [workspaceFixture()],
-      scratches: [],
-      bangs: [],
       threadsOf: threadsOf([
         threadFixture({ id: 'th-old', role: 'Reviewer', retired: true }),
         threadFixture(),
@@ -101,13 +76,10 @@ describe('buildPaletteCommands', () => {
   it('offers Findings only where the Findings tab is on offer', () => {
     const labels = buildPaletteCommands({
       reduceMotion: false,
-      clickupConfigured: false,
       workspaces: [
         workspaceFixture(),
         workspaceFixture({ id: 'ws-2', name: 'Billing' }),
       ],
-      scratches: [],
-      bangs: [],
       threadsOf: () => [],
       repos: [],
       prNumberOf: () => null,
@@ -129,13 +101,10 @@ describe('buildPaletteCommands', () => {
   it("puts a workspace's PR in its meta, and offers no PR review commands", () => {
     const commands = buildPaletteCommands({
       reduceMotion: false,
-      clickupConfigured: false,
       workspaces: [
         workspaceFixture(),
         workspaceFixture({ id: 'ws-2', name: 'Billing' }),
       ],
-      scratches: [],
-      bangs: [],
       threadsOf: () => [],
       repos: [],
       prNumberOf: (workspace) => (workspace.id === 'ws-2' ? 482 : null),
@@ -169,10 +138,7 @@ describe('buildPaletteCommands', () => {
     const doc = { ...ticket, id: 2, threadId: 'th-old', name: 'Auth spec' }
     const commands = buildPaletteCommands({
       reduceMotion: false,
-      clickupConfigured: false,
       workspaces: [workspaceFixture()],
-      scratches: [],
-      bangs: [],
       threadsOf: threadsOf([
         threadFixture({ id: 'th-old', role: 'Reviewer', retired: true }),
         threadFixture({ id: 'th-1' }),

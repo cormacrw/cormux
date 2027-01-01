@@ -6,7 +6,6 @@ import JsonBlock from './JsonBlock.svelte'
 import MathBlock from './MathBlock.svelte'
 import MermaidBlock from './MermaidBlock.svelte'
 import RunSummaryCard from './RunSummaryCard.svelte'
-import TaskDraftCards from './TaskDraftCards.svelte'
 
 /** ReplyMarkdown wraps each block in `data-reply-block`. */
 type BlockProps<K extends BlockKind> = {
@@ -26,5 +25,4 @@ export const BLOCK_COMPONENTS: {
   json: JsonBlock,
   run: RunSummaryCard,
   math: MathBlock,
-  tasks: TaskDraftCards,
 }

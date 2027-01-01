@@ -131,7 +131,7 @@ The log keeps the last **500 lines**; older lines are dropped from the top.
 
 - The log is `role="log"`, labelled "App output", focusable for keyboard scrolling, with `aria-live="off"` so chatty output isn't read aloud.
 - Every icon-only button has an `aria-label` (`Restart app`, `Stop app`, `Run app`).
-- `Ctrl+\`` toggles; see [10](10-thread-tabs.md) for arrow-key tab navigation.
+- `Ctrl+\`` toggles.
 
 ## Data model
 

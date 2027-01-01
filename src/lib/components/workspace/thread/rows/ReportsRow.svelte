@@ -68,9 +68,9 @@
       <div class="max-h-80 overflow-y-auto px-3 py-2 text-sm text-foreground">
         <ReplyMarkdown
           text={report.body}
-          workdir={ctx.workspace?.workdir}
+          workdir={ctx.workspace.workdir}
           findPr={ctx.findPr}
-          revealFile={ctx.workspace?.revealFile}
+          revealFile={ctx.workspace.revealFile}
         />
       </div>
     </article>

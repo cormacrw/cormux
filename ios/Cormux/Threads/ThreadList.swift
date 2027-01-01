@@ -127,7 +127,6 @@ struct HomeModel: Equatable {
     var repos: [RepoRecord]
     var defaultRepoId: String?
     var defaultEngine: String
-    var bangs: [Bang]
     var remoteState: RemoteState
     var power: PowerStatus
     var keepAwake: Bool
@@ -224,7 +223,6 @@ struct HomeModel: Equatable {
             ? snapshot.settings.defaultRepo
             : persisted.repos.first?.id
         defaultEngine = snapshot.settings.defaultEngine
-        bangs = snapshot.settings.bangs
         remoteState = snapshot.remote.state
         power = snapshot.remote.power
         keepAwake = snapshot.settings.remoteKeepAwake

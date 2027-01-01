@@ -53,10 +53,8 @@ gh-stack only adds branches on top, so the button is disabled unless the top bra
 - Rebase conflict (exit 3): gh-stack restores the stack; the toast says to run `gh stack rebase` in the worktree.
 - Divergence between local and GitHub: with no terminal gh-stack makes no changes; the toast says to run `gh stack sync` in a terminal to choose.
 
-### Create PR
-Still opened by hand from the header, one branch at a time, with the same dialog as 18. Two things follow the stack:
-- **Base:** a stacked branch's PR targets the nearest unmerged branch below it; anything else targets the workspace's base branch as before. The dialog's route line shows that base (`feat/oauth-login → feat/oauth-api · 3 files +96 −12`), and the drafted reason and "What changed" are measured against it. If that branch isn't on `origin` yet, Create PR asks you to Push the stack first.
-- **Existing PRs:** the header shows the checked-out branch's PR instead of **Create PR** when there is one: the PR this workspace opened, else a synced open PR with this head branch, else the PR gh-stack knows about. Clicking it opens the PR.
+### Pull requests
+Cormux doesn't open pull requests; ask the agent to. The rail shows each branch's PR once gh-stack knows about it, and `⌘P` opens the checked-out branch's PR: the one this workspace opened, else a synced open PR with this head branch, else the PR gh-stack knows about.
 
 ## Technical notes
 

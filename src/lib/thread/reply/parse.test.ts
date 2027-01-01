@@ -78,12 +78,10 @@ describe('parseReply blocks', () => {
     expect(kinds(fence('chart', '{"type":"pie"}'))).toEqual(['text'])
   })
 
-  it('puts tag blocks after the prose, and never shows the findings', () => {
+  it('never shows the findings', () => {
     expect(
-      kinds(
-        'Scoped.\n<cormux-tasks>[{"title":"A"}]</cormux-tasks>\nShall I?\n<cormux-findings>[]</cormux-findings>',
-      ),
-    ).toEqual(['text', 'tasks'])
+      kinds('Reviewed.\nShall I?\n<cormux-findings>[]</cormux-findings>'),
+    ).toEqual(['text'])
   })
 })
 

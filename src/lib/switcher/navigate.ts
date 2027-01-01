@@ -1,6 +1,5 @@
 import { openWorkspace } from '$lib/nav/open'
 import { nav, navigate } from '$lib/core/nav.svelte'
-import { clickup } from '$lib/clickup/store.svelte'
 import { shellDialogs } from '$lib/state/shell-dialogs.svelte'
 import { switcher } from '$lib/switcher/store.svelte'
 import { threads } from '$lib/state/threads.svelte'
@@ -14,8 +13,7 @@ function openPlace(place: Place) {
     const stillThere =
       thread && threads.getById(thread)?.workspaceId === place.id
     openWorkspace(place.id, { threadId: stillThere ? thread : undefined })
-  } else if (place.kind === 'newThread') navigate({ view: 'newThread' })
-  else navigate({ view: 'sprint' })
+  } else navigate({ view: 'newThread' })
 }
 
 /** Goes to the selected place in the open switcher, or the one at `index` (a click). */
@@ -34,7 +32,6 @@ export function handleSwitcherKeydown(event: KeyboardEvent): boolean {
     if (shellDialogs.anyOpen()) return true
     switcher.step(event.shiftKey ? -1 : 1, placeOf(nav.route), {
       workspaceIds: sidebarWorkspaces.ordered.map((workspace) => workspace.id),
-      sprintAvailable: clickup.configured,
     })
     return true
   }

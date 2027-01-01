@@ -7,9 +7,9 @@ pub mod subscriptions;
 use tauri_specta::Builder;
 
 use crate::{
-    app, approvals, attachments, changes, clickup, create_pr, environment, findings, menu,
-    merge_cleanup, remote, repos, review, scratch, settings, skills, snapshot, stack, teardown,
-    terminal, thread_media, transcript, turn, workspace_git, workspace_start,
+    app, approvals, attachments, changes, environment, findings, menu, merge_cleanup, remote,
+    repos, review, settings, skills, snapshot, stack, teardown, terminal, thread_media, transcript,
+    turn, workspace_git, workspace_start,
 };
 
 /// The one list of commands: registers them with Tauri and names them for the allowlist test.
@@ -52,15 +52,6 @@ commands![
     changes::commands::refresh_workspace_diff,
     changes::commands::set_workspace_diff_target,
     changes::commands::discard_workspace_changes,
-    clickup::commands::set_clickup_api_key,
-    clickup::commands::clear_clickup_api_key,
-    clickup::commands::clickup_workspaces,
-    clickup::commands::clickup_spaces,
-    clickup::commands::clickup_folders,
-    clickup::commands::clickup_board,
-    clickup::commands::clickup_task,
-    clickup::commands::set_clickup_task_status,
-    clickup::commands::set_clickup_task_points,
     repos::commands::list_repo_branches,
     repos::commands::list_repo_local_branches,
     repos::commands::delete_local_branch,
@@ -75,9 +66,6 @@ commands![
     workspace_start::commands::rename_workspace,
     workspace_git::commands::switch_workspace_branch,
     workspace_git::commands::pull_workspace,
-    create_pr::commands::default_pr_prompt,
-    create_pr::commands::draft_pr_why,
-    create_pr::commands::create_workspace_pull_request,
     workspace_git::commands::abort_workspace_git,
     workspace_git::commands::create_workspace_branch,
     workspace_git::commands::rename_workspace_branch,
@@ -105,7 +93,6 @@ commands![
     findings::commands::dismiss_workspace_findings,
     attachments::image_preview,
     thread_media::resolve_thread_media,
-    scratch::end_scratch,
     remote::commands::remote_begin_pairing,
     remote::commands::remote_revoke_device,
 ];

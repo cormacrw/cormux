@@ -10,7 +10,7 @@ Review output is only useful if acting on it is easy. Grouping by severity lets 
 
 ## Where it lives
 
-- Tab `thread-tab-findings` in the tab bar, after the thread tabs (see [10](10-thread-tabs.md)).
+- Tab `thread-tab-findings` in the tab bar, after the thread tab.
 - Panel `<section class="thread" id="findings-panel" data-od-id="findings">`, with body `#findings-body` and send bar `#findings-bar` (`findings-send-bar`).
 - Also reached from the **Open findings** button on the Review findings card in the Reviewer's conversation.
 - Hooks: `findings-intro`, `findings-blocking`, `findings-suggestion`, `findings-nit`, `finding-<id>`, `findings-target`, `findings-send`.

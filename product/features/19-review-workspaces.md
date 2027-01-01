@@ -10,8 +10,8 @@ Reviewing a PR properly means checking it out, running it and reading it careful
 
 ## Where it lives
 
-- Created from Homebase → Open pull requests → **Review in workspace** on any PR row (see [05](05-open-pull-requests.md)).
-- Otherwise it's a normal workspace: card on Homebase, rows in the sidebar, tabs, Output, Changes.
+- The app has no entry point that creates one at the moment: the Homebase PR list that did was removed.
+- Otherwise it's a normal workspace: a row in the sidebar, Output, Changes.
 - Differences are keyed on `kind: 'review'`.
 
 ## How it differs from a build workspace
@@ -24,7 +24,7 @@ Reviewing a PR properly means checking it out, running it and reading it careful
 | First thread | Lead | Reviewer |
 | Engine | Chosen in dialog | Default engine from Settings |
 | Card details line | `Branch: …` first | `Reviewing #482` first |
-| Header primary | Create PR | Submit review |
+| Header primary | None | Submit review |
 | Extra tab | | Findings, once the review finishes |
 | Provisioning time | 5.2s | 4.2s |
 
@@ -40,8 +40,8 @@ Reviewing a PR properly means checking it out, running it and reading it careful
    - Timeline:
      - User message: `Review #482 “Retry Stripe webhooks with exponential backoff” by @maya-r. Flag bugs, risky changes and missing tests. Don’t push commits; draft comments for me to approve.` (`by you` for your own PRs.)
      - Step **Checked out #482** (PR icon), detail `maya/webhook-retry → main · 6 files changed`.
-4. The Homebase filter resets to All; toast `Opened a review workspace for #482`.
-5. Provisioning runs for 4.2 seconds (setup commands stream to Output; see [07](07-worktree-provisioning.md)), and the app **stays on Homebase**, like new build workspaces. Toasts link to the workspace: one when it is created, and `Reviewer started on #482` once the Reviewer has its prompt.
+4. Toast `Opened a review workspace for #482`.
+5. Provisioning runs for 4.2 seconds (setup commands stream to Output; see [07](07-worktree-provisioning.md)). Toasts link to the workspace: one when it is created, and `Reviewer started on #482` once the Reviewer has its prompt.
 6. When provisioning ends: activity `Reading the diff…`, and the summary becomes `Reviewing #482 from @maya-r against main. <Engine> is reading the diff and will draft comments for your approval; nothing has been posted to GitHub yet.`
 
 ### Review finishing
@@ -96,5 +96,4 @@ findings  { items: [...], target: threadIndex }   // set when the review finishe
 - Fixes made from findings are "committed locally, not pushed". Pushing fixes to someone else's PR branch needs a decision: push to their branch (if allowed), open a follow-up PR, or suggest changes as review suggestions.
 - The repo for the PR isn't known; review workspaces assume `my-app`.
 - No re-review after the author pushes new commits.
-- Reviewing your own PR (#477, #468) is odd; see [05](05-open-pull-requests.md).
 - Engine can't be chosen for a review; it always uses the default.

@@ -1,18 +1,18 @@
 /**
  * Attention: the workspace needs you, by the core's rule (`attention.needsYou`). Quiet: it's
- * working, or it's a read-only leftover there's nothing to do with.
+ * working.
  */
 export type ThreadUrgency = 'attention' | 'quiet'
 
 /**
  * Working threads step out of the way into their own section, except the one you're on: it stays
- * put under you, and only moves once you leave it. Read-only leftovers are quiet but not working.
+ * put under you, and only moves once you leave it.
  */
 export function splitThreadList<
-  T extends { id: string; urgency: ThreadUrgency; workspace: unknown },
+  T extends { id: string; urgency: ThreadUrgency },
 >(items: T[], currentId: string | null): { threads: T[]; working: T[] } {
   const isParked = (item: T) =>
-    item.urgency === 'quiet' && item.workspace != null && item.id !== currentId
+    item.urgency === 'quiet' && item.id !== currentId
   return {
     threads: items.filter((item) => !isParked(item)),
     working: items.filter(isParked),
@@ -58,16 +58,13 @@ export function sortThreadList<T extends { activityAtMs: number }>(
 /**
  * Where ⌘U goes: the thread that moved last, needing you or working, never the one you're on, so
  * pressing it again on the latest goes to the one before. `items` are sorted, without snoozed
- * threads. Read-only scratches don't count. Null when there's nowhere to go.
+ * threads. Null when there's nowhere to go.
  */
-export function latestThread<T extends { id: string; workspace: unknown }>(
+export function latestThread<T extends { id: string }>(
   items: T[],
   currentId: string | null,
 ): T | null {
-  return (
-    items.find((item) => item.workspace != null && item.id !== currentId) ??
-    null
-  )
+  return items.find((item) => item.id !== currentId) ?? null
 }
 
 export type SendAndNextMode = 'newestUnread' | 'oldest'
@@ -83,7 +80,6 @@ export function nextThreadAfterSend<
     id: string
     urgency: ThreadUrgency
     activityAtMs: number
-    workspace: unknown
   },
 >(
   items: T[],
@@ -92,10 +88,7 @@ export function nextThreadAfterSend<
   isUnread: (item: T) => boolean,
 ): T | null {
   const waiting = items.filter(
-    (item) =>
-      item.id !== currentId &&
-      item.workspace != null &&
-      item.urgency === 'attention',
+    (item) => item.id !== currentId && item.urgency === 'attention',
   )
   if (mode === 'oldest') {
     return waiting.reduce<T | null>(

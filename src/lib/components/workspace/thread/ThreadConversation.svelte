@@ -1,7 +1,6 @@
 <!--
   A thread's conversation: the scrolling timeline with find, follows the newest message while
-  you're at the end, pops in what's new and announces it. The thread panel and a scratch both
-  draw their thread with it.
+  you're at the end, pops in what's new and announces it.
 -->
 <script lang="ts" module>
   import { SvelteSet } from 'svelte/reactivity'

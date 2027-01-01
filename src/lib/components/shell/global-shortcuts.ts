@@ -40,7 +40,7 @@ export function handleGlobalKeydown(event: KeyboardEvent) {
   const onThread = inWorkspace && workspaceUi.activeTab === 'thread'
 
   if (isShortcut(event, 'find')) {
-    if ((onThread || nav.view === 'scratch') && !gated) {
+    if (onThread && !gated) {
       event.preventDefault()
       threadFind.request()
     }

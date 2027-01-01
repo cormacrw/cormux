@@ -1,6 +1,5 @@
 <script lang="ts">
   import { openWorkspace } from '$lib/nav/open'
-  import { navigate } from '$lib/core/nav.svelte'
   import { formatRelativeAge } from '$lib/format/relative-time'
   import { workspaceStatusLine } from '$lib/state/activity'
   import { appStatusView } from '$lib/run-app/status'
@@ -27,12 +26,10 @@
   const workspace = $derived(item.workspace)
   const attention = $derived(item.urgency === 'attention')
   // In progress isn't your problem: a spinner where the age goes, and everything else steps back.
-  const working = $derived(workspace != null && !attention)
+  const working = $derived(!attention)
 
   const isCurrent = $derived(
-    workspace
-      ? nav.view === 'workspace' && nav.workspaceId === item.id
-      : nav.view === 'scratch' && nav.scratchId === item.id,
+    nav.view === 'workspace' && nav.workspaceId === item.id,
   )
 
   // Moved since you last had it open. The one you're on is caught up as it moves.
@@ -43,15 +40,11 @@
     if (isCurrent) seen.markSeen(item.id, item.activityAtMs)
   })
 
-  const status = $derived(
-    workspace
-      ? workspaceStatusLine(workspace)
-      : { text: 'Read-only', failed: false },
-  )
+  const status = $derived(workspaceStatusLine(workspace))
   const statusLine = $derived(status.text)
 
   // The branch's pull request, the same one the header shows.
-  const pr = $derived(workspace ? workspacePr(workspace) : null)
+  const pr = $derived(workspacePr(workspace))
   // Open PRs split by what they're waiting on: a draft isn't ready, an approved one can merge.
   const prState = $derived.by(() => {
     if (!pr) return null
@@ -69,12 +62,11 @@
     return `PR #${pr.number} open`
   })
 
-  // Only what the row can't otherwise say: a setup that failed, or a leftover that can't be
-  // prompted.
-  const showStatus = $derived(!workspace || status.failed)
+  // Only what the row can't otherwise say: a setup that failed.
+  const showStatus = $derived(status.failed)
 
   // The workspace's dev app, shown so a running server is findable without opening it.
-  const appPort = $derived(workspace ? appStatusView(workspace).port : null)
+  const appPort = $derived(appStatusView(workspace).port)
 
   const age = $derived(
     item.activityAtMs ? formatRelativeAge(item.activityAtMs, nowMs) : null,
@@ -103,15 +95,13 @@
       .join(', '),
   )
 
-  // The same confirmation as the header's: a workspace's teardown, or a scratch's delete.
+  // The same confirmation as the header's.
   function confirmDelete() {
-    if (workspace) shellDialogs.open('teardown', { workspaceId: item.id })
-    else shellDialogs.open('endScratch', { scratchId: item.id })
+    shellDialogs.open('teardown', { workspaceId: item.id })
   }
 
   function open() {
-    if (workspace) openWorkspace(item.id)
-    else navigate({ view: 'scratch', scratchId: item.id })
+    openWorkspace(item.id)
   }
 </script>
 
