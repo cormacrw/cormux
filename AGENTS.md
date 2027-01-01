@@ -12,6 +12,6 @@ Scrolling a thread must never jump or stutter, however many agents are running, 
 
 ## Migrations
 
-Name a new one `src-tauri/migrations/<YYYYMMDDHHMMSS>_<what>.sql`, the current UTC time (`date -u +%Y%m%d%H%M%S`), and add it to `MIGRATIONS` in `src-tauri/src/store/migrate.rs`; a Rust migration's `name` follows the same pattern. Never take the next three-digit number: 001–042 are from before timestamps, and two branches taking the same number meant one's migration silently never ran on a database the other had migrated.
+Name a new one `src-tauri/migrations/<YYYYMMDDHHMMSS>_<what>.sql`, the current UTC time (`date -u +%Y%m%d%H%M%S`), and add it to `MIGRATIONS` in `src-tauri/src/store/migrate.rs`; a Rust migration's `name` follows the same pattern. Never take the next three-digit number: 001–043 are from before timestamps, and two branches taking the same number meant one's migration silently never ran on a database the other had migrated.
 
 `main` CI also runs `cargo fmt --check` and `cargo clippy --all-targets -- -D warnings`, and so does every PR, so run both (plus `pnpm lint` and `pnpm check`) before opening one.

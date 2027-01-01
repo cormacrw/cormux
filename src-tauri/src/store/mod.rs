@@ -453,7 +453,7 @@ fn row_to_repo(row: &rusqlite::Row<'_>) -> rusqlite::Result<RepoRecord> {
 }
 
 /// `WorkspaceRow`'s columns, in the order `workspace_at` reads them.
-const WORKSPACE_FIELDS: [&str; 15] = [
+const WORKSPACE_FIELDS: [&str; 16] = [
     "id",
     "repo_id",
     "name",
@@ -469,6 +469,7 @@ const WORKSPACE_FIELDS: [&str; 15] = [
     "pr_html_url",
     "archived_at",
     "run_command",
+    "merged_pr_number",
 ];
 
 /// `ThreadRow`'s columns, in the order `thread_at` reads them.
@@ -556,6 +557,7 @@ pub(crate) fn workspace_at(row: &rusqlite::Row<'_>, at: usize) -> rusqlite::Resu
         pr_html_url: row.get(at + 12)?,
         archived_at: row.get(at + 13)?,
         run_command: row.get(at + 14)?,
+        merged_pr_number: row.get(at + 15)?,
     })
 }
 

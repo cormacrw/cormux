@@ -156,6 +156,13 @@ export function seedFixtures(db: HarnessDb, scenario: HarnessScenario) {
     row!.branch = scenario.workspaceBranch
     record!.branch = scenario.workspaceBranch
   }
+  if (scenario.workspacePr) {
+    const { row } = findWorkspace(db, WORKSPACE_ID)
+    const { number, merged } = scenario.workspacePr
+    row!.prNumber = number
+    row!.prHtmlUrl = `https://github.com/acme/app/pull/${number}`
+    row!.mergedPrNumber = merged ? number : null
+  }
   if (scenario.pullRequests) {
     persisted.pullRequests = scenario.pullRequests
     snapshot.githubAuthConfigured = true

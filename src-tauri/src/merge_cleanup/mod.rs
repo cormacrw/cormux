@@ -298,6 +298,37 @@ pub mod commands {
     ) -> Result<()> {
         super::choose(&state, &thread_id, on)
     }
+
+    /// Asks GitHub whether the workspace's branch was merged, and keeps the answer on the
+    /// workspace: the sidebar's merged icon for a branch gh-stack doesn't know.
+    #[tauri::command]
+    #[specta::specta]
+    pub async fn check_workspace_merged(
+        workspace_id: String,
+        state: State<'_, AppState>,
+    ) -> Result<()> {
+        super::check_merged(&state, &state.github.gh, &workspace_id).await
+    }
+}
+
+/// Records the pull request GitHub merged from the workspace's branch, once; it stays merged.
+pub(crate) async fn check_merged(
+    state: &AppState,
+    prs: &impl MergedPrs,
+    workspace_id: &str,
+) -> Result<()> {
+    let Some(row) = state.store.workspace_by_id(workspace_id)? else {
+        return Ok(());
+    };
+    if row.merged_pr_number.is_some() {
+        return Ok(());
+    }
+    let record = state.workspaces.get(workspace_id).await?;
+    if let Some(number) = merged_pr(state, prs, &record).await? {
+        state.store.set_workspace_merged_pr(workspace_id, number)?;
+        state.out.changed();
+    }
+    Ok(())
 }
 
 /// Ticks or unticks Delete once merged, from the window or a phone. Ticking looks at once, so a
@@ -495,6 +526,47 @@ mod tests {
             "{:?}",
             fixture.recording.toasts()
         );
+    }
+
+    fn merged_number(state: &AppState) -> Option<i64> {
+        state
+            .store
+            .workspace_by_id("w")
+            .unwrap()
+            .unwrap()
+            .merged_pr_number
+    }
+
+    #[tokio::test]
+    async fn a_merge_is_kept_on_the_workspace_until_it_checks_out_another_branch() {
+        let fixture = ticked().await;
+
+        check_merged(&fixture.state, &Merged::default(), "w")
+            .await
+            .unwrap();
+        assert_eq!(merged_number(&fixture.state), None);
+
+        check_merged(&fixture.state, &fixture.merged_at(fixture.head()), "w")
+            .await
+            .unwrap();
+        assert_eq!(merged_number(&fixture.state), Some(12));
+
+        // Once merged it stays merged, without asking GitHub again.
+        check_merged(&fixture.state, &Merged::default(), "w")
+            .await
+            .unwrap();
+        assert_eq!(merged_number(&fixture.state), Some(12));
+
+        let worktree = fixture.worktree.to_str().unwrap();
+        let store = &fixture.state.store;
+        store
+            .set_workspace_checkout("w", "feat/x", worktree)
+            .unwrap();
+        assert_eq!(merged_number(&fixture.state), Some(12));
+        store
+            .set_workspace_checkout("w", "feat/y", worktree)
+            .unwrap();
+        assert_eq!(merged_number(&fixture.state), None);
     }
 
     #[tokio::test]

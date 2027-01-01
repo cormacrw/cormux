@@ -715,7 +715,9 @@ impl Store {
         worktree_path: &str,
     ) -> Result<()> {
         self.execute(
-            "UPDATE workspaces SET branch = ?1, worktree_path = ?2 WHERE id = ?3",
+            "UPDATE workspaces SET branch = ?1, worktree_path = ?2,
+                merged_pr_number = CASE WHEN branch = ?1 THEN merged_pr_number END
+             WHERE id = ?3",
             rusqlite::params![branch, worktree_path, workspace_id],
         )
     }
@@ -729,6 +731,13 @@ impl Store {
         self.execute(
             "UPDATE workspaces SET pr_number = ?1, pr_html_url = ?2 WHERE id = ?3",
             rusqlite::params![pr_number, pr_html_url, workspace_id],
+        )
+    }
+
+    pub fn set_workspace_merged_pr(&self, workspace_id: &str, number: i64) -> Result<()> {
+        self.execute(
+            "UPDATE workspaces SET merged_pr_number = ?1 WHERE id = ?2",
+            rusqlite::params![number, workspace_id],
         )
     }
 

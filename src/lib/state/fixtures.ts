@@ -18,6 +18,7 @@ export function workspaceFixture(patch: Partial<Workspace> = {}): Workspace {
     summary: null,
     prNumber: null,
     prHtmlUrl: null,
+    mergedPrNumber: null,
     setupFailure: null,
     branchLock: null,
     reviewBlock: null,

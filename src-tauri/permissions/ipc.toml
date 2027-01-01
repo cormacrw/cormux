@@ -70,6 +70,7 @@ commands.allow = [
   "get_teardown_preview",
   "teardown_workspace",
   "set_delete_when_merged",
+  "check_workspace_merged",
   "open_workspace_terminal",
   "open_workspace_editor",
   "control_workspace_app",

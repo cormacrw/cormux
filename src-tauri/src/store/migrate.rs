@@ -20,7 +20,7 @@ pub struct RustMigration {
 /// number, so every later one is numbered by when it was written: `YYYYMMDDHHMMSS_name`, in
 /// UTC. Those are all far larger, so the numbered ones still run first.
 #[cfg(test)]
-const LAST_NUMBERED: i64 = 42;
+const LAST_NUMBERED: i64 = 43;
 
 /// The number a migration's name starts with, up to its first `_`.
 fn version(name: &str) -> i64 {
@@ -140,6 +140,7 @@ const MIGRATIONS: &[Migration] = migrations![
     "040_delete_when_merged",
     "041_usage_events",
     "042_repo_thumbnail",
+    "043_workspace_merged_pr",
     // Numbered by timestamp from here on: see `LAST_NUMBERED`.
     "20261231120000_repo_copy_paths",
 ];
@@ -349,13 +350,13 @@ mod tests {
     fn later_migrations_are_numbered_by_a_real_timestamp() {
         for good in [
             "001_initial",
-            "042_repo_thumbnail",
+            "043_workspace_merged_pr",
             "20261231120000_repo_copy_paths",
         ] {
             assert_eq!(misnamed(good), None, "{good}");
         }
         for bad in [
-            "043_next_in_line",
+            "044_next_in_line",
             "20261331120000_no_such_month",
             "1767182400_unix_seconds",
             "20261231120000_",

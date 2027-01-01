@@ -45,6 +45,8 @@ pub struct WorkspaceRow {
     pub archived_at: Option<String>,
     /// The workspace's own run command, which Run starts instead of the repo's.
     pub run_command: Option<String>,
+    /// The pull request GitHub merged from `branch`, once Cormux has seen it merge.
+    pub merged_pr_number: Option<i64>,
 }
 
 impl WorkspaceRow {
@@ -74,6 +76,7 @@ impl WorkspaceRow {
             pr_html_url: None,
             archived_at: None,
             run_command: None,
+            merged_pr_number: None,
         }
     }
 

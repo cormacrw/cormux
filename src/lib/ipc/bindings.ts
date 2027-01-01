@@ -587,6 +587,18 @@ async setDeleteWhenMerged(threadId: string, on: boolean) : Promise<Result<null, 
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * Asks GitHub whether the workspace's branch was merged, and keeps the answer on the
+ * workspace: the sidebar's merged icon for a branch gh-stack doesn't know.
+ */
+async checkWorkspaceMerged(workspaceId: string) : Promise<Result<null, Error>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("check_workspace_merged", { workspaceId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async openWorkspaceTerminal(workspaceId: string) : Promise<Result<null, Error>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("open_workspace_terminal", { workspaceId }) };
@@ -2016,7 +2028,11 @@ summary: string | null; summaryAt: string | null; kind: WorkspaceKind; prNumber:
 /**
  * The workspace's own run command, which Run starts instead of the repo's.
  */
-runCommand: string | null }
+runCommand: string | null; 
+/**
+ * The pull request GitHub merged from `branch`, once Cormux has seen it merge.
+ */
+mergedPrNumber: number | null }
 /**
  * A workspace whose app Run can't start now, and why, for the snapshot.
  */
