@@ -63,10 +63,10 @@ fn setup(engines: Arc<dyn Engines>) -> Setup {
         workspaces: Workspaces::new(store.clone()),
         host_tools: Arc::new(|settings, _thread| HostToolsConfig {
             server_name: "host".into(),
-            disallowed: if settings.experimental_references {
-                Vec::new()
-            } else {
+            disallowed: if settings.run_everything {
                 vec!["attach".into()]
+            } else {
+                Vec::new()
             },
             ..HostToolsConfig::default()
         }),
@@ -280,10 +280,10 @@ async fn a_session_starts_with_the_threads_choices_and_the_host_tools_its_settin
     assert_eq!(launched.instructions, "w1 resuming=true");
     let tools = launched.host_tools.unwrap();
     assert_eq!(tools.server_name, "host");
-    assert_eq!(tools.disallowed, ["attach"], "References is off");
+    assert!(tools.disallowed.is_empty());
 
     Settings {
-        experimental_references: true,
+        run_everything: true,
         ..Settings::default()
     }
     .save(&setup.store);
@@ -293,7 +293,7 @@ async fn a_session_starts_with_the_threads_choices_and_the_host_tools_its_settin
         .await
         .unwrap();
     let relaunched = fake.launches().remove(1);
-    assert!(relaunched.host_tools.unwrap().disallowed.is_empty());
+    assert_eq!(relaunched.host_tools.unwrap().disallowed, ["attach"]);
 }
 
 #[tokio::test]
