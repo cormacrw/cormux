@@ -86,6 +86,24 @@ struct TimelineFold: Equatable {
 }
 
 enum Timeline {
+    /// `progressReplyIds` in the desktop's `src/lib/thread/live-status.ts`: replies the agent
+    /// wrote on its way to the answer, followed by more tool calls in the same turn. They draw
+    /// quieter, so the turn's final reply stands out. A reply only becomes one once a tool run
+    /// comes after it, so the one being written stays full strength until then.
+    static func progressReplyIds(_ items: [TimelineItem]) -> Set<String> {
+        var ids = Set<String>()
+        var toolsAfter = false
+        for item in items.reversed() {
+            switch item.kind {
+            case .toolRun: toolsAfter = true
+            case .user, .worked, .reports: toolsAfter = false
+            case .reply: if toolsAfter { ids.insert(item.id) }
+            default: break
+            }
+        }
+        return ids
+    }
+
     /// `ATTACHED_LINE_PREFIX` in the bindings.
     static let attachedLinePrefix = "Attached: "
 

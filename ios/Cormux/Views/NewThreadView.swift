@@ -14,6 +14,7 @@ struct NewThreadView: View {
     @State private var first = ""
     @State private var picks: [PhotosPickerItem] = []
     @State private var photos: [ComposerPhoto] = []
+    @State private var skills: [Skill]?
     @State private var starting = false
     @State private var failure: String?
     @FocusState private var focused: Bool
@@ -49,49 +50,33 @@ struct NewThreadView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .bottomBar)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(alignment: .leading, spacing: 8) {
-                ConnectionNotice().padding(.horizontal, -16)
-                VStack(alignment: .leading, spacing: 0) {
-                    PhotoStrip(photos: $photos)
-                    HStack(alignment: .bottom, spacing: 8) {
-                        TextField("What should the agent do?", text: $first, axis: .vertical)
-                            .lineLimit(3...8)
-                            .focused($focused)
-                            .padding(.vertical, 7)
-                        SendButton(label: "Start thread", enabled: canStart, action: start)
-                    }
+            VStack(alignment: .leading, spacing: 0) {
+                ConnectionNotice()
+                // The thread's own composer, so the field looks the same before and after.
+                PromptField(
+                    placeholder: "What should the agent do?",
+                    text: $first,
+                    picks: $picks,
+                    photos: $photos,
+                    focused: $focused,
+                    skills: skills
+                ) {
+                    SendButton(label: "Start thread", enabled: canStart, action: start)
+                } pills: {
+                    repoMenu
+                    engineMenu
+                    modelMenu
                 }
-                .padding(.leading, 16)
-                .padding(.trailing, 6)
-                .padding(.vertical, 4)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        PhotosPicker(selection: $picks, maxSelectionCount: 6, matching: .images) {
-                            Image(systemName: "photo.on.rectangle.angled")
-                                .frame(height: 20)
-                        }
-                        .accessibilityLabel("Attach photos")
-                        repoMenu
-                        engineMenu
-                        modelMenu
-                    }
-                    .buttonStyle(.bordered)
-                    .buttonBorderShape(.capsule)
-                    .tint(.primary)
-                    .font(.subheadline)
-                }
+                .padding(.top, 6)
+                .padding(.bottom, 4)
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 6)
-            .padding(.bottom, 8)
         }
         .task {
             focused = true
             await loadEngines()
         }
         .task(id: chosenEngine) { await loadModels() }
+        .task(id: SkillSource(repoId: chosenRepo?.id, engine: chosenEngine)) { await loadSkills() }
         .loadsPhotos(from: $picks, into: $photos)
     }
 
@@ -180,6 +165,22 @@ struct NewThreadView: View {
         if model == nil || !found.options.contains(where: { $0.id == model }) {
             model = found.current ?? found.options.first?.id
         }
+    }
+
+    /// The repo and engine a new thread's skills depend on.
+    private struct SkillSource: Equatable {
+        var repoId: String?
+        var engine: String
+    }
+
+    private func loadSkills() async {
+        skills = nil
+        guard let repoId = chosenRepo?.id, let api = client.api else {
+            skills = []
+            return
+        }
+        // A Mac that can't list them (one from before the route) offers none.
+        skills = (try? await api.repoSkills(repoId: repoId, engine: chosenEngine)) ?? []
     }
 
     private func start() {

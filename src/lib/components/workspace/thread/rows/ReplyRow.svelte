@@ -12,13 +12,20 @@
   // Only the tag blocks come out here; the prose is lexed once, as it renders.
   const reply = $derived(splitReply(item.text, { streaming: live }))
   const replyText = $derived(reply.prose)
+  // Only the colour and slant change when it becomes one, so the row keeps its height.
+  const progress = $derived(ctx.progressIds.has(item.id))
 </script>
 
 <RowShell id={item.id} {ctx}>
   <!-- A reply that was only a findings block has nothing to show. -->
   <div class={['group max-w-[42rem]', !reply.shows && 'hidden']}>
     {#if replyText}
-      <div class="text-sm text-foreground">
+      <div
+        class={[
+          'text-sm',
+          progress ? 'agent-progress text-muted-foreground' : 'text-foreground',
+        ]}
+      >
         <StreamingText
           text={replyText}
           entries={ctx.entries}
