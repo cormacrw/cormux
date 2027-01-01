@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import type { PlanStepStatus, TranscriptEvent } from '$lib/ipc/bindings'
+import type { TranscriptEvent } from '$lib/ipc/bindings'
+import {
+  agentChunk as agent,
+  planEvent as plan,
+  thoughtChunk as thought,
+  userChunk as user,
+} from '../fixtures'
 import { TimelineBuilder } from './builder'
 import { foldTimeline, type FoldInput } from './fold'
 
@@ -17,31 +23,11 @@ const tool = (id: string, extra: Partial<ToolCall> = {}): TranscriptEvent =>
     ...extra,
   }) as TranscriptEvent
 
-const user = (text: string): TranscriptEvent => ({
-  type: 'messageChunk',
-  role: 'user',
-  text,
-})
-const agent = (text: string): TranscriptEvent => ({
-  type: 'messageChunk',
-  role: 'agent',
-  text,
-})
-const thought = (text: string): TranscriptEvent => ({
-  type: 'messageChunk',
-  role: 'thought',
-  text,
-})
 const end: TranscriptEvent = {
   type: 'turnEnd',
   stop_reason: 'end',
   error: null,
 }
-const plan = (status: PlanStepStatus): TranscriptEvent =>
-  ({
-    type: 'plan',
-    entries: [{ content: 'Step', status }],
-  }) as TranscriptEvent
 const update = (id: string): TranscriptEvent =>
   ({
     type: 'toolCallUpdate',

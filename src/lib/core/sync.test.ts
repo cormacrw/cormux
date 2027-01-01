@@ -1,17 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Snapshot } from '$lib/ipc/bindings'
+import { deferred } from './fixtures'
 
 vi.mock('$lib/ipc/bindings', () => ({ commands: {}, events: {} }))
 
 const { createSync } = await import('./sync')
 
 const snapshot = (version: number) => ({ version }) as Snapshot
-
-function deferred<T>() {
-  let resolve!: (value: T) => void
-  const promise = new Promise<T>((done) => (resolve = done))
-  return { promise, resolve }
-}
 
 const NO_CHANGE = { repoGit: false }
 

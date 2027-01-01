@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { TimelineStep, ToolRole, TranscriptEvent } from '$lib/ipc/bindings'
+import { commandRole as command } from '$lib/thread/fixtures'
 import { TimelineBuilder } from '$lib/thread/timeline/builder'
 import type { RunStep, TimelineItem } from '$lib/thread/timeline-types'
 import { stepIcon } from './step-icons'
@@ -40,12 +41,6 @@ const call = (
   locations: [],
   detail: null,
   parent_id: parent ?? null,
-})
-
-const command = (text: string): ToolRole => ({
-  kind: 'command',
-  command: text,
-  description: null,
 })
 
 const autoApproved: TranscriptEvent = {
