@@ -50,6 +50,9 @@ impl HarnessEnv {
 ///
 /// Every snapshot asks for each repo's config twice (its run command and its setup), so a parsed
 /// file is kept until the file's modified time or length changes; each ask is then one `stat`.
+/// On a filesystem that keeps modified times to the second (not APFS, which keeps nanoseconds),
+/// an edit that keeps the file's length within the same second as the last read goes unseen
+/// until the file changes again.
 pub fn read_committed_config(repo_path: &Path) -> Result<Option<CommittedRepoConfig>> {
     let file = crate::paths::repo_config(repo_path);
     let stamp = match std::fs::metadata(&file) {

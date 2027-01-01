@@ -568,10 +568,20 @@ pub fn start_settling(state: &AppState) {
 }
 
 /// Each thread's ends are settled one at a time, in the order they came, but apart from every
-/// other thread's: `ended` waits for its thread's operation, and one thread held up (a slow
+/// other thread's, on a queue that lasts while it has ends to settle: `ended` waits for its thread's operation, and one thread held up (a slow
 /// launch, a teardown) used to hold up every other thread's turn end behind it.
-async fn settle(state: AppState, mut turn_ends: tokio::sync::broadcast::Receiver<TurnEnd>) {
-    let mut queues: HashMap<String, tokio::sync::mpsc::UnboundedSender<TurnEnd>> = HashMap::new();
+async fn settle(state: AppState, turn_ends: tokio::sync::broadcast::Receiver<TurnEnd>) {
+    settle_with(state, turn_ends, SettleQueues::default()).await;
+}
+
+type SettleQueues =
+    std::sync::Arc<Mutex<HashMap<String, tokio::sync::mpsc::UnboundedSender<TurnEnd>>>>;
+
+async fn settle_with(
+    state: AppState,
+    mut turn_ends: tokio::sync::broadcast::Receiver<TurnEnd>,
+    shared: SettleQueues,
+) {
     loop {
         let end = match turn_ends.recv().await {
             Ok(end) => end,
@@ -581,11 +591,32 @@ async fn settle(state: AppState, mut turn_ends: tokio::sync::broadcast::Receiver
             }
             Err(RecvError::Closed) => break,
         };
+        // The dispatch and a worker's goodbye take the same lock, so an end is either queued
+        // to a worker that will settle it or starts a new worker after the old one is gone:
+        // none is dropped, and a thread's ends settle in the order they came.
+        let mut queues = crate::sync::lock(&shared);
         let queue = queues.entry(end.thread_id.clone()).or_insert_with(|| {
             let (queue, mut ends) = tokio::sync::mpsc::unbounded_channel::<TurnEnd>();
-            let state = state.clone();
+            let (state, shared, thread_id) = (state.clone(), shared.clone(), end.thread_id.clone());
             tokio::spawn(async move {
-                while let Some(end) = ends.recv().await {
+                loop {
+                    let next = match ends.try_recv() {
+                        Ok(end) => Some(end),
+                        Err(_) => {
+                            let mut queues = crate::sync::lock(&shared);
+                            match ends.try_recv() {
+                                Ok(end) => Some(end),
+                                // Idle: the thread's queue goes until its next end.
+                                Err(_) => {
+                                    queues.remove(&thread_id);
+                                    None
+                                }
+                            }
+                        }
+                    };
+                    let Some(end) = next else {
+                        return;
+                    };
                     ended(&state, &end).await;
                 }
             });
@@ -1199,6 +1230,32 @@ mod tests {
         })
         .await
         .expect("t1 settles once its operation is done");
+    }
+
+    /// Bug: each thread that ever ended a turn kept a queue and a parked task for the life of
+    /// the app.
+    #[tokio::test]
+    async fn a_threads_settling_queue_goes_once_its_ends_are_settled() {
+        let (state, _engine, _recording) =
+            seeded(ThreadStatus::Running, WorkspaceLifecycle::Running).await;
+        let (ends, turn_ends) = tokio::sync::broadcast::channel(8);
+        let queues = SettleQueues::default();
+        tokio::spawn(settle_with(state.clone(), turn_ends, queues.clone()));
+        state.engines.close_turn(T);
+        ends.send(TurnEnd {
+            thread_id: T.to_string(),
+            engine: state.engines.current_engine(T),
+            interrupted: false,
+            queued: false,
+        })
+        .unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            while thread_status(&state, T) != "idle" || !crate::sync::lock(&queues).is_empty() {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("the settled thread's queue stayed");
     }
 
     #[tokio::test]
