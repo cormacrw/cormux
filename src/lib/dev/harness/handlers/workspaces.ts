@@ -1,3 +1,4 @@
+import { DEFAULT_EFFORT } from '$lib/engine/engines'
 import type { FindingStatus } from '$lib/ipc/bindings'
 import { appendEvent, shownMessage, storeNow } from '../db'
 import { leadThreadFixture, WORKSPACE_ID, workspaceFixture } from '../fixtures'
@@ -5,7 +6,6 @@ import { CHANGE, type HarnessRuntime } from '../runtime'
 import type { HandlerSlice, Input, Unsupported } from '../types'
 
 export const workspaceUnsupported = [
-  'rename_workspace',
   'retry_workspace_provisioning',
   'skip_workspace_provisioning_setup',
   'send_workspace_findings',
@@ -68,6 +68,13 @@ export function workspaceHandlers(runtime: HarnessRuntime) {
   }
 
   return {
+    rename_workspace: ({ input }: Input<'rename_workspace'>) => {
+      const { row, record } = runtime.findWorkspace(input.workspaceId)
+      if (row) row.name = input.name
+      if (record) record.name = input.name
+      emitStateChanged(CHANGE.state)
+      return null
+    },
     set_workspace_run_command: ({
       workspaceId,
       command,
@@ -116,7 +123,10 @@ export function workspaceHandlers(runtime: HarnessRuntime) {
         created.threadId,
         input.model ?? runtime.lastModels.get(kind) ?? null,
       )
-      runtime.threadEfforts.set(created.threadId, input.effort)
+      runtime.threadEfforts.set(
+        created.threadId,
+        input.effort ?? DEFAULT_EFFORT,
+      )
       return created
     },
     // The fixture workspace stands in for the review workspace the core opens.

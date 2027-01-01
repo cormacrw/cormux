@@ -61,6 +61,17 @@ async detectEngines() : Promise<Result<EngineStatus[], Error>> {
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * The engines installed on this Mac, without asking each for its version or sign-in.
+ */
+async installedEngines() : Promise<Result<EngineKind[], Error>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("installed_engines") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async sendThreadPrompt(threadId: string, text: string, attachments: PromptAttachment[]) : Promise<Result<SentMessage | null, Error>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("send_thread_prompt", { threadId, text, attachments }) };
@@ -488,6 +499,14 @@ async createWorkspaceBranch(input: CreateWorkspaceBranchInput) : Promise<Result<
     else return { status: "error", error: e  as any };
 }
 },
+async renameWorkspaceBranch(input: CreateWorkspaceBranchInput) : Promise<Result<null, Error>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("rename_workspace_branch", { input }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async getWorkspaceStack(workspaceId: string) : Promise<Result<WorkspaceStack, Error>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("get_workspace_stack", { workspaceId }) };
@@ -728,6 +747,26 @@ async remoteRevokeDevice(deviceId: string) : Promise<Result<null, Error>> {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
+},
+async usageSummary() : Promise<Result<UsageSummary, Error>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("usage_summary") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Writes the log to `path` as JSON Lines, from `since_ms` on when given. Returns how many events
+ * it wrote.
+ */
+async exportUsage(path: string, sinceMs: number | null) : Promise<Result<number, Error>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("export_usage", { path, sinceMs }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
 }
 }
 
@@ -752,7 +791,7 @@ toastRaised: "toast-raised"
 
 export const ATTACHED_LINE_PREFIX = "Attached: " as const;
 export const CONVERSATION_STEP_KINDS = ["sessionStarted","sessionResumed"] as const;
-export const DEFAULT_SETTINGS = {"bangs":[],"clickupFolderId":"","clickupHiddenStatuses":[],"clickupSpaceId":"","clickupWorkspaceId":"","defaultEngine":"claude","defaultRepo":"","editorApp":"","experimentalReferences":false,"notifyApprovals":true,"notifyReviewFinished":true,"prPrompt":"","reduceMotion":false,"remoteBatteryFloor":30,"remoteEnabled":false,"remoteKeepAwake":true,"remotePort":47600,"runEverything":false,"sendAndNext":"newestUnread","terminalApp":"","worktreeRoot":"~/.harness/worktrees"} as const;
+export const DEFAULT_SETTINGS = {"bangs":[],"clickupFolderId":"","clickupHiddenStatuses":[],"clickupSpaceId":"","clickupWorkspaceId":"","defaultEngine":"claude","defaultRepo":"","editorApp":"","notifyApprovals":true,"notifyReviewFinished":true,"prPrompt":"","reduceMotion":false,"remoteBatteryFloor":30,"remoteEnabled":false,"remoteKeepAwake":true,"remotePort":47600,"runEverything":false,"sendAndNext":"newestUnread","terminalApp":"","worktreeRoot":"~/.harness/worktrees"} as const;
 export const ENGINE_EFFORTS = [{"id":"low","label":"Low"},{"id":"medium","label":"Medium"},{"id":"high","label":"High"},{"id":"xhigh","label":"Extra high"},{"id":"max","label":"Max"}] as const;
 export const ENGINE_MODELS = [{"id":"claude-fable-5-2","label":"Fable 5.2"},{"id":"claude-opus-5-6","label":"Opus 5.6"},{"id":"claude-sonnet-5-5","label":"Sonnet 5.5"},{"id":"claude-haiku-5-5","label":"Haiku 5.5"}] as const;
 export const FINDINGS_BLOCK_TAG = "cormux-findings" as const;
@@ -813,7 +852,11 @@ export type BranchChange = { kind: "checkedOut"; previous: string } | { kind: "c
 /**
  * Noticed on disk: something other than Cormux moved the worktree.
  */
-{ kind: "checkedOutOutside"; previous: string } | { kind: "addedToStack"; on_top_of: string } | { kind: "stackPushed" } | { kind: "stackSynced" }
+{ kind: "checkedOutOutside"; previous: string } | 
+/**
+ * The checked-out branch renamed in place, from the header.
+ */
+{ kind: "renamed"; previous: string } | { kind: "addedToStack"; on_top_of: string } | { kind: "stackPushed" } | { kind: "stackSynced" }
 export type BranchDeletion = "deleted" | 
 /**
  * Not deleted: origin doesn't have the branch as it is locally, so deleting it
@@ -891,7 +934,7 @@ base: string | null; goal: string;
  */
 model: string | null; 
 /**
- * The effort level to start on; `None` leaves the engine's default.
+ * The effort level to start on; `None` starts on medium.
  */
 effort: string | null; 
 /**
@@ -1297,11 +1340,7 @@ export type Settings = { reduceMotion: boolean;
 /**
  * Approve every tool request without asking. Questions still wait for the user.
  */
-runEverything: boolean; 
-/**
- * The experimental References panel, and the tool that pins links to it.
- */
-experimentalReferences: boolean; notifyApprovals: boolean; notifyReviewFinished: boolean; defaultEngine: EngineKind; 
+runEverything: boolean; notifyApprovals: boolean; notifyReviewFinished: boolean; defaultEngine: EngineKind; 
 /**
  * Where ⌘↵ in a thread's prompt goes once the message is sent.
  */
@@ -1359,11 +1398,7 @@ export type SettingsPatch = { reduceMotion?: boolean | null;
 /**
  * Approve every tool request without asking. Questions still wait for the user.
  */
-runEverything?: boolean | null; 
-/**
- * The experimental References panel, and the tool that pins links to it.
- */
-experimentalReferences?: boolean | null; notifyApprovals?: boolean | null; notifyReviewFinished?: boolean | null; defaultEngine?: EngineKind | null; 
+runEverything?: boolean | null; notifyApprovals?: boolean | null; notifyReviewFinished?: boolean | null; defaultEngine?: EngineKind | null; 
 /**
  * Where ⌘↵ in a thread's prompt goes once the message is sent.
  */
@@ -1596,7 +1631,8 @@ path: string;
 previewUrl: string | null }
 /**
  * The models or effort levels a thread can switch to, and the one it's on. A model is always
- * named; `None` for an effort is the engine's default.
+ * named; `None` for an effort is the engine's default, which only threads from before efforts
+ * started on medium are left on.
  */
 export type ThreadModels = { current: string | null; options: ModelOption[] }
 /**
@@ -1715,6 +1751,14 @@ export type TranscriptEvent = StepEvent | UserMessage | Briefing | ThreadReports
  * logged); the seqs bound every row read, so paging carries on past them.
  */
 export type TranscriptPage = { events: SavedEvent[]; oldestSeq: number | null; newestSeq: number | null; hasOlder: boolean; hasNewer: boolean }
+/**
+ * What Settings shows about the log.
+ */
+export type UsageSummary = { events: number; turns: number; threads: number; 
+/**
+ * When the oldest event was recorded, in Unix milliseconds.
+ */
+sinceMs: number | null; deviceId: string }
 export type UserMessage = { type: "messageChunk"; role: UserRole; text: string }
 export type UserRole = "user"
 /**

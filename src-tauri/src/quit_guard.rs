@@ -13,6 +13,7 @@ use crate::menu_bar;
 use crate::model::ThreadStatus;
 use crate::state::AppState;
 use crate::store::types::ThreadRow;
+use crate::usage_log;
 
 /// How many threads the question names before it counts the rest.
 const NAMED: usize = 6;
@@ -53,7 +54,8 @@ pub fn holds(app: &AppHandle) -> bool {
     true
 }
 
-/// Stops every agent and every app Run started. The first call does it; later ones return.
+/// Records the quit, then stops every agent and every app Run started. The first call does it;
+/// later ones return.
 pub fn shutdown(app: &AppHandle) {
     let Some(guard) = app.try_state::<QuitGuard>() else {
         return;
@@ -62,6 +64,7 @@ pub fn shutdown(app: &AppHandle) {
         return;
     }
     if let Some(state) = app.try_state::<AppState>() {
+        usage_log::session::quit(&state.store);
         state.engines.kill_all();
         state.process.stop_all();
     }

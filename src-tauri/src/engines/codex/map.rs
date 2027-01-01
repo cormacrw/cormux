@@ -3,6 +3,7 @@
 
 use serde_json::Value;
 
+use crate::engines::TurnTokens;
 use crate::engines::events::{
     AgentEvent, EditVerb, PlanStep, PlanStepStatus, ToolCallStatus, ToolRole,
 };
@@ -284,6 +285,28 @@ pub fn usage(params: &Value) -> Option<(u64, u64)> {
     Some((used, window))
 }
 
+/// `thread/tokenUsage/updated`'s running total for the session, and the running total from
+/// before the model call it reports, so a turn's spend is the first's `before` to the last's
+/// `total` even on a resumed session. Codex counts cached input inside `inputTokens`.
+pub fn spent(params: &Value) -> Option<(TurnTokens, TurnTokens)> {
+    let usage = params.get("tokenUsage")?;
+    let tokens = |at: &str| -> Option<TurnTokens> {
+        let counts = usage.get(at)?;
+        let count = |key: &str| counts.get(key).and_then(Value::as_u64).unwrap_or(0);
+        let cached = count("cachedInputTokens");
+        Some(TurnTokens {
+            input: count("inputTokens").saturating_sub(cached),
+            output: count("outputTokens"),
+            cache_read: cached,
+            cache_write: 0,
+            reasoning: count("reasoningOutputTokens"),
+        })
+    };
+    let total = tokens("total")?;
+    let before = total.since(tokens("last").unwrap_or_default());
+    Some((before, total))
+}
+
 /// How a `turn/completed` says its turn ended.
 pub fn turn_end(turn: &Value) -> (StopReason, Option<String>) {
     match text(turn, "status") {
@@ -471,5 +494,37 @@ mod tests {
         }});
         assert_eq!(usage(&params), Some((12003, 258400)));
         assert_eq!(usage(&json!({})), None);
+    }
+
+    #[test]
+    fn a_token_update_gives_the_running_total_before_and_after_its_call() {
+        let params = json!({ "tokenUsage": {
+            "total": { "inputTokens": 900, "cachedInputTokens": 600, "outputTokens": 120,
+                       "reasoningOutputTokens": 40, "totalTokens": 1020 },
+            "last": { "inputTokens": 300, "cachedInputTokens": 200, "outputTokens": 20,
+                      "reasoningOutputTokens": 5, "totalTokens": 320 },
+        }});
+        let (before, total) = spent(&params).unwrap();
+        assert_eq!(
+            total,
+            TurnTokens {
+                input: 300,
+                output: 120,
+                cache_read: 600,
+                cache_write: 0,
+                reasoning: 40
+            }
+        );
+        assert_eq!(
+            total.since(before),
+            TurnTokens {
+                input: 100,
+                output: 20,
+                cache_read: 200,
+                cache_write: 0,
+                reasoning: 5
+            }
+        );
+        assert_eq!(spent(&json!({})), None);
     }
 }

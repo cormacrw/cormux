@@ -601,6 +601,12 @@ impl Git {
         Self::require_success(&output, "switch -c")
     }
 
+    /// Renames the branch checked out in `worktree`, which stays checked out under its new name.
+    pub async fn rename_current_branch(&self, worktree: &Path, branch: &str) -> Result<()> {
+        let output = self.run(worktree, &["branch", "-m", branch]).await?;
+        Self::require_success(&output, "branch -m")
+    }
+
     async fn require_clean_worktree(&self, worktree: &Path, action: &str) -> Result<()> {
         let status = self.status_porcelain(worktree).await?;
         if !status.trim().is_empty() {
