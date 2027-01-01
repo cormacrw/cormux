@@ -13,9 +13,13 @@
   export const HERO_COLUMN =
     'mx-auto flex min-h-full w-full max-w-(--thread-column) flex-col overflow-clip px-4 pt-3 select-text'
 
-  /** A loaded conversation with nothing in it shows the greeting instead. */
+  /**
+   * A loaded conversation with nothing in it shows the greeting instead, unless the agent
+   * is at work in it (or paused mid-turn): asking what to build then would be wrong, and the
+   * live status above the prompt bar needs the conversation's room beneath it.
+   */
   export function showsHero(view: ThreadView) {
-    return view.loaded && view.items.length === 0
+    return view.loaded && view.items.length === 0 && view.live === null
   }
 </script>
 

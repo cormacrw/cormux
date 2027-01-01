@@ -1,7 +1,7 @@
 // What the user does to a thread, with the motion around it: the store only talks to the core.
 import type { ComposerAttachment } from '$lib/composer/attachments'
 import { toastFailure } from '$lib/feedback/action-failure'
-import { wordmark } from '$lib/background/wordmark.svelte'
+import { scene } from '$lib/background/scene.svelte'
 import { threadTimeline } from '$lib/thread/timeline-store.svelte'
 import { snoozes } from '$lib/sidebar/snooze-store.svelte'
 import { threads } from '$lib/state/threads.svelte'
@@ -22,7 +22,7 @@ export async function sendToThread(
   const shown = threadTimeline.userMessageShown(threadId, sending)
   firstPromptTransition(
     () => shown,
-    () => wordmark.glide(),
+    () => scene.glide(),
   )
   const sent = toastFailure(await sending)
   if (sent) wakeThread(threadId)
@@ -52,8 +52,8 @@ export async function switchConversation(
   threadId: string,
   to: ConversationSummary | 'new',
 ) {
-  // For a new session the wordmark starts rising back at once, not after the swap lands.
-  const stayDown = to === 'new' ? wordmark.riseEarly() : undefined
+  // For a new session the aurora starts coming forward at once, not after the swap lands.
+  const stayDown = to === 'new' ? scene.riseEarly() : undefined
   const restore = await leaveConversation()
   const failure = await threadTimeline.switchConversation(threadId, to)
   if (failure) {
