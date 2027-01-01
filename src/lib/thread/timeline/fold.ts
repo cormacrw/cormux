@@ -307,7 +307,7 @@ function foldEvent(
       flushRun(run, items, state.runSeq)
       landPending(state, atMs)
       // The thread's next turn starts on them, as it does on a message from the user. They draw
-      // nothing: the sub-thread is in the References panel, and the agent says what came back.
+      // nothing: the sub-thread is in the Related threads card, and the agent says what came back.
       if (!state.runStartedAt && atMs) state.runStartedAt = atMs
       state.reportsAt = items.length
       state.sealMessage = true

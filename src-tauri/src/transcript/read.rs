@@ -38,6 +38,14 @@ pub struct Page {
     pub next: Option<i64>,
 }
 
+/// The newest page of a transcript, and the `before` that reads further back (`None` at the
+/// start).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Tail {
+    pub entries: Vec<Entry>,
+    pub earlier: Option<i64>,
+}
+
 fn said(kind: &str, payload: &str) -> Option<(Speaker, String)> {
     if kind != MESSAGE && kind != TOOL {
         return None;
@@ -146,8 +154,45 @@ impl Transcript {
         })
     }
 
+    /// The newest entries before `before` (or the end), in order, reading at most `max_events`
+    /// rows and stopping once `max_chars` of text are in; `earlier` continues further back
+    /// (`None` at the start).
+    pub fn tail(
+        &self,
+        thread_id: &str,
+        before: Option<i64>,
+        max_events: usize,
+        max_chars: usize,
+    ) -> Result<Tail> {
+        let mut kept = Vec::new();
+        let (mut chars, mut read) = (0, 0);
+        let mut oldest = None;
+        let mut more = false;
+        self.store
+            .visit_events(thread_id, None, true, |seq, kind, payload| {
+                if before.is_some_and(|before| seq >= before) {
+                    return true;
+                }
+                if chars >= max_chars || read >= max_events {
+                    more = true;
+                    return false;
+                }
+                read += 1;
+                oldest = Some(seq);
+                if let Some((speaker, text)) = said(kind, payload) {
+                    chars += text.chars().count();
+                    kept.push((speaker, text));
+                }
+                true
+            })?;
+        kept.reverse();
+        Ok(Tail {
+            entries: join(kept),
+            earlier: if more { oldest } else { None },
+        })
+    }
+
     /// The first message in the thread, which is what it was started to do.
-    #[cfg(test)]
     pub fn first_message(&self, thread_id: &str) -> Result<Option<String>> {
         let mut first = None;
         self.store
@@ -251,6 +296,34 @@ mod tests {
         assert_eq!(page.next, None);
         assert_eq!(transcript.page("t1", 0, 2, 10_000).unwrap().next, Some(2));
         assert_eq!(transcript.page("t1", 0, 100, 1).unwrap().next, Some(1));
+    }
+
+    #[test]
+    fn the_tail_reads_back_from_the_end_a_page_at_a_time() {
+        let transcript = transcript();
+        transcript.record_user_message("t1", "go").unwrap();
+        transcript.append("t1", agent("a")).unwrap();
+        transcript
+            .record_step("t1", TimelineStep::AgentPaused)
+            .unwrap();
+        transcript.append("t1", agent("b")).unwrap();
+
+        let texts = |tail: &Tail| -> Vec<String> {
+            tail.entries
+                .iter()
+                .map(|entry| entry.text.clone())
+                .collect()
+        };
+        let whole = transcript.tail("t1", None, 100, 10_000).unwrap();
+        assert_eq!(texts(&whole), ["go", "a", "You paused the agent", "b"]);
+        assert_eq!(whole.earlier, None);
+
+        let newest = transcript.tail("t1", None, 2, 10_000).unwrap();
+        assert_eq!(texts(&newest), ["You paused the agent", "b"]);
+        assert_eq!(newest.earlier, Some(3));
+        let older = transcript.tail("t1", newest.earlier, 100, 10_000).unwrap();
+        assert_eq!(texts(&older), ["go", "a"]);
+        assert_eq!(older.earlier, None);
     }
 
     #[test]

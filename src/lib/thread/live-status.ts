@@ -40,6 +40,29 @@ function liveSubtitle(input: LiveInput): string {
   return input.currentTool ?? input.activity
 }
 
+/**
+ * Replies the agent wrote on its way to the answer: text followed by more tool calls in the same
+ * turn. They draw quieter, so the turn's final reply stands out. A reply only becomes one when
+ * a tool run comes after it, so the one being written stays full strength until then.
+ */
+export function progressReplyIds(items: TimelineItem[]): ReadonlySet<string> {
+  const ids = new Set<string>()
+  let toolsAfter = false
+  for (let index = items.length - 1; index >= 0; index -= 1) {
+    const item = items[index]
+    if (!item) continue
+    if (item.kind === 'toolRun') toolsAfter = true
+    else if (
+      item.kind === 'user' ||
+      item.kind === 'wakeups' ||
+      item.kind === 'worked'
+    )
+      toolsAfter = false
+    else if (item.kind === 'reply' && toolsAfter) ids.add(item.id)
+  }
+  return ids
+}
+
 /** The items still being written while the agent works: whichever one it is in last. */
 export function activeIds(items: TimelineItem[], live: boolean) {
   const last = live ? items.at(-1) : undefined

@@ -105,6 +105,7 @@ struct ApprovalCard: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(theme.fill)
+                    .foregroundStyle(theme.onFill)
                 } else {
                     Button {
                         denying = ApprovalTarget(item: item)
@@ -120,6 +121,7 @@ struct ApprovalCard: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(theme.fill)
+                    .foregroundStyle(theme.onFill)
                 }
             }
             .font(.body.weight(.semibold))

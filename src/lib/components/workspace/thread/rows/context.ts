@@ -32,6 +32,8 @@ export type RowContext = ConversationSource & {
     thought: string | null
     run: string | null
   }
+  /** Replies the agent wrote on its way to the answer, drawn quieter so the answer stands out. */
+  readonly progressIds: ReadonlySet<string>
   /** Folds opened in this thread, kept while rows unmount off screen. */
   readonly openFolds: SvelteSet<string>
   /** Put on each row's element with its key (`rowKey`), so the conversation can reach a drawn row. */

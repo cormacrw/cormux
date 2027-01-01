@@ -349,6 +349,13 @@ struct ModelOption: Decodable, Identifiable, Equatable {
     var label: String
 }
 
+/// A Claude Code skill the composer's `/` picker offers. Plugin skills are named `plugin:skill`.
+struct Skill: Decodable, Identifiable, Equatable {
+    var name: String
+    var description: String
+    var id: String { name }
+}
+
 struct PromptAttachment: Encodable {
     var name: String
     var dataBase64: String

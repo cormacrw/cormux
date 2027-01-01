@@ -498,22 +498,23 @@ pub fn branch_locks(
 
 /// Whether a workspace needs the user: nothing works in it, so it needs prompting or closing, or
 /// an agent waits on one of its `pending` approvals. `own` is its own thread's status. An idle
-/// thread whose agent set a timer or watch (`scheduled`) is waiting on that, not on the user;
-/// a paused one still needs resuming. The snapshot carries it for the sidebar, switcher and
+/// thread that is `waiting` on something other than the user (a timer or watch its agent set, or
+/// sub-threads still at work that will report back) isn't the user's move; a paused one still
+/// needs resuming. The snapshot carries it for the sidebar, switcher and
 /// palette. An agent asking about threads gets orchestration's rule instead, where an idle
 /// thread is done rather than waiting.
 pub fn needs_attention(
     workspace: &WorkspaceRecord,
     own: Option<ThreadStatus>,
     pending: usize,
-    scheduled: bool,
+    waiting: bool,
 ) -> bool {
     let working = own.is_some_and(ThreadStatus::is_working)
         || matches!(
             workspace.status,
             WorkspaceLifecycle::Provisioning | WorkspaceLifecycle::Running
         );
-    let waiting = scheduled && own == Some(ThreadStatus::Idle);
+    let waiting = waiting && own == Some(ThreadStatus::Idle);
     (!working && !waiting) || pending > 0
 }
 

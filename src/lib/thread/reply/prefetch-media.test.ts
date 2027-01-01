@@ -13,7 +13,7 @@ const reply = (id: string, text: string): TimelineItem => ({
   id,
   text,
   seq: 1,
-  atMs: 0,
+  atMs: 5_000,
 })
 
 describe('prefetchThreadMedia', () => {
@@ -33,11 +33,11 @@ describe('prefetchThreadMedia', () => {
     }
     prefetchThreadMedia([user, done, typing], '/wt', 'r2', resolve)
     expect(resolve.mock.calls).toEqual([
-      ['/tmp/a.png', '/wt'],
-      ['/tmp/f.webm', '/wt'],
+      ['/tmp/a.png', '/wt', 5_000],
+      ['/tmp/f.webm', '/wt', 5_000],
     ])
 
     prefetchThreadMedia([user, done, typing], '/wt', null, resolve)
-    expect(resolve.mock.calls.slice(2)).toEqual([['/tmp/b.png', '/wt']])
+    expect(resolve.mock.calls.slice(2)).toEqual([['/tmp/b.png', '/wt', 5_000]])
   })
 })

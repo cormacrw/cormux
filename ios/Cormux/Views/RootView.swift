@@ -18,9 +18,15 @@ struct RootView: View {
                             case .thread(let id): ThreadScreen(threadId: id)
                             case .newThread: NewThreadView()
                             case .settings: SettingsView()
-                            case .theme: ThemePicker()
                             }
                         }
+                }
+                // What's on the stack keeps its thread's history, for when it's popped back to.
+                .onChange(of: router.path, initial: true) { _, path in
+                    client.threadsOnStack = Set(path.compactMap { route in
+                        if case .thread(let id) = route { return id }
+                        return nil
+                    })
                 }
             }
         }

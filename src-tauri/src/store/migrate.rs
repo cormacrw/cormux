@@ -146,6 +146,7 @@ const MIGRATIONS: &[Migration] = migrations![
     "20261231120000_repo_copy_paths",
     "20270101053054_no_code_review",
     "20270101100000_scheduled_and_snoozes",
+    "20270101194900_media_versions",
     "20270101202413_session_step_index",
     "20270101233324_thread_seq_reserved",
 ];

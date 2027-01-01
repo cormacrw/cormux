@@ -36,3 +36,8 @@ export function waitingWord(
   const soonest = Math.min(...rows.map((row) => row.dueAtMs))
   return formatSnoozeUntil(soonest, nowMs, { short: true })
 }
+
+/** The sidebar row's short word for a thread waiting on its sub-threads to report back. */
+export function subThreadsWord(count: number): string {
+  return count === 1 ? '1 thread' : `${count} threads`
+}

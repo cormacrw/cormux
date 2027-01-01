@@ -10,12 +10,19 @@
     before,
     after,
     workdir,
-  }: { before: string; after: string; workdir?: string } = $props()
+    asOfMs,
+  }: {
+    before: string
+    after: string
+    workdir?: string
+    /** When the reply was written, so it shows the files as they were then. */
+    asOfMs?: number
+  } = $props()
 
   // Both seen before: drawn at once, so a row coming back on screen doesn't grow.
   function landedPair(): [ResolvedMedia, ResolvedMedia] | null {
-    const first = resolvedMediaNow(before, workdir)
-    const second = resolvedMediaNow(after, workdir)
+    const first = resolvedMediaNow(before, workdir, asOfMs)
+    const second = resolvedMediaNow(after, workdir, asOfMs)
     return first && second ? [first, second] : null
   }
 
@@ -31,7 +38,7 @@
     images = now
     if (now) return
     void Promise.all(
-      sources.map((source) => resolveLocalMedia(source, workdir)),
+      sources.map((source) => resolveLocalMedia(source, workdir, asOfMs)),
     ).then(([first, second]) => {
       if (!stale && first && second) images = [first, second]
     })

@@ -11,19 +11,27 @@
   const live = $derived(item.id === ctx.activeIds.reply)
   const reply = $derived(parseReply(item.text, { streaming: live }))
   const replyText = $derived(replyProse(reply))
+  // Only the colour and slant change when it becomes one, so the row keeps its height.
+  const progress = $derived(ctx.progressIds.has(item.id))
 </script>
 
 <RowShell id={item.id} {ctx}>
   <!-- A reply that was only a findings block has nothing to show. -->
   <div class={['group max-w-[42rem]', !reply.length && 'hidden']}>
     {#if replyText}
-      <div class="text-sm text-foreground">
+      <div
+        class={[
+          'text-sm',
+          progress ? 'agent-progress text-muted-foreground' : 'text-foreground',
+        ]}
+      >
         <StreamingText
           text={replyText}
           entries={ctx.entries}
           key={item.id}
           {live}
           workdir={ctx.workspace.workdir}
+          asOfMs={item.atMs || undefined}
           findPr={ctx.findPr}
           revealFile={ctx.workspace.revealFile}
         />

@@ -17,7 +17,7 @@ final class Walkthrough: XCTestCase {
         shots = env["SHOTS"]
         app = XCUIApplication()
         app.launchEnvironment["CORMUX_DEBUG_PAIR"] = pair
-        if let theme = env["THEME"] { app.launchArguments += ["-theme", theme] }
+        if let accent = env["ACCENT"] { app.launchArguments += ["-accent", accent] }
         // The simulator has no face to show; FACEID=1 leaves the prompt on to look at it.
         if env["FACEID"] != "1" { app.launchArguments += ["-faceIDToApprove", "NO"] }
         // Asked of the app itself: not every simulator runtime follows the device appearance.
@@ -59,10 +59,6 @@ final class Walkthrough: XCTestCase {
         app.buttons["Settings"].tap()
         XCTAssertTrue(app.descendants(matching: .any).containing(NSPredicate(format: "label CONTAINS 'Connected'")).firstMatch.waitForExistence(timeout: 10))
         shot("02-settings")
-        app.buttons.containing(NSPredicate(format: "label CONTAINS 'Theme'")).firstMatch.tap()
-        XCTAssertTrue(app.navigationBars["Theme"].waitForExistence(timeout: 5))
-        shot("03-theme")
-        app.navigationBars.buttons.firstMatch.tap()
         app.navigationBars.buttons.firstMatch.tap()
 
         app.buttons["New thread"].tap()

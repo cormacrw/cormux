@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 import Observation
 
 /// One thread's loaded history and what its conversation shows. It subscribes before it reads,
@@ -20,9 +21,14 @@ final class ThreadStore {
     private(set) var loadError: Error?
     /// A message sent from here that the stream hasn't echoed yet.
     private(set) var sending: String?
+    /// The thread as the snapshot lists it. Kept here, and set only when it changes, so a
+    /// screen showing the thread isn't drawn again for activity in other threads, which a read
+    /// of the whole snapshot would be.
+    private(set) var summary: ThreadSummary?
 
     @ObservationIgnored private weak var client: RunnerClient?
-    @ObservationIgnored private var events: [TimedEvent] = []
+    /// Every event read or streamed, in store order. Readable for tests.
+    @ObservationIgnored private(set) var events: [TimedEvent] = []
     @ObservationIgnored private var approvals: [ApprovalRow] = []
     @ObservationIgnored private var oldestSeq: Int?
     @ObservationIgnored private var newestSavedSeq: Int?
@@ -31,6 +37,11 @@ final class ThreadStore {
     @ObservationIgnored private var catchingUp = false
     @ObservationIgnored private var catchUpAgain = false
     @ObservationIgnored private var opens = 0
+    /// The conversation folded so far, kept so streamed events fold onto it rather than the
+    /// whole conversation being folded again for every batch.
+    @ObservationIgnored private var folder = TimelineFolder(approvals: [])
+    /// How many of `events` the folder has seen, and which conversation it folded them for.
+    @ObservationIgnored private var folded: (events: Int, conversation: String)?
 
     static let page = 300
 
@@ -60,6 +71,8 @@ final class ThreadStore {
 
     func reset() {
         events = []
+        pending = []
+        folded = nil
         items = []
         currentTool = nil
         loaded = false
@@ -159,12 +172,14 @@ final class ThreadStore {
         }
     }
 
-    private func applyPending() {
+    /// Folds what has streamed in since the last batch. Internal so tests can run a batch now.
+    func applyPending() {
         flush = nil
         let batch = pending
         pending = []
         guard !batch.isEmpty else { return }
-        events = Timeline.appendStreamed(events, batch, atMs: Date().epochMs)
+        let next = Timeline.appendingStreamed(events, batch, atMs: Date().epochMs)
+        events = next.events
         if let newest = batch.compactMap(\.seq).max() {
             newestSavedSeq = max(newestSavedSeq ?? 0, newest)
         }
@@ -174,7 +189,7 @@ final class ThreadStore {
         }) {
             sending = nil
         }
-        rebuild()
+        rebuild(appended: next.appended)
     }
 
     private func adoptSaved(_ saved: [SavedEvent]) {
@@ -182,18 +197,36 @@ final class ThreadStore {
             if !loaded { rebuild() }
             return
         }
-        events = Timeline.mergeSaved(events, saved.map(TimedEvent.init))
-        rebuild()
+        let next = Timeline.mergingSaved(events, saved.map(TimedEvent.init))
+        events = next.events
+        rebuild(appended: next.appended)
+    }
+
+    func summaryChanged(_ next: ThreadSummary?) {
+        if next != summary { summary = next }
     }
 
     func approvalsChanged(_ rows: [ApprovalRow]) {
         guard rows != approvals else { return }
         approvals = rows
+        // The folder folded cards against the old rows: whatever folds next starts again, even
+        // before the thread has loaded, when streamed events are folding onto it.
+        folded = nil
         if loaded { rebuild() }
     }
 
-    private func rebuild() {
-        let fold = Timeline.fold(events: Timeline.currentConversation(events), approvals: approvals)
+    /// Folds the conversation again. `appended` says `events` only gained rows at its end since
+    /// the last fold, which then picks up where it was.
+    private func rebuild(appended: Bool = false) {
+        let conversation = events.last?.conversation
+        if appended, let folded, folded.conversation == conversation, folded.events <= events.count {
+            folder.append(events[folded.events...].lazy.filter { Timeline.shows($0, in: folded.conversation) })
+        } else {
+            folder = TimelineFolder(approvals: approvals)
+            folder.append(Timeline.currentConversation(events))
+        }
+        folded = conversation.map { (events.count, $0) }
+        let fold = folder.result()
         if fold.items != items { items = fold.items }
         if fold.currentTool != currentTool { currentTool = fold.currentTool }
     }
@@ -232,17 +265,55 @@ actor MediaResolver {
         var preview: Data?
     }
 
-    private var resolved: [String: Task<Resolved?, Never>] = [:]
-    private var images: [String: Task<Data?, Never>] = [:]
+    /// How much image data is kept for images off screen, and how many resolutions.
+    static let imageCostLimit = 32 << 20
+    static let resolvedCountLimit = 500
+
+    /// Reads under way, so two views asking at once share one.
+    private var resolving: [String: Task<Resolved?, Never>] = [:]
+    private var fetching: [String: Task<Data?, Never>] = [:]
+    /// What came back, least recently used let go first.
+    private let resolved = CostCache<String, Resolved>(countLimit: MediaResolver.resolvedCountLimit, costLimit: .max)
+    private let images = CostCache<String, Data>(countLimit: 300, costLimit: MediaResolver.imageCostLimit)
+
+    /// Counts clears. A read that began before one keeps nothing when it lands, since it may
+    /// be from the Mac this phone was paired with before, at the same address.
+    private var generation = 0
+    private var memoryWarnings: NSObjectProtocol?
+
+    /// What's held, for tests.
+    var heldImageBytes: Int { images.totalCost }
+    var heldResolutions: Int { resolved.count }
+
+    init() {
+        // Image bytes can be read again; memory the system asks for back can't wait.
+        memoryWarnings = NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: nil
+        ) { [weak self] _ in
+            Task { await self?.dropImages() }
+        }
+    }
+
+    deinit {
+        if let memoryWarnings { NotificationCenter.default.removeObserver(memoryWarnings) }
+    }
+
+    private func dropImages() {
+        images.removeAll()
+    }
 
     func clear() {
-        resolved = [:]
-        images = [:]
+        generation += 1
+        resolving = [:]
+        fetching = [:]
+        resolved.removeAll()
+        images.removeAll()
     }
 
     func resolve(source: String, workdir: String?, api: RunnerAPI) async -> Resolved? {
         let key = "\(api.endpoint.host)\u{0}\(workdir ?? "")\u{0}\(source)"
-        if let task = resolved[key] { return await task.value }
+        if let known = resolved.value(for: key) { return known }
+        if let task = resolving[key] { return await task.value }
         let task = Task<Resolved?, Never> {
             guard let media = try? await api.resolveMedia(source: source, workdir: workdir),
                   media.url.hasPrefix("/v1/media/")
@@ -252,35 +323,40 @@ actor MediaResolver {
                 preview: media.previewUrl.flatMap(Self.dataURL)
             )
         }
-        resolved[key] = task
+        resolving[key] = task
+        let started = generation
         let value = await task.value
+        guard generation == started else { return value }
+        resolving[key] = nil
         // Not showable yet isn't never: it's asked again next time.
-        if value == nil { resolved[key] = nil }
+        if let value { resolved.set(value, for: key) }
         return value
     }
 
     func imageData(_ media: Resolved, api: RunnerAPI) async -> Data? {
         if let preview = media.preview { return preview }
-        let key = "\(api.endpoint.host)\u{0}\(media.path)"
-        if let task = images[key] { return await task.value }
-        let task = Task<Data?, Never> { try? await api.mediaData(path: media.path) }
-        images[key] = task
-        let value = await task.value
-        if value == nil { images[key] = nil }
-        return value
+        return await fetch(path: media.path, api: api)
     }
 
     /// The bytes of a file the runner names directly, such as a repo's thumbnail, fetched once
     /// per runner. A thumbnail's name changes with every pick, so a kept copy is never stale.
     func fileData(name: String, api: RunnerAPI) async -> Data? {
         guard !name.isEmpty, !name.hasPrefix("."), !name.contains("/") else { return nil }
-        let path = "/v1/media/\(RunnerAPI.segment(name))"
+        return await fetch(path: "/v1/media/\(RunnerAPI.segment(name))", api: api)
+    }
+
+    private func fetch(path: String, api: RunnerAPI) async -> Data? {
         let key = "\(api.endpoint.host)\u{0}\(path)"
-        if let task = images[key] { return await task.value }
+        if let known = images.value(for: key) { return known }
+        if let task = fetching[key] { return await task.value }
         let task = Task<Data?, Never> { try? await api.mediaData(path: path) }
-        images[key] = task
+        fetching[key] = task
+        let started = generation
         let value = await task.value
-        if value == nil { images[key] = nil }
+        // After a clear, the entry here, if any, is a newer read's, and the bytes aren't kept.
+        guard generation == started else { return value }
+        fetching[key] = nil
+        if let value { images.set(value, for: key, cost: value.count) }
         return value
     }
 
