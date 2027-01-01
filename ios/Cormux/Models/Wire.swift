@@ -116,6 +116,8 @@ struct RepoRecord: Decodable, Identifiable, Equatable {
     var id: String
     var name: String
     var defaultBranch: String?
+    /// The file in the Mac's media folder the repo shows as its thumbnail; nil for its letter.
+    var thumbnail: String?
 }
 
 struct WorkspaceRow: Decodable, Identifiable {

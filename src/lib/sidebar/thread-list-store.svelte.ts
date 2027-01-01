@@ -22,6 +22,7 @@ type ThreadListItem = {
   /** The workspace id. */
   id: string
   title: string
+  repoId: string | null
   repoName: string | null
   branch: string | null
   urgency: ThreadUrgency
@@ -56,6 +57,7 @@ class ThreadList {
       return {
         id: workspace.id,
         title: workspace.name,
+        repoId: workspace.repoId,
         repoName: repos.getById(workspace.repoId)?.name || null,
         branch: workspace.branch,
         urgency: attention.needsYou(workspace.id)

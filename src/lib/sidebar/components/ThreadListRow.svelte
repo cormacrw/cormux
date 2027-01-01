@@ -7,6 +7,7 @@
   import { nav } from '$lib/core/nav.svelte'
   import type { ThreadListRowItem } from '$lib/sidebar/thread-list-store.svelte'
   import { cn } from '$lib/utils'
+  import RepoBadge from '$lib/components/repo/RepoBadge.svelte'
   import LoaderCircle from '@lucide/svelte/icons/loader-circle'
   import AlarmClock from '@lucide/svelte/icons/alarm-clock'
   import AlarmClockOff from '@lucide/svelte/icons/alarm-clock-off'
@@ -167,7 +168,14 @@
             class="flex min-w-0 items-center gap-1 text-[11px] text-muted-foreground"
           >
             {#if item.repoName}
-              <span class="max-w-[55%] shrink-0 truncate">{item.repoName}</span>
+              <span class="flex max-w-[55%] shrink-0 items-center gap-1">
+                <RepoBadge
+                  repoId={item.repoId}
+                  name={item.repoName}
+                  size={12}
+                />
+                <span class="truncate">{item.repoName}</span>
+              </span>
             {/if}
             {#if item.repoName && item.branch}
               <span class="opacity-60">·</span>

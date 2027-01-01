@@ -48,6 +48,7 @@ describe('buildPaletteCommands', () => {
           setupCommands: '',
           runCommand: 'pnpm dev',
           singleInstance: false,
+          thumbnail: null,
         },
       ],
       appControlsFor: () =>
