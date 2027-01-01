@@ -669,6 +669,37 @@
   padding: 0;
 }
 
+/*
+ * A tool run's lines, one grid for every kind of step: a 0.875rem icon, a 0.5rem gap, then the
+ * words. Anything under a step (its output, a subagent's steps) starts where the words do.
+ */
+.step-line {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 1.375rem;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  line-height: 1rem;
+  list-style: none;
+}
+
+.step-line::-webkit-details-marker {
+  display: none;
+}
+
+.step-indent {
+  margin-left: 1.375rem;
+}
+
+/* The guide line runs down the middle of the icon above it. */
+.step-children {
+  margin-left: calc(0.4375rem - 0.5px);
+  border-left: 1px solid var(--border);
+  padding-left: calc(0.9375rem - 0.5px);
+}
+
 /* A GitHub PR or commit link, with what's known about it. */
 .agent-markdown a.ref-card {
   display: inline-flex;

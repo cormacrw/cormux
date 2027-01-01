@@ -22,6 +22,11 @@ export const SHORTCUTS = {
     key: ['1', '2', '3', '4', '5', '6', '7', '8', '9'],
     description: 'Open a thread, in sidebar order',
   },
+  latestThread: {
+    label: '⌘U',
+    key: 'u',
+    description: 'Open the thread with the latest activity',
+  },
   switcher: {
     label: 'Ctrl+Tab',
     ctrlKey: 'Tab',
@@ -136,7 +141,7 @@ export type MatchedShortcutId = {
 }[ShortcutId]
 
 /** Buttons, tooltips and aria labels only ever show these: one key each. */
-type SingleKeyShortcutId = {
+export type SingleKeyShortcutId = {
   [K in ShortcutId]: (typeof SHORTCUTS)[K] extends { key: string } ? K : never
 }[ShortcutId]
 

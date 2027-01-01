@@ -2,30 +2,37 @@
   The first page: what a brand new thread looks like. There's no workspace behind it yet;
   sending the first message spawns one, in its own worktree, and opens it.
 -->
+<script lang="ts" module>
+  import type { EngineKind } from '$lib/ipc/bindings'
+
+  /** The last look at the installed engines, so a new thread shows its engines at once. */
+  let installedEngines: EngineKind[] = []
+</script>
+
 <script lang="ts">
   import { openWorkspace } from '$lib/nav/open'
   import { openSettings } from '$lib/settings/open'
   import { windowDrag } from '$lib/primitives/window-drag'
   import { onMount, untrack } from 'svelte'
   import { Button } from '$lib/components/ui/button'
-  import * as Select from '$lib/components/ui/select'
+  import * as DropdownMenu from '$lib/components/ui/dropdown-menu'
   import ThreadComposer, {
     type ComposerTarget,
   } from '$lib/components/workspace/thread/ThreadComposer.svelte'
   import ThreadHero, {
     HERO_COLUMN,
   } from '$lib/components/workspace/thread/ThreadHero.svelte'
+  import ComposerPicker from '$lib/components/workspace/thread/ComposerPicker.svelte'
   import EnginePicker from '$lib/components/new-thread/EnginePicker.svelte'
+  import { DEFAULT_EFFORT } from '$lib/engine/engines'
   import ThreadOptionPicker, {
     draftOptions,
   } from '$lib/components/workspace/thread/ThreadOptionPicker.svelte'
   import type { ComposerAttachment } from '$lib/composer/attachments'
   import { commands } from '$lib/ipc'
-  import type { EngineKind } from '$lib/ipc/bindings'
-  import { focusPrompt, focusPromptAfterPicker } from '$lib/keyboard/focus-home'
+  import { focusPrompt } from '$lib/keyboard/focus-home'
   import { shellDialogs } from '$lib/state/shell-dialogs.svelte'
   import { shortcutLabel } from '$lib/keyboard/shortcuts'
-  import { keyboardLayers } from '$lib/keyboard/layers.svelte'
   import { resolveDefaultRepoId } from '$lib/settings/default-repo'
   import { repos } from '$lib/state'
   import { scene } from '$lib/background/scene.svelte'
@@ -37,17 +44,18 @@
   } from '$lib/thread/conversation-motion'
   import { startThread } from '$lib/workspace/start-thread'
   import { freshHeroSeed } from '$lib/thread/conversations'
+  import ChevronDown from '@lucide/svelte/icons/chevron-down'
   import Folder from '@lucide/svelte/icons/folder'
 
   let repoId = $state('')
   let repoOpen = $state(false)
-  let repoTrigger = $state<HTMLButtonElement | null>(null)
+  let repoTrigger = $state<HTMLElement | null>(null)
   /** The engine picked for this thread; until one is, it's the default from Settings. */
   let pickedEngine = $state<EngineKind | null>(null)
-  /** The engines installed on this Mac, once the core has looked. */
-  let installed = $state<EngineKind[]>([])
+  /** The engines installed on this Mac, once the core has looked; the last look until then. */
+  let installed = $state<EngineKind[]>(installedEngines)
   let model = $state<string | null>(null)
-  let effort = $state<string | null>(null)
+  let effort = $state<string | null>(DEFAULT_EFFORT)
   let titleEl: HTMLHeadingElement | undefined = $state()
   /** Picks the greeting: a new one each time the page is opened. */
   let heroSeed = $state(freshHeroSeed())
@@ -62,11 +70,11 @@
   )
 
   onMount(() => {
-    void commands.detectEngines().then((result) => {
+    // Only a look along the PATH, so it's back at once; versions and sign-in are Settings'.
+    void commands.installedEngines().then((result) => {
       if (result.status !== 'ok') return
       installed = result.data
-        .filter((status) => status.installed)
-        .map((status) => status.kind)
+      installedEngines = result.data
     })
   })
 
@@ -75,7 +83,7 @@
     if (next === engine) return
     pickedEngine = next
     model = null
-    effort = null
+    effort = DEFAULT_EFFORT
   }
 
   // Repos arrive with the first snapshot, and the chosen one can be removed in Settings.
@@ -104,20 +112,9 @@
     }),
   )
 
-  $effect(() => {
-    if (!repoOpen) return
-    const handle = {
-      close: () => (repoOpen = false),
-      restoreFocus: focusPromptAfterPicker,
-    }
-    keyboardLayers.claimPopover(handle)
-    return () => keyboardLayers.releasePopover(handle)
-  })
-
   function onWindowKeydown(event: KeyboardEvent) {
     if (!shellDialogs.allows(event, 'pickRepo') || !repos.items.length) return
     event.preventDefault()
-    // The list takes its arrow keys and ↵ through the focused trigger.
     repoTrigger?.focus()
     repoOpen = !repoOpen
   }
@@ -237,40 +234,33 @@
 
 {#snippet pickers()}
   {#if repos.items.length}
-    <label class="sr-only" for="new-thread-repo">Repository</label>
-    <Select.Root
-      type="single"
+    <ComposerPicker
       bind:open={repoOpen}
-      onOpenChangeComplete={(open) => {
-        // Back to the prompt rather than the picker's button.
-        if (!open) focusPromptAfterPicker()
-      }}
+      bind:trigger={repoTrigger}
+      label="Repository"
       value={repoId}
-      onValueChange={(value) => {
+      onPick={(value) => {
         if (value) repoId = value
       }}
+      id="new-thread-repo"
+      class="max-w-[168px] min-w-0 shrink"
+      aria-label={`Repository: ${repo?.name ?? 'none'}`}
+      title="The worktree is created from this repo ({shortcutLabel(
+        'pickRepo',
+      )})"
+      data-od-id="new-thread-repo"
     >
-      <Select.Trigger
-        bind:ref={repoTrigger}
-        id="new-thread-repo"
-        size="sm"
-        class="glass-well h-7 max-w-[168px] min-w-0 shrink gap-1.5 rounded-[9px] border-transparent text-xs"
-        title="The worktree is created from this repo ({shortcutLabel(
-          'pickRepo',
-        )})"
-        data-od-id="new-thread-repo"
-      >
+      {#snippet face()}
         <Folder class="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
         <span class="truncate">{repo?.name ?? 'Pick a repository'}</span>
-      </Select.Trigger>
-      <Select.Content>
-        {#each repos.items as row (row.id)}
-          <Select.Item value={row.id} label={row.name}>
-            {row.name}
-          </Select.Item>
-        {/each}
-      </Select.Content>
-    </Select.Root>
+        <ChevronDown class="size-3 shrink-0" aria-hidden="true" />
+      {/snippet}
+      {#each repos.items as row (row.id)}
+        <DropdownMenu.RadioItem value={row.id}>
+          <span class="truncate">{row.name}</span>
+        </DropdownMenu.RadioItem>
+      {/each}
+    </ComposerPicker>
     {#if engineChoices.length}
       <EnginePicker {engine} engines={engineChoices} onPick={pickEngine} />
     {/if}

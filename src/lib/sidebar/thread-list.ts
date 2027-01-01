@@ -1,3 +1,5 @@
+import { groupBy } from '$lib/group-by'
+
 /**
  * Attention: the workspace needs you, by the core's rule (`attention.needsYou`). Quiet: it's
  * working, or it's a read-only leftover there's nothing to do with.
@@ -27,13 +29,9 @@ export function nestThreadList<
   T extends { id: string; parentId: string | null },
 >(items: T[]): (T & { nested: boolean })[] {
   const ids = new Set(items.map((item) => item.id))
-  const children = new Map<string, T[]>()
-  for (const item of items) {
-    if (item.parentId == null || !ids.has(item.parentId)) continue
-    const list = children.get(item.parentId)
-    if (list) list.push(item)
-    else children.set(item.parentId, [item])
-  }
+  const children = groupBy(items, (item) =>
+    item.parentId != null && ids.has(item.parentId) ? item.parentId : null,
+  )
   const nested: (T & { nested: boolean })[] = []
   for (const item of items) {
     if (item.parentId != null && ids.has(item.parentId)) continue
@@ -53,6 +51,29 @@ export function sortThreadList<T extends { activityAtMs: number }>(
   items: T[],
 ): T[] {
   return [...items].sort((a, b) => b.activityAtMs - a.activityAtMs)
+}
+
+/**
+ * Where ⌘U goes: the thread that moved last, needing you or working, never the one you're on, so
+ * pressing it again on the latest goes to the one before. `items` are sorted, without snoozed
+ * threads. Read-only scratches don't count. Null when there's nowhere to go.
+ */
+export function latestThread<T extends { id: string; workspace: unknown }>(
+  items: T[],
+  currentId: string | null,
+): T | null {
+  return recentThreads(items, currentId, 1)[0] ?? null
+}
+
+/** The `count` threads ⌘U would go to in turn: the latest first, by the same rules. */
+export function recentThreads<T extends { id: string; workspace: unknown }>(
+  items: T[],
+  currentId: string | null,
+  count: number,
+): T[] {
+  return items
+    .filter((item) => item.workspace != null && item.id !== currentId)
+    .slice(0, count)
 }
 
 export type SendAndNextMode = 'newestUnread' | 'oldest'

@@ -182,7 +182,7 @@ pub async fn create_workspace_pull_request(
         Some(&created.html_url),
     )?;
 
-    let (_, _, files) = diff_totals(&diff);
+    let (added, deleted, files) = diff_totals(&diff);
     state
         .store
         .upsert_pr(&PullRequestPayload::opened_by_viewer(OpenedPullRequest {
@@ -197,6 +197,17 @@ pub async fn create_workspace_pull_request(
         }))?;
 
     // The PR exists now, so nothing below may fail the command.
+    crate::usage_log::record(
+        &state.store,
+        crate::usage_log::UsageEvent::PullRequestCreated {
+            workspace_id: input.workspace_id.clone(),
+            repo: state.store.repo(&record.repo_id).ok().map(|repo| repo.name),
+            stacked: pr_base != record.base,
+            files_changed: files,
+            lines_added: added,
+            lines_deleted: deleted,
+        },
+    );
     crate::workspace_git::record_in_own_thread(
         state,
         &input.workspace_id,

@@ -1,17 +1,13 @@
 <script lang="ts">
   import CommandIcon from '@lucide/svelte/icons/command'
   import { Kbd } from '$lib/components/ui/kbd'
-  import { SHORTCUTS, type ShortcutId } from '$lib/keyboard/shortcuts'
-
-  type LetterShortcut = {
-    [K in ShortcutId]: (typeof SHORTCUTS)[K] extends { key: string } ? K : never
-  }[ShortcutId]
+  import { SHORTCUTS, type SingleKeyShortcutId } from '$lib/keyboard/shortcuts'
 
   let {
     id,
     class: className = 'gap-0.5',
     iconClass,
-  }: { id: LetterShortcut; class?: string; iconClass?: string } = $props()
+  }: { id: SingleKeyShortcutId; class?: string; iconClass?: string } = $props()
 </script>
 
 <Kbd class={className} aria-hidden="true"

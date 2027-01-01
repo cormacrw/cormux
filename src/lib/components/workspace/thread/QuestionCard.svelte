@@ -1,6 +1,5 @@
 <script lang="ts">
-  import { approvalResolvedChip, composeAnswer } from '$lib/approvals/payload'
-  import { Badge } from '$lib/components/ui/badge'
+  import { composeAnswer } from '$lib/approvals/payload'
   import { Button } from '$lib/components/ui/button'
   import * as Card from '$lib/components/ui/card'
   import { Textarea } from '$lib/components/ui/textarea'
@@ -8,12 +7,11 @@
   import { toastCoreError } from '$lib/feedback/wire-feedback'
   import { focusPrompt } from '$lib/keyboard/focus-home'
   import { cn } from '$lib/utils'
-  import type { TimelineItem } from '$lib/thread/timeline-types'
+  import type { TimelineItemOf } from '$lib/thread/timeline-types'
   import Check from '@lucide/svelte/icons/check'
   import CircleHelp from '@lucide/svelte/icons/circle-help'
   import X from '@lucide/svelte/icons/x'
-
-  type ApprovalItem = Extract<TimelineItem, { kind: 'approval' }>
+  import ApprovalResolvedChip from './ApprovalResolvedChip.svelte'
 
   let {
     item,
@@ -21,7 +19,7 @@
     timeLabel,
     timeTitle,
   }: {
-    item: ApprovalItem
+    item: TimelineItemOf<'approval'>
     nowMs: number
     timeLabel: string
     timeTitle: string
@@ -42,11 +40,6 @@
     ),
   )
   const ready = $derived(Object.values(answers).every(Boolean))
-  const resolvedChip = $derived(
-    item.state === 'pending'
-      ? null
-      : approvalResolvedChip({ ...item, state: item.state }, nowMs),
-  )
 
   function toggle(question: string, label: string, multiSelect: boolean) {
     const current = selected[question] ?? []
@@ -188,15 +181,8 @@
           {item.noLabel}
         </Button>
       </div>
-    {:else if resolvedChip}
-      <Badge
-        variant="outline"
-        class={cn(
-          item.state === 'approved' && 'border-emerald-500/40 text-emerald-700',
-        )}
-      >
-        {resolvedChip}
-      </Badge>
+    {:else}
+      <ApprovalResolvedChip {item} {nowMs} />
     {/if}
   </Card.Content>
 </Card.Root>

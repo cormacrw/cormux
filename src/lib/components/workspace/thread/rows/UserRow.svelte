@@ -1,25 +1,15 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte'
-  import Check from '@lucide/svelte/icons/check'
-  import Copy from '@lucide/svelte/icons/copy'
-  import { CopyFeedback } from '$lib/primitives/copy-feedback.svelte'
   import {
     formatThreadTime,
     formatThreadTimeTitle,
   } from '$lib/thread/thread-time'
-  import type { TimelineItem } from '$lib/thread/timeline-types'
-  import type { RowContext } from './context'
+  import type { RowProps } from './context'
+  import CopyMessageButton from './CopyMessageButton.svelte'
   import RowShell from './RowShell.svelte'
 
-  let {
-    item,
-    ctx,
-  }: { item: Extract<TimelineItem, { kind: 'user' }>; ctx: RowContext } =
-    $props()
+  let { item, ctx }: RowProps<'user'> = $props()
 
   const clock = $derived(formatThreadTime(item.atMs))
-  const clipboard = new CopyFeedback()
-  onDestroy(() => clipboard.dispose())
 </script>
 
 <RowShell
@@ -35,18 +25,10 @@
     >
       <p class="whitespace-pre-wrap">{item.text}</p>
     </div>
-    <button
-      type="button"
-      class="absolute top-1 right-1 inline-flex size-5 items-center justify-center rounded text-primary-foreground/70 opacity-0 transition hover:text-primary-foreground focus-visible:opacity-100 group-hover:opacity-100"
-      aria-label="Copy message"
-      onclick={() => clipboard.copy(item.text)}
-    >
-      {#if clipboard.copied}
-        <Check class="size-3" aria-hidden="true" />
-      {:else}
-        <Copy class="size-3" aria-hidden="true" />
-      {/if}
-    </button>
+    <CopyMessageButton
+      text={item.text}
+      class="absolute top-1 right-1 text-primary-foreground/70 hover:text-primary-foreground"
+    />
   </div>
   <p
     class="text-[11px] text-muted-foreground"
