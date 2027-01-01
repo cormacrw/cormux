@@ -61,6 +61,17 @@ async detectEngines() : Promise<Result<EngineStatus[], Error>> {
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * The engines installed on this Mac, without asking each for its version or sign-in.
+ */
+async installedEngines() : Promise<Result<EngineKind[], Error>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("installed_engines") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async sendThreadPrompt(threadId: string, text: string, attachments: PromptAttachment[]) : Promise<Result<SentMessage | null, Error>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("send_thread_prompt", { threadId, text, attachments }) };
@@ -935,7 +946,7 @@ base: string | null; goal: string;
  */
 model: string | null; 
 /**
- * The effort level to start on; `None` leaves the engine's default.
+ * The effort level to start on; `None` starts on medium.
  */
 effort: string | null; 
 /**
@@ -1640,7 +1651,8 @@ path: string;
 previewUrl: string | null }
 /**
  * The models or effort levels a thread can switch to, and the one it's on. A model is always
- * named; `None` for an effort is the engine's default.
+ * named; `None` for an effort is the engine's default, which only threads from before efforts
+ * started on medium are left on.
  */
 export type ThreadModels = { current: string | null; options: ModelOption[] }
 /**

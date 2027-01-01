@@ -55,10 +55,10 @@ test('the composer picks an effort per thread', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: /^OAuth login,/ }).click()
 
-  await page.getByRole('button', { name: 'Effort: Default' }).click()
+  // A thread from before efforts defaulted to medium has none picked, and no "Default".
+  await page.getByRole('button', { name: 'Effort: Not set' }).click()
   const menu = page.getByRole('menu')
   await expect(menu.getByRole('menuitemradio')).toHaveText([
-    'Default',
     'Low',
     'Medium',
     'High',
@@ -94,9 +94,7 @@ test('⌘⇧M and ⌘⇧E pick with the arrow keys and ↵', async ({ page }) =>
   await expect(composer).toBeFocused()
 
   await page.keyboard.press('ControlOrMeta+Shift+E')
-  await expect(
-    menu.getByRole('menuitemradio', { name: 'Default' }),
-  ).toBeFocused()
+  await expect(menu.getByRole('menuitemradio', { name: 'Low' })).toBeFocused()
   await page.keyboard.press('ArrowUp')
   await expect(menu.getByRole('menuitemradio', { name: 'Max' })).toBeFocused()
   await page.keyboard.press('Enter')

@@ -20,3 +20,5 @@ export type IconName =
   | 'skill'
   | 'clock'
   | 'agent'
+  | 'plug'
+  | 'wrench'

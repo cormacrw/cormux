@@ -314,27 +314,3 @@ async fn the_model_and_effort_are_session_options_and_go_back_to_what_it_opened_
     live.prompt("settings");
     assert_eq!(live.turn().await.0, "model=gemini-default effort=low");
 }
-
-#[test]
-fn each_model_is_listed_once_without_its_thinking_level() {
-    let listed = "Fetching available models...\n\
-        gemini-4-neon-high\tGemini 4 Neon (High)\n\
-        gemini-4-neon-xhigh\tGemini 4 Neon (XHigh)\n\
-        gemini-4-carbon-medium\tGemini 4 Carbon (Medium)\n\
-        gemini-pro-orchestrator\tOrchestrator (Carbon)\n\
-        claude-opus-5-5-low\tClaude Opus 5.5 (Low)\n";
-    let models: Vec<(String, String)> = models_from(listed)
-        .into_iter()
-        .map(|model| (model.id, model.label))
-        .collect();
-    let expected = [
-        ("gemini-4-neon", "Gemini 4 Neon"),
-        ("gemini-4-carbon", "Gemini 4 Carbon"),
-        ("gemini-pro-orchestrator", "Orchestrator (Carbon)"),
-        ("claude-opus-5-5", "Claude Opus 5.5"),
-    ];
-    assert_eq!(
-        models,
-        expected.map(|(id, label)| (id.to_string(), label.to_string()))
-    );
-}

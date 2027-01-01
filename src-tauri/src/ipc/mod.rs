@@ -32,6 +32,7 @@ commands![
     transcript::commands::get_thread_conversations,
     subscriptions::subscribe_agent_events,
     environment::detect_engines,
+    environment::installed_engines,
     turn::commands::send_thread_prompt,
     turn::commands::cancel_thread_turn,
     turn::commands::pause_thread,

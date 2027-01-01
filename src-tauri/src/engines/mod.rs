@@ -32,9 +32,11 @@ pub use claude::ClaudeEngines;
 use claude::ClaudeEngines;
 pub use claude::saved::{SavedCall, restore_call, restore_permission_tool};
 pub use command::EngineCommand;
-pub use detect::{EngineStatus, detect_engines};
+pub use detect::{EngineStatus, detect_engines, installed_engines};
 pub use events::{AgentEvent, EngineKind, MessageRole, ToolCallStatus, ToolRole};
-pub use models::{EngineOptions, ModelOption, ThreadModels, static_efforts, static_models};
+pub use models::{
+    DEFAULT_EFFORT, EngineOptions, ModelOption, ThreadModels, static_efforts, static_models,
+};
 
 use crate::error::Result;
 use crate::shell_env::ShellEnv;
@@ -169,7 +171,6 @@ pub struct HostToolCall {
 }
 
 pub type Launching<'a> = Pin<Box<dyn Future<Output = Result<EngineHandle>> + Send + 'a>>;
-pub type Listing<'a> = Pin<Box<dyn Future<Output = EngineOptions> + Send + 'a>>;
 
 /// Starts engines. The app launches the CLIs on this Mac; tests launch fakes.
 pub trait Engines: Send + Sync {
@@ -180,23 +181,13 @@ pub trait Engines: Send + Sync {
         config: LaunchConfig,
         output: mpsc::UnboundedSender<EngineOutput>,
     ) -> Launching<'_>;
-
-    /// The models and effort levels a thread on `engine` can pick from.
-    fn options(&self, engine: EngineKind) -> Listing<'_> {
-        let _ = engine;
-        Box::pin(async { EngineOptions::claude() })
-    }
 }
 
 /// The engines on this Mac, each launched from the login shell's PATH in its environment.
 pub struct InstalledEngines {
-    env: Arc<RwLock<ShellEnv>>,
     claude: ClaudeEngines,
     codex: codex::CodexEngines,
     antigravity: antigravity::AntigravityEngines,
-    /// What each CLI said it offers, asked once: Codex and Antigravity list their models
-    /// themselves, and they change with the account and the CLI's version.
-    listed: std::sync::Mutex<std::collections::HashMap<EngineKind, EngineOptions>>,
 }
 
 impl InstalledEngines {
@@ -204,9 +195,7 @@ impl InstalledEngines {
         Self {
             claude: ClaudeEngines::new(env.clone()),
             codex: codex::CodexEngines::new(env.clone()),
-            antigravity: antigravity::AntigravityEngines::new(env.clone()),
-            env,
-            listed: Default::default(),
+            antigravity: antigravity::AntigravityEngines::new(env),
         }
     }
 }
@@ -222,49 +211,6 @@ impl Engines for InstalledEngines {
             EngineKind::Codex => self.codex.launch(config, output),
             EngineKind::Antigravity => self.antigravity.launch(config, output),
         }
-    }
-
-    fn options(&self, engine: EngineKind) -> Listing<'_> {
-        Box::pin(async move {
-            let known = self
-                .listed
-                .lock()
-                .ok()
-                .and_then(|listed| listed.get(&engine).cloned());
-            if let Some(known) = known {
-                return known;
-            }
-            let env = self.env.read().await.clone();
-            let models = match engine {
-                EngineKind::Claude => return EngineOptions::claude(),
-                EngineKind::Codex => codex::list_models(&env).await,
-                EngineKind::Antigravity => antigravity::list_models(&env).await,
-            };
-            let efforts = match engine {
-                EngineKind::Antigravity => antigravity::efforts(),
-                _ => static_efforts(),
-            };
-            match models {
-                Ok(models) => {
-                    let options = EngineOptions {
-                        models: models::newest_versions(models),
-                        efforts,
-                    };
-                    if let Ok(mut listed) = self.listed.lock() {
-                        listed.insert(engine, options.clone());
-                    }
-                    options
-                }
-                // Not kept, so the next look asks again.
-                Err(error) => {
-                    log::warn!("listing {}'s models: {error}", engine.label());
-                    EngineOptions {
-                        models: Vec::new(),
-                        efforts,
-                    }
-                }
-            }
-        })
     }
 }
 
@@ -379,17 +325,5 @@ mod live_tests {
     #[ignore = "needs a signed-in `agy`"]
     async fn live_antigravity_resumes_its_session_in_a_new_process() {
         remembers_across_processes(EngineKind::Antigravity).await;
-    }
-
-    #[tokio::test]
-    #[ignore = "needs `codex` and `agy`, signed in"]
-    async fn live_engines_list_their_own_models() {
-        let engines = installed();
-        for engine in [EngineKind::Codex, EngineKind::Antigravity] {
-            let options = engines.options(engine).await;
-            assert!(!options.models.is_empty(), "{engine:?} listed no models");
-            assert!(!options.efforts.is_empty());
-            println!("{engine:?}: {:?}", options.models);
-        }
     }
 }

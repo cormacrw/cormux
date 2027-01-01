@@ -320,9 +320,9 @@ impl ThreadRuntime {
         Ok(())
     }
 
-    /// What a thread on `engine` can pick from, as its CLI lists it.
+    /// What a thread on `engine` can pick from.
     pub async fn engine_options(&self, engine: EngineKind) -> EngineOptions {
-        self.engines.options(engine).await
+        EngineOptions::of(engine)
     }
 
     async fn thread_options(&self, thread_id: &str) -> Result<EngineOptions> {

@@ -267,7 +267,7 @@ test('a long tool run folds, and plans and subagents show progress', async ({
       role: { kind: 'subagent', description: 'Explore the code' },
     }),
     tool('s1', 'read', 'Read', { parent_id: 'a1', locations: ['d.ts'] }),
-    tool('s2', 'execute', 'ls', { parent_id: 'a1', status: 'in_progress' }),
+    tool('s2', 'execute', 'ls', { parent_id: 'a1', status: 'inProgress' }),
     { type: 'messageChunk', role: 'agent', text: 'All done.' },
   ]
   await setScenario(page, {
@@ -305,9 +305,7 @@ test('a long tool run folds, and plans and subagents show progress', async ({
   )
   const subagent = run.locator('[data-od-id="subagent-steps"]')
   await expect(subagent.getByRole('listitem')).toHaveCount(2)
-  await expect(subagent.getByRole('img', { name: 'in_progress' })).toHaveCount(
-    1,
-  )
+  await expect(subagent.locator('[data-status="inProgress"]')).toHaveCount(1)
   await page.screenshot({ path: 'e2e/output/thread-run.png' })
 })
 
