@@ -767,6 +767,18 @@ async exportUsage(path: string, sinceMs: number | null) : Promise<Result<number,
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
+},
+/**
+ * The Usage page's numbers for `range`, its days split at local midnight in a time zone
+ * `utc_offset_minutes` ahead of UTC.
+ */
+async usageDashboard(range: UsageRange, utcOffsetMinutes: number) : Promise<Result<UsageDashboard, Error>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("usage_dashboard", { range, utcOffsetMinutes }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
 }
 }
 
@@ -1752,6 +1764,43 @@ export type TranscriptEvent = StepEvent | UserMessage | Briefing | ThreadReports
  */
 export type TranscriptPage = { events: SavedEvent[]; oldestSeq: number | null; newestSeq: number | null; hasOlder: boolean; hasNewer: boolean }
 /**
+ * Everything the Usage page shows for one range.
+ */
+export type UsageDashboard = { totals: UsageTotals; 
+/**
+ * Every day of the range, oldest first, days with nothing included. Empty when the log is.
+ */
+days: UsageDay[]; 
+/**
+ * By turns, most first.
+ */
+models: UsageSlice[]; engines: UsageSlice[]; 
+/**
+ * Turns by effort; `default` for a thread that didn't pick one.
+ */
+efforts: UsageSlice[]; 
+/**
+ * Tool calls by kind, `count` being calls.
+ */
+tools: UsageSlice[]; outcomes: UsageSlice[]; 
+/**
+ * The busiest few, by turns.
+ */
+repos: UsageSlice[] }
+export type UsageDay = { 
+/**
+ * The day's local midnight, in Unix milliseconds.
+ */
+dayMs: number; turns: number; tokens: number; costUsd: number }
+/**
+ * How far back the page looks.
+ */
+export type UsageRange = "week" | "month" | "quarter" | "all"
+/**
+ * One row of a split: a model, an engine, a tool kind.
+ */
+export type UsageSlice = { name: string; count: number; tokens: number }
+/**
  * What Settings shows about the log.
  */
 export type UsageSummary = { events: number; turns: number; threads: number; 
@@ -1759,6 +1808,19 @@ export type UsageSummary = { events: number; turns: number; threads: number;
  * When the oldest event was recorded, in Unix milliseconds.
  */
 sinceMs: number | null; deviceId: string }
+export type UsageTotals = { turns: number; threads: number; 
+/**
+ * Input and output, without cache reads or writes.
+ */
+tokens: number; cacheTokens: number; costUsd: number; 
+/**
+ * Time agents spent on turns, added up across threads.
+ */
+agentMs: number; 
+/**
+ * Time Cormux's window had focus, this session's so far included.
+ */
+focusedMs: number; pullRequests: number; approvals: number; medianApprovalWaitMs: number | null }
 export type UserMessage = { type: "messageChunk"; role: UserRole; text: string }
 export type UserRole = "user"
 /**

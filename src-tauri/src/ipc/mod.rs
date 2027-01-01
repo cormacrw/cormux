@@ -111,6 +111,7 @@ commands![
     remote::commands::remote_revoke_device,
     usage_log::commands::usage_summary,
     usage_log::commands::export_usage,
+    usage_log::commands::usage_dashboard,
 ];
 
 pub fn builder() -> Builder {

@@ -7,6 +7,7 @@ commands.allow = [
   "remote_revoke_device",
   "usage_summary",
   "export_usage",
+  "usage_dashboard",
   "reload_environment",
   "get_thread_events",
   "get_thread_conversations",
