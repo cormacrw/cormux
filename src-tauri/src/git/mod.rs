@@ -601,6 +601,12 @@ impl Git {
         Self::require_success(&output, "switch -c")
     }
 
+    /// Renames the branch checked out in `worktree`, which stays checked out under its new name.
+    pub async fn rename_current_branch(&self, worktree: &Path, branch: &str) -> Result<()> {
+        let output = self.run(worktree, &["branch", "-m", branch]).await?;
+        Self::require_success(&output, "branch -m")
+    }
+
     async fn require_clean_worktree(&self, worktree: &Path, action: &str) -> Result<()> {
         let status = self.status_porcelain(worktree).await?;
         if !status.trim().is_empty() {
@@ -834,6 +840,16 @@ impl Git {
             Some(1) => Ok(false),
             _ => Err(Self::fail(&output, "rev-parse --verify")),
         }
+    }
+
+    /// The commit `rev` names, as a full hash.
+    pub async fn commit_of(&self, worktree: &Path, rev: &str) -> Result<String> {
+        let commit = format!("{rev}^{{commit}}");
+        let output = self
+            .run(worktree, &["rev-parse", "--verify", "--quiet", &commit])
+            .await?;
+        Self::require_success(&output, "rev-parse --verify")?;
+        Ok(Self::stdout(&output).trim().to_string())
     }
 
     pub async fn is_ancestor(

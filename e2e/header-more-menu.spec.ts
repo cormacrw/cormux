@@ -55,3 +55,25 @@ test('Run pressed from the keyboard leaves focus on the button, now Stop', async
   await page.keyboard.press('Enter')
   await expect(page.getByRole('button', { name: 'Run app' })).toBeFocused()
 })
+
+test('Delete once merged ticks and unticks from ⋯, and stays ticked', async ({
+  page,
+}) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: /^OAuth login,/ }).click()
+  await page.getByRole('button', { name: 'More workspace actions' }).click()
+  const item = page
+    .getByRole('menu')
+    .getByRole('menuitemcheckbox', { name: /Delete once merged/ })
+  await expect(item).toHaveAttribute('aria-checked', 'false')
+
+  await item.click()
+  await expect(item).toHaveAttribute('aria-checked', 'true')
+  await page.screenshot({ path: 'e2e/output/delete-once-merged.png' })
+
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'More workspace actions' }).click()
+  await expect(item).toHaveAttribute('aria-checked', 'true')
+  await item.click()
+  await expect(item).toHaveAttribute('aria-checked', 'false')
+})

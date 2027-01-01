@@ -29,7 +29,7 @@ pub struct CreateWorkspaceInput {
     pub goal: String,
     /// The model to start on; `None` is the one last picked for the engine, else its newest.
     pub model: Option<String>,
-    /// The effort level to start on; `None` leaves the engine's default.
+    /// The effort level to start on; `None` starts on medium.
     pub effort: Option<String>,
     /// The engine its thread runs on; `None` takes the default from Settings.
     #[serde(default)]
@@ -37,6 +37,18 @@ pub struct CreateWorkspaceInput {
     /// Images and files sent with the goal, as the first message's attachments.
     #[serde(default)]
     pub attachments: Vec<crate::attachments::PromptAttachment>,
+}
+
+/// Starts the workspace the user asked for, from the new thread page or a paired phone.
+pub async fn create(state: &AppState, input: CreateWorkspaceInput) -> Result<StartedWorkspace> {
+    // What the user picks here is what their next thread on the engine starts on.
+    if let Some(model) = &input.model {
+        let engine = input
+            .engine
+            .unwrap_or_else(|| crate::settings::Settings::load(&state.store).default_engine());
+        state.engines.picked_model(engine, model)?;
+    }
+    start_workspace(state, input, None).await
 }
 
 pub struct StartedWorkspace {
@@ -111,7 +123,12 @@ pub async fn start_workspace(
             engine: input.engine,
             picks: ThreadPicks {
                 model: input.model.clone(),
-                effort: input.effort.clone(),
+                effort: Some(
+                    input
+                        .effort
+                        .clone()
+                        .unwrap_or_else(|| crate::engines::DEFAULT_EFFORT.into()),
+                ),
             },
             setup_message: shown.clone(),
         },
@@ -333,14 +350,7 @@ pub mod commands {
         input: CreateWorkspaceInput,
         state: State<'_, AppState>,
     ) -> Result<CreateWorkspaceResult> {
-        // What the user picks here is what their next thread on the engine starts on.
-        if let Some(model) = &input.model {
-            let engine = input
-                .engine
-                .unwrap_or_else(|| crate::settings::Settings::load(&state.store).default_engine());
-            state.engines.picked_model(engine, model)?;
-        }
-        let started = super::start_workspace(&state, input, None).await?;
+        let started = super::create(&state, input).await?;
         Ok(CreateWorkspaceResult {
             workspace_id: started.workspace_id,
         })
@@ -595,6 +605,23 @@ esac
             f.recording.emitted().first(),
             Some(Emitted::State(_))
         ));
+    }
+
+    #[tokio::test]
+    async fn a_thread_started_without_an_effort_is_on_medium() {
+        let f = fixture().await;
+        let started = start_workspace(&f.state, input("n", "feat/effort", "Go"), None)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            f.state
+                .store
+                .thread_effort(&started.thread_id)
+                .unwrap()
+                .as_deref(),
+            Some(crate::engines::DEFAULT_EFFORT)
+        );
     }
 
     #[tokio::test]

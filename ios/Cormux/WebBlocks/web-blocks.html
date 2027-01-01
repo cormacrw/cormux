@@ -1,0 +1,43 @@
+<!doctype html>
+<!--
+  Draws a reply's mermaid diagrams and math for the iPhone app, which keeps a picture of each
+  (WebBlockRenderer.swift). Agent text only ever arrives as a string argument to
+  `cormuxRender`; nothing here loads from the network, and the app blocks it if anything tries.
+-->
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+    <link rel="stylesheet" href="katex.min.css" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        background: transparent;
+        -webkit-text-size-adjust: 100%;
+        font-family: -apple-system, system-ui, sans-serif;
+      }
+      #root {
+        display: inline-block;
+        box-sizing: border-box;
+      }
+      #root.math {
+        white-space: nowrap;
+        width: max-content;
+      }
+      #root.math .katex-display {
+        margin: 0;
+      }
+      #root.mermaid svg {
+        display: block;
+        height: auto;
+      }
+    </style>
+    <script src="katex.min.js"></script>
+    <script src="web-blocks.js"></script>
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>

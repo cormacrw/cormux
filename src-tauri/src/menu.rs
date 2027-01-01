@@ -28,7 +28,7 @@ pub struct MenuChosen {
 }
 
 /// Dev builds name themselves so they can't pass for the installed app.
-const APP_NAME: &str = if cfg!(debug_assertions) {
+pub const APP_NAME: &str = if cfg!(debug_assertions) {
     "Cormux Dev"
 } else {
     "Cormux"

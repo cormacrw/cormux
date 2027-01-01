@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri::State;
 use tauri::ipc::Channel;
-use tokio::sync::{broadcast, watch};
+use tokio::sync::watch;
 
 use crate::error::Result;
 use crate::git::WorktreeDiff;
@@ -155,17 +155,12 @@ fn stream_agent_events(
         loop {
             let event = tokio::select! {
                 _ = sub.stopped() => return,
-                event = rx.recv() => event,
+                event = transcript.next(&thread_id, &mut rx) => event,
             };
-            let sent = match event {
-                Ok(event) => channel.send(event),
-                // What was saved can be read back; the signals in between are gone.
-                Err(broadcast::error::RecvError::Lagged(missed)) => {
-                    channel.send(transcript.lagged(&thread_id, missed))
-                }
-                Err(broadcast::error::RecvError::Closed) => return,
+            let Some(event) = event else {
+                return;
             };
-            if sent.is_err() {
+            if channel.send(event).is_err() {
                 return;
             }
         }

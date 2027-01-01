@@ -38,6 +38,8 @@ pub struct PersistedSnapshot {
     /// The open threads' attached entities, oldest first.
     pub entities: Vec<EntityRow>,
     pub pull_requests: Vec<PrRow>,
+    /// The threads to delete once their branch's pull request is merged.
+    pub delete_when_merged: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -56,6 +58,8 @@ pub struct Snapshot {
     /// True when a ClickUp API key is saved. Every ClickUp surface hides without one.
     pub clickup_configured: bool,
     pub workspace_apps: Vec<WorkspaceAppRuntime>,
+    /// The runner a phone connects to: whether it is listening, where, and who is paired.
+    pub remote: crate::remote::RemoteStatus,
     /// Each repo's run command (its own, else its committed config's), for repos with one.
     pub repo_run_commands: Vec<RepoRunCommand>,
     /// Each repo's committed setup, which runs where Settings leaves its own blank.
@@ -174,6 +178,7 @@ fn persisted(store: &crate::store::Store) -> Result<PersistedSnapshot> {
             findings: crate::findings::live_in(conn)?,
             entities: crate::entities::visible(conn)?,
             pull_requests: crate::github::pull_requests_in(conn)?,
+            delete_when_merged: crate::merge_cleanup::live_in(conn)?,
         })
     })
 }
@@ -181,6 +186,11 @@ fn persisted(store: &crate::store::Store) -> Result<PersistedSnapshot> {
 #[tauri::command]
 #[specta::specta]
 pub async fn get_snapshot(state: State<'_, AppState>) -> Result<Snapshot> {
+    build(&state).await
+}
+
+/// The snapshot as it stands now, for the webview and for a paired phone alike.
+pub async fn build(state: &AppState) -> Result<Snapshot> {
     let (settings, persisted) = state
         .store
         .blocking(|store| Ok((Settings::read(store)?, persisted(store)?)))
@@ -213,6 +223,7 @@ pub async fn get_snapshot(state: State<'_, AppState>) -> Result<Snapshot> {
         &workspace_pending_approvals,
     );
 
+    let remote = state.remote.status(&settings);
     Ok(Snapshot {
         version: state.out.version(),
         settings,
@@ -220,9 +231,10 @@ pub async fn get_snapshot(state: State<'_, AppState>) -> Result<Snapshot> {
         workspaces,
         workspace_git,
         memory: state.metrics.latest(),
-        github_auth_configured: state.pr_sync.auth_configured(&state),
+        github_auth_configured: state.pr_sync.auth_configured(state),
         clickup_configured: state.clickup.is_configured(),
         workspace_apps: state.apps.snapshot(),
+        remote,
         repo_run_commands,
         repo_committed_setups,
         workspace_run_commands,

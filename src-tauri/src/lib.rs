@@ -21,15 +21,19 @@ mod ipc;
 mod llm;
 mod media;
 mod menu;
+mod menu_bar;
+mod merge_cleanup;
 mod metrics;
 mod model;
 mod naming;
 mod orchestration;
 mod paths;
+mod power;
 mod pr_draft;
 mod process;
 mod process_tree;
 mod provisioning;
+mod remote;
 mod repos;
 mod review;
 mod scratch;
@@ -48,6 +52,7 @@ mod time;
 mod timeline;
 mod transcript;
 mod turn;
+mod usage_log;
 mod window_activity;
 mod workspace_git;
 mod workspace_start;
@@ -108,8 +113,10 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             if let WindowEvent::Focused(focused) = event {
+                usage_log::session::focus_changed(*focused);
                 window_activity::focus_changed(window.app_handle(), *focused);
             }
+            menu_bar::window_event(window, event);
         })
         .setup(move |app| {
             let log_level = if cfg!(debug_assertions) {
@@ -139,8 +146,11 @@ pub fn run() {
             state.diffs.start();
             state.engines.spawn_idle_reaper();
             app.manage(state.clone());
+            usage_log::session::started(&state.store);
 
             host_tools::start(&state);
+            remote::start(&state);
+            menu_bar::start(app.handle(), &state)?;
             turn::start_settling(&state);
             start_listeners(&state);
             let focus = app.handle().clone();
@@ -161,6 +171,7 @@ pub fn run() {
             state.process.remove_stale_logs();
             workspace_git::start(&state);
             github::start(&state);
+            merge_cleanup::start(&state);
 
             // The window starts hidden and the app shows it once it has painted. If
             // that never happens (a startup error), show it anyway rather than
@@ -181,12 +192,21 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("error while building Cormux")
-        .run(|app, event| {
-            if let RunEvent::ExitRequested { .. } = event {
+        .run(|app, event| match event {
+            RunEvent::ExitRequested { .. } => {
                 let state = app.state::<AppState>();
+                usage_log::session::quit(&state.store);
                 state.engines.kill_all();
                 state.process.stop_all();
             }
+            // A click on the dock icon, which is how the window comes back after closing it
+            // with the runner on.
+            #[cfg(target_os = "macos")]
+            RunEvent::Reopen {
+                has_visible_windows: false,
+                ..
+            } => menu_bar::show_window(app),
+            _ => {}
         });
 }
 

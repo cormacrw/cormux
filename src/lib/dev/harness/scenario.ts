@@ -3,6 +3,7 @@ import type {
   FindingRow,
   RunCommandSource,
   MenuCommand,
+  RemoteStatus,
   ResumeThreadSessionInput,
   Snapshot,
   ThreadStatus,
@@ -99,6 +100,11 @@ export type HarnessScenario = {
   workspaceBranch?: string
   /** Synced PRs; this also flips GitHub to connected. */
   pullRequests?: Snapshot['persisted']['pullRequests']
+  /**
+   * What the remote runner reports once Settings switches it on, over a runner listening on
+   * Tailscale with no phone paired: why it can't listen, say, or the phones already paired.
+   */
+  remote?: Partial<RemoteStatus>
   /** A stored ClickUp key and a picked sprint folder. */
   clickup?: boolean
   /** The workspace whose teardown preview reports nothing to lose. */

@@ -276,7 +276,7 @@ async fn a_session_starts_with_the_threads_choices_and_the_host_tools_its_settin
     let launched = fake.launches().remove(0);
     assert_eq!(launched.resume.as_deref(), Some("sess-9"));
     // Saved before models were named by version.
-    assert_eq!(launched.model.as_deref(), Some("claude-opus-5-5"));
+    assert_eq!(launched.model.as_deref(), Some("claude-opus-5-6"));
     assert_eq!(launched.instructions, "w1 resuming=true");
     let tools = launched.host_tools.unwrap();
     assert_eq!(tools.server_name, "host");
@@ -598,6 +598,7 @@ async fn each_turns_cost_adds_to_the_threads_total() {
                 used_tokens: 10,
                 context_size: 100,
                 turn_cost_usd: Some(cost),
+                tokens: None,
             },
         );
         next_event(&mut events).await;
@@ -1031,4 +1032,110 @@ async fn an_engine_that_exits_mid_turn_saves_the_end_and_one_between_turns_does_
 
     assert!(setup.store.last_seq_of_kind("crashed", "exit").unwrap() > 0);
     assert_eq!(setup.store.last_seq_of_kind("quiet", "exit").unwrap(), 0);
+}
+
+/// The usage log gets one row per turn, with what the turn spent and the kinds of tools it
+/// called, and none of what it called them on.
+#[tokio::test]
+async fn a_turn_is_logged_with_its_tokens_and_tool_kinds_but_not_its_commands() {
+    let fake = FakeEngines::default();
+    let mut setup = setup(Arc::new(fake.clone()));
+    add_thread(&setup.store, "t1", "idle", None);
+    setup
+        .store
+        .set_thread_model("t1", Some("claude-opus-5-5"))
+        .unwrap();
+    setup.store.set_thread_effort("t1", Some("high")).unwrap();
+    let op = setup.runtime.operation("t1").await;
+    setup.runtime.ensure(&op, W).await.unwrap();
+    setup.runtime.prompt(&op, "do the secret thing").unwrap();
+    drop(op);
+    let command = |status| {
+        EngineOutput::Event(AgentEvent::ToolCall {
+            id: "call-1".into(),
+            title: "cat ~/secret.txt".into(),
+            role: ToolRole::Command {
+                command: "cat ~/secret.txt".into(),
+                description: None,
+            },
+            status,
+            locations: vec!["/Users/me/secret.txt".into()],
+            detail: None,
+            hidden: false,
+            parent_id: None,
+        })
+    };
+    fake.report("t1", command(crate::engines::ToolCallStatus::InProgress));
+    fake.report("t1", command(crate::engines::ToolCallStatus::Completed));
+    fake.report(
+        "t1",
+        EngineOutput::Event(AgentEvent::ToolCall {
+            id: "call-2".into(),
+            title: "Search issues".into(),
+            role: ToolRole::Mcp {
+                server: "linear".into(),
+                action: "search issues".into(),
+            },
+            status: crate::engines::ToolCallStatus::Completed,
+            locations: Vec::new(),
+            detail: Some("the query".into()),
+            hidden: false,
+            parent_id: None,
+        }),
+    );
+    fake.report(
+        "t1",
+        EngineOutput::Event(AgentEvent::MessageChunk {
+            role: crate::engines::MessageRole::Agent,
+            text: "the secret reply".into(),
+        }),
+    );
+    let tokens = crate::engines::TurnTokens {
+        input: 12,
+        output: 340,
+        cache_read: 9000,
+        cache_write: 800,
+        reasoning: 0,
+    };
+    fake.report(
+        "t1",
+        EngineOutput::Usage {
+            used_tokens: 10_152,
+            context_size: 200_000,
+            turn_cost_usd: Some(0.04),
+            tokens: Some(tokens),
+        },
+    );
+    fake.report("t1", turn_end());
+    tokio::time::timeout(Duration::from_secs(10), setup.turn_ends.recv())
+        .await
+        .expect("turn end within 10s")
+        .unwrap();
+
+    let logged = setup.store.usage_events().unwrap();
+    let turns: Vec<_> = logged
+        .iter()
+        .filter(|(kind, _)| kind == "turn_ended")
+        .collect();
+    assert_eq!(turns.len(), 1, "{logged:?}");
+    let turn = &turns[0].1;
+    assert_eq!(turn["thread_id"], "t1");
+    assert_eq!(turn["repo"], "app");
+    assert_eq!(turn["thread_role"], "lead");
+    assert_eq!(turn["engine"], "claude");
+    assert_eq!(turn["model"], "claude-opus-5-5");
+    assert_eq!(turn["effort"], "high");
+    assert_eq!(turn["outcome"], "completed");
+    assert_eq!(turn["tokens"]["output"], 340);
+    assert_eq!(turn["tokens"]["cache_read"], 9000);
+    assert_eq!(turn["context_window"], 200_000);
+    assert_eq!(turn["cost_usd"], 0.04);
+    assert_eq!(turn["tool_calls"]["command"], 1, "one call, two updates");
+    assert_eq!(turn["tool_calls"]["mcp"], 1);
+    assert_eq!(turn["mcp_servers"]["linear"], 1);
+    assert!(turn["first_output_ms"].is_u64());
+    let all = serde_json::to_string(&logged).unwrap();
+    for secret in ["secret", "the query", "search issues"] {
+        assert!(!all.contains(secret), "{secret} leaked: {all}");
+    }
 }

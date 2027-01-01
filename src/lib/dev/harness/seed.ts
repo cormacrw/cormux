@@ -197,6 +197,7 @@ export function seedFixtures(db: HarnessDb, scenario: HarnessScenario) {
       retired: true,
     })
   }
+  if (scenario.remote) Object.assign(db.runner, scenario.remote)
   if (scenario.clickup) {
     snapshot.clickupConfigured = true
     Object.assign(snapshot.settings, {

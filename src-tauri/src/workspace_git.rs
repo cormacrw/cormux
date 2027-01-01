@@ -494,6 +494,29 @@ pub async fn create_branch(state: &AppState, workspace_id: &str, branch: &str) -
     .await
 }
 
+/// Renames the workspace's branch in place. Refused while it has a PR, which GitHub ties to
+/// the old name: renaming here would leave the PR behind.
+pub async fn rename_branch(state: &AppState, workspace_id: &str, branch: &str) -> Result<()> {
+    let branch = branch.trim();
+    let workspace = state.workspaces.get(workspace_id).await?;
+    if branch == workspace.branch {
+        return Ok(());
+    }
+    if let Some(number) = state.workspaces.pr_number(workspace_id).await? {
+        return Err(Error::Invalid(format!(
+            "This branch has PR #{number}, which would be left behind. Rename it on GitHub instead."
+        )));
+    }
+    check_new_branch(state, &workspace, branch).await?;
+    let change = BranchChange::Renamed {
+        previous: workspace.branch.clone(),
+    };
+    move_branch(state, workspace_id, change, |worktree| async move {
+        state.git.rename_current_branch(&worktree, branch).await
+    })
+    .await
+}
+
 /// One of Cormux's own branch moves, `op` run in the workspace's worktree: refused while the
 /// branch is locked (see `Workspaces::branch_lock`) and kept from the branch watcher while it
 /// runs. Whether `op` succeeds or not, the workspace then follows whatever it left checked out,
@@ -734,6 +757,15 @@ pub mod commands {
     ) -> Result<()> {
         super::create_branch(&state, &input.workspace_id, &input.branch).await
     }
+
+    #[tauri::command]
+    #[specta::specta]
+    pub async fn rename_workspace_branch(
+        input: CreateWorkspaceBranchInput,
+        state: State<'_, AppState>,
+    ) -> Result<()> {
+        super::rename_branch(&state, &input.workspace_id, &input.branch).await
+    }
 }
 
 #[cfg(test)]
@@ -874,6 +906,30 @@ mod tests {
         adopt_outside_checkouts(&state).await;
         assert_eq!(state.workspaces.get("w").await.unwrap().branch, "feat/b");
         assert_eq!(pr(&state), None);
+    }
+
+    #[tokio::test]
+    async fn the_header_renames_a_branch_in_place_unless_it_has_a_pr() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, repo) = workspace_in_a_repo(dir.path()).await;
+
+        let refused = rename_branch(&state, "w", "feat/renamed").await;
+        assert!(matches!(refused, Err(Error::Invalid(_))), "{refused:?}");
+        assert_eq!(state.workspaces.get("w").await.unwrap().branch, "feat/a");
+
+        state.workspaces.set_pr("w", None, None).unwrap();
+        let taken = rename_branch(&state, "w", "main").await;
+        assert!(matches!(taken, Err(Error::Invalid(_))), "{taken:?}");
+
+        rename_branch(&state, "w", " feat/renamed ").await.unwrap();
+        assert_eq!(
+            state.workspaces.get("w").await.unwrap().branch,
+            "feat/renamed"
+        );
+        assert_eq!(
+            crate::git::checked_out_branch(&repo).as_deref(),
+            Some("feat/renamed")
+        );
     }
 
     /// The background fetch used to throw its counts away, so they only moved on focus.

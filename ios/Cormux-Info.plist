@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.cormacrw.cormux.pair</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>cormux</string>
+			</array>
+		</dict>
+	</array>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+	</dict>
+	<key>NSCameraUsageDescription</key>
+	<string>Cormux uses the camera to scan the pairing code shown on your Mac.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Cormux can ask for Face ID before it approves what an agent wants to run.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Cormux connects to the Cormux app on your Mac.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Cormux attaches the photos you pick to a message.</string>
+</dict>
+</plist>

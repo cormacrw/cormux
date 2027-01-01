@@ -71,6 +71,14 @@ settings! {
     clickup_folder_id: String,
     /// Board lanes the user folded away, by status name.
     clickup_hidden_statuses: Vec<String>,
+    /// The runner a phone connects to over Tailscale.
+    remote_enabled: bool,
+    /// The port the runner listens on.
+    remote_port: u16,
+    /// Keep the Mac from idle-sleeping while the runner is on.
+    remote_keep_awake: bool,
+    /// On battery, the percentage below which the Mac is no longer kept awake.
+    remote_battery_floor: u8,
 }
 
 /// The thread ⌘↵ moves on to after sending. Snoozed threads are never picked.
@@ -113,6 +121,10 @@ impl Default for Settings {
             clickup_space_id: String::new(),
             clickup_folder_id: String::new(),
             clickup_hidden_statuses: Vec::new(),
+            remote_enabled: false,
+            remote_port: crate::remote::DEFAULT_PORT,
+            remote_keep_awake: true,
+            remote_battery_floor: 30,
         }
     }
 }
@@ -173,6 +185,18 @@ impl Settings {
         }
         if let Some(bangs) = &mut patch.bangs {
             check_bangs(bangs)?;
+        }
+        if patch
+            .remote_port
+            .is_some_and(|port| port < crate::remote::MIN_PORT)
+        {
+            return Err(Error::Invalid(format!(
+                "Pick a port from {} up.",
+                crate::remote::MIN_PORT
+            )));
+        }
+        if let Some(floor) = &mut patch.remote_battery_floor {
+            *floor = (*floor).clamp(crate::power::MIN_FLOOR, crate::power::MAX_FLOOR);
         }
         let fields = match serde_json::to_value(&patch) {
             Ok(Value::Object(fields)) => fields,
@@ -355,6 +379,31 @@ mod tests {
     }
 
     #[test]
+    fn the_runner_port_and_battery_floor_are_kept_in_range() {
+        let store = Store::in_memory().unwrap();
+        let low = Settings::update(
+            &store,
+            SettingsPatch {
+                remote_port: Some(80),
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+        assert!(matches!(low, Error::Invalid(_)), "{low}");
+        Settings::update(
+            &store,
+            SettingsPatch {
+                remote_battery_floor: Some(100),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let settings = Settings::load(&store);
+        assert_eq!(settings.remote_port, crate::remote::DEFAULT_PORT);
+        assert_eq!(settings.remote_battery_floor, crate::power::MAX_FLOOR);
+    }
+
+    #[test]
     fn an_update_changes_only_what_it_names() {
         let store = Store::in_memory().unwrap();
         Settings::update(
@@ -448,6 +497,10 @@ mod tests {
             clickup_space_id: "space".into(),
             clickup_folder_id: "folder".into(),
             clickup_hidden_statuses: vec!["done".into()],
+            remote_enabled: true,
+            remote_port: 5151,
+            remote_keep_awake: false,
+            remote_battery_floor: 45,
         };
         settings.save(&store);
         assert_eq!(Settings::load(&store), settings);

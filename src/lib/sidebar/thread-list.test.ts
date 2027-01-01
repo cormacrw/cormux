@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  latestThread,
   nestThreadList,
   nextThreadAfterSend,
   sortThreadList,
@@ -7,14 +8,22 @@ import {
 } from './thread-list'
 
 describe('thread order', () => {
-  it('puts what needs you first, longest wait on top, then recent activity', () => {
+  it('puts the most recent activity first, whether or not it needs you', () => {
     const sorted = sortThreadList([
       { id: 'old', urgency: 'quiet' as const, activityAtMs: 1 },
       { id: 'new', urgency: 'quiet' as const, activityAtMs: 9 },
       { id: 'late', urgency: 'attention' as const, activityAtMs: 8 },
       { id: 'early', urgency: 'attention' as const, activityAtMs: 3 },
     ])
-    expect(sorted.map((row) => row.id)).toEqual(['early', 'late', 'new', 'old'])
+    expect(sorted.map((row) => row.id)).toEqual(['new', 'late', 'early', 'old'])
+  })
+
+  it('keeps ties in their order', () => {
+    const sorted = sortThreadList([
+      { id: 'a', activityAtMs: 5 },
+      { id: 'b', activityAtMs: 5 },
+    ])
+    expect(sorted.map((row) => row.id)).toEqual(['a', 'b'])
   })
 })
 
@@ -106,5 +115,23 @@ describe('nextThreadAfterSend', () => {
     expect(
       nextThreadAfterSend([row('current', 1)], 'current', 'oldest', isUnread),
     ).toBeNull()
+  })
+})
+
+describe('latestThread', () => {
+  const row = (id: string, workspace: object | null = {}) => ({ id, workspace })
+  const items = [row('scratch', null), row('newest'), row('older')]
+
+  it('goes to the thread that moved last, skipping read-only scratches', () => {
+    expect(latestThread(items, null)?.id).toBe('newest')
+  })
+
+  it('goes to the one before when you are already on the latest', () => {
+    expect(latestThread(items, 'newest')?.id).toBe('older')
+  })
+
+  it('stays put with nowhere to go', () => {
+    expect(latestThread([row('only')], 'only')).toBeNull()
+    expect(latestThread([], null)).toBeNull()
   })
 })

@@ -46,18 +46,28 @@ export function nestThreadList<
 }
 
 /**
- * Whatever needs you first, with what has waited longest on top. Below that, most recent
- * activity first. Ties keep their order, so rows don't swap for no reason.
+ * Most recent activity first, whether or not it needs you. Ties keep their order, so rows don't
+ * swap for no reason.
  */
-export function sortThreadList<
-  T extends { urgency: ThreadUrgency; activityAtMs: number },
->(items: T[]): T[] {
-  return [...items].sort((a, b) => {
-    if (a.urgency !== b.urgency) return a.urgency === 'attention' ? -1 : 1
-    return a.urgency === 'attention'
-      ? a.activityAtMs - b.activityAtMs
-      : b.activityAtMs - a.activityAtMs
-  })
+export function sortThreadList<T extends { activityAtMs: number }>(
+  items: T[],
+): T[] {
+  return [...items].sort((a, b) => b.activityAtMs - a.activityAtMs)
+}
+
+/**
+ * Where ⌘U goes: the thread that moved last, needing you or working, never the one you're on, so
+ * pressing it again on the latest goes to the one before. `items` are sorted, without snoozed
+ * threads. Read-only scratches don't count. Null when there's nowhere to go.
+ */
+export function latestThread<T extends { id: string; workspace: unknown }>(
+  items: T[],
+  currentId: string | null,
+): T | null {
+  return (
+    items.find((item) => item.workspace != null && item.id !== currentId) ??
+    null
+  )
 }
 
 export type SendAndNextMode = 'newestUnread' | 'oldest'
@@ -65,7 +75,7 @@ export type SendAndNextMode = 'newestUnread' | 'oldest'
 /**
  * Where ⌘↵ goes after sending: another thread that needs you, never the one you're on. `items`
  * are the sidebar's Threads section, already sorted, so snoozed and working threads aren't in
- * it. Oldest is the one that has waited longest (the top of the list); newest unread is the
+ * it. Oldest is the one that has waited longest (the bottom of the list); newest unread is the
  * unread one that moved last. Null when there's nowhere to go.
  */
 export function nextThreadAfterSend<

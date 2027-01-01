@@ -1,0 +1,91 @@
+import SwiftUI
+
+@main
+struct CormuxApp: App {
+    @State private var client = RunnerClient()
+    @State private var router = Router()
+    @AppStorage(Prefs.theme) private var themeName = AppTheme.neutral.rawValue
+    @Environment(\.scenePhase) private var scenePhase
+
+    private var theme: AppTheme { AppTheme(rawValue: themeName) ?? .neutral }
+
+    /// `CORMUX_DEBUG_SCHEME=dark` or `light` in a debug build's launch environment fixes the
+    /// appearance, for screenshots. Otherwise, and always in release, the phone's setting.
+    private static let forcedScheme: ColorScheme? = {
+        #if DEBUG
+        switch ProcessInfo.processInfo.environment["CORMUX_DEBUG_SCHEME"] {
+        case "dark": return .dark
+        case "light": return .light
+        default: return nil
+        }
+        #else
+        return nil
+        #endif
+    }()
+
+    /// `CORMUX_DEBUG_GALLERY=all` (or a sample's name) opens the reply block gallery instead.
+    private static let gallery: String? = {
+        #if DEBUG
+        return ProcessInfo.processInfo.environment["CORMUX_DEBUG_GALLERY"]
+        #else
+        return nil
+        #endif
+    }()
+
+    @ViewBuilder
+    private var root: some View {
+        #if DEBUG
+        if let gallery = Self.gallery {
+            BlockGallery(only: gallery)
+        } else {
+            RootView()
+        }
+        #else
+        RootView()
+        #endif
+    }
+
+    var body: some Scene {
+        WindowGroup {
+            root
+                .environment(client)
+                .environment(router)
+                .environment(\.theme, theme)
+                .tint(theme.tint)
+                .preferredColorScheme(Self.forcedScheme)
+                // The Camera app opens `cormux://pair?…`; nothing else is accepted.
+                .onOpenURL { url in
+                    if let link = PairingLink(url: url) { router.pendingPairing = link }
+                }
+                .task { client.start() }
+                .onChange(of: scenePhase) { _, phase in
+                    if phase == .active { client.cameToForeground() }
+                }
+        }
+    }
+}
+
+/// Where the app is: which screens are pushed, and a pairing link waiting to be confirmed.
+@MainActor
+@Observable
+final class Router {
+    enum Route: Hashable {
+        case thread(String)
+        case newThread
+        case settings
+        case theme
+    }
+
+    var path: [Route] = []
+    var pendingPairing: PairingLink?
+
+    func open(thread id: String) {
+        if path.last != .thread(id) { path.append(.thread(id)) }
+    }
+
+    /// Replaces the screen on top, as when a new thread turns into the thread itself.
+    func replaceTop(with route: Route) {
+        if !path.isEmpty { path.removeLast() }
+        path.append(route)
+    }
+}

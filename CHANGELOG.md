@@ -1,6 +1,28 @@
 # Changelog
 
-Each GitHub release shows the bullets under its version's heading, such as `## 0.1.10`, newest first. Add a section when you bump the version; the release workflow fails before building if the section is missing or empty.
+This file stops at 0.1.33. Releases are now published nightly, and their notes are generated from the merged pull requests; see the [GitHub releases](https://github.com/cormacrw/cormux/releases).
+
+## 0.1.33
+
+- The Mac app is now signed with an Apple Developer ID and notarized by Apple, so it opens straight after you drag it to Applications. You no longer need to run `xattr` in Terminal.
+
+## 0.1.32
+
+- iPhone app: a conversation no longer goes blank on iOS 26 when you open a thread, tap the message field or type onto a second line.
+- iPhone app: the message field reliably empties after you send, including when the keyboard was mid-correction or dictation was still finishing.
+
+## 0.1.31
+
+- The remote runner can now delete a thread for a paired phone, after telling it what would be lost, and can tell it which model a thread is on.
+- The iPhone app's source is in the repository (`ios/`), to build with Xcode. It lists threads most recent first with Unread and Snoozed sections, and swiping a thread snoozes or deletes it.
+
+## 0.1.30
+
+- New: a remote runner, for supervising agents from a phone. Settings → Remote turns on a small server inside Cormux that is reachable only over your Tailscale network. It is off by default, and the phone app that uses it isn't out yet.
+- Phones pair by scanning a QR code in Settings. Each paired phone is listed there and can be removed, which disconnects it at once.
+- While the runner is on, Cormux keeps the Mac from going to sleep on its own, on mains power or above a battery level you set. Closing the lid still puts it to sleep.
+- While the runner is on, closing the window leaves Cormux running, with an item in the menu bar to open it again or quit. Agents keep working.
+- Cormux has a new app icon, and a matching one in the menu bar.
 
 ## 0.1.29
 

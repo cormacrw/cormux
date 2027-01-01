@@ -1,0 +1,282 @@
+import Foundation
+import Observation
+
+/// One thread's loaded history and what its conversation shows. It subscribes before it reads,
+/// pages backwards with `beforeSeq`, and catches up with `afterSeq` when the stream lags or the
+/// connection comes back.
+@MainActor
+@Observable
+final class ThreadStore {
+    let threadId: String
+
+    private(set) var items: [TimelineItem] = []
+    /// What the agent last said it is doing, while it works.
+    private(set) var currentTool: String?
+    /// False until the thread's history has been read once.
+    private(set) var loaded = false
+    private(set) var hasOlder = false
+    private(set) var loadingOlder = false
+    private(set) var loadError: String?
+    /// A message sent from here that the stream hasn't echoed yet.
+    private(set) var sending: String?
+
+    @ObservationIgnored private weak var client: RunnerClient?
+    @ObservationIgnored private var events: [TimedEvent] = []
+    @ObservationIgnored private var approvals: [ApprovalRow] = []
+    @ObservationIgnored private var oldestSeq: Int?
+    @ObservationIgnored private var newestSavedSeq: Int?
+    @ObservationIgnored private var pending: [StreamedEvent] = []
+    @ObservationIgnored private var flush: Task<Void, Never>?
+    @ObservationIgnored private var catchingUp = false
+    @ObservationIgnored private var catchUpAgain = false
+    @ObservationIgnored private var opens = 0
+
+    static let page = 300
+
+    init(threadId: String, client: RunnerClient?) {
+        self.threadId = threadId
+        self.client = client
+    }
+
+    // MARK: Opening and closing
+
+    /// A screen is showing the thread: follow it, then read it.
+    func open() async {
+        opens += 1
+        client?.watch(threadId)
+        if loaded {
+            await catchUp()
+        } else {
+            await loadNewest()
+        }
+    }
+
+    func close() {
+        guard opens > 0 else { return }
+        opens -= 1
+        client?.unwatch(threadId)
+    }
+
+    func reset() {
+        events = []
+        items = []
+        currentTool = nil
+        loaded = false
+        hasOlder = false
+        oldestSeq = nil
+        newestSavedSeq = nil
+        loadError = nil
+        sending = nil
+    }
+
+    func loadNewest() async {
+        guard let api = client?.api else { return }
+        do {
+            let page = try await api.events(threadId: threadId, limit: Self.page)
+            adoptSaved(page.events)
+            oldestSeq = page.oldestSeq
+            newestSavedSeq = max(newestSavedSeq ?? 0, page.newestSeq ?? 0)
+            hasOlder = page.hasOlder
+            loaded = true
+            loadError = nil
+        } catch is CancellationError {
+        } catch {
+            loadError = error.localizedDescription
+        }
+    }
+
+    /// Earlier rows, for scrolling back.
+    func loadOlder() async {
+        guard hasOlder, !loadingOlder, let oldestSeq, let api = client?.api else { return }
+        loadingOlder = true
+        defer { loadingOlder = false }
+        do {
+            let page = try await api.events(threadId: threadId, beforeSeq: oldestSeq, limit: Self.page)
+            let current = events.last?.conversation
+            adoptSaved(page.events)
+            self.oldestSeq = page.oldestSeq ?? oldestSeq
+            // Only the conversation showing is drawn: once a page reaches back past its start,
+            // there is nothing older to show.
+            let reachedStart = page.events.first.map { $0.conversation != current } ?? true
+            hasOlder = page.hasOlder && !reachedStart
+        } catch {
+            // Scrolling back again asks again.
+        }
+    }
+
+    /// Reads whatever was saved after the newest row held: after a lagged stream, a reconnect,
+    /// or coming back to a thread that was off screen.
+    func catchUp() async {
+        guard loaded else {
+            await loadNewest()
+            return
+        }
+        if catchingUp {
+            catchUpAgain = true
+            return
+        }
+        catchingUp = true
+        defer { catchingUp = false }
+        repeat {
+            catchUpAgain = false
+            guard let api = client?.api else { return }
+            var after = newestSavedSeq ?? 0
+            do {
+                while true {
+                    let page = try await api.events(threadId: threadId, afterSeq: after, limit: Self.page)
+                    adoptSaved(page.events)
+                    guard let newest = page.newestSeq, newest > after else { break }
+                    after = newest
+                    newestSavedSeq = max(newestSavedSeq ?? 0, newest)
+                    if !page.hasNewer { break }
+                }
+            } catch {
+                return
+            }
+        } while catchUpAgain
+    }
+
+    func connectionRestored() {
+        guard opens > 0 else { return }
+        Task { await catchUp() }
+    }
+
+    // MARK: The stream
+
+    func receive(_ streamed: StreamedEvent) {
+        if case .streamLagged = streamed.event {
+            // The stream dropped events to keep up; the store has them.
+            Task { await catchUp() }
+            return
+        }
+        pending.append(streamed)
+        // Chunks arrive many to a second while a reply is written: fold them once per frame or so.
+        guard flush == nil else { return }
+        flush = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 50_000_000)
+            self?.applyPending()
+        }
+    }
+
+    private func applyPending() {
+        flush = nil
+        let batch = pending
+        pending = []
+        guard !batch.isEmpty else { return }
+        events = Timeline.appendStreamed(events, batch, atMs: Date().timeIntervalSince1970 * 1000)
+        if let newest = batch.compactMap(\.seq).max() {
+            newestSavedSeq = max(newestSavedSeq ?? 0, newest)
+        }
+        if sending != nil, batch.contains(where: {
+            if case .messageChunk("user", _) = $0.event { return true }
+            return false
+        }) {
+            sending = nil
+        }
+        rebuild()
+    }
+
+    private func adoptSaved(_ saved: [SavedEvent]) {
+        guard !saved.isEmpty else {
+            if !loaded { rebuild() }
+            return
+        }
+        let rows = saved.map {
+            TimedEvent(seq: $0.seq, atMs: $0.atMs, conversation: $0.conversation, event: $0.event)
+        }
+        events = Timeline.mergeSaved(events, rows)
+        rebuild()
+    }
+
+    func approvalsChanged(_ rows: [ApprovalRow]) {
+        guard rows != approvals else { return }
+        approvals = rows
+        if loaded { rebuild() }
+    }
+
+    private func rebuild() {
+        let fold = Timeline.fold(events: Timeline.currentConversation(events), approvals: approvals)
+        if fold.items != items { items = fold.items }
+        if fold.currentTool != currentTool { currentTool = fold.currentTool }
+    }
+
+    // MARK: Sending
+
+    func send(text: String, attachments: [PromptAttachment]) async throws {
+        guard let api = client?.api else { throw RunnerError.unauthorized }
+        sending = text
+        do {
+            try await api.sendPrompt(threadId: threadId, text: text, attachments: attachments)
+            // Talking to a thread you put away brings it back.
+            client?.unsnooze(threadId)
+            // The message comes back on the stream; if the stream is down, read it.
+            if client?.link != .connected { await catchUp() }
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 4_000_000_000)
+                self?.sending = nil
+            }
+        } catch {
+            sending = nil
+            throw error
+        }
+    }
+}
+
+/// Resolves a media reference an agent wrote to bytes from the Mac's media folder, once per
+/// source and worktree. Only the runner's own `/v1/media/` paths are ever loaded.
+actor MediaResolver {
+    struct Resolved: Sendable {
+        var kind: MediaKind
+        var name: String
+        /// A path on the runner.
+        var path: String
+        /// The bytes of a small image the runner sent inline.
+        var preview: Data?
+    }
+
+    private var resolved: [String: Task<Resolved?, Never>] = [:]
+    private var images: [String: Task<Data?, Never>] = [:]
+
+    func clear() {
+        resolved = [:]
+        images = [:]
+    }
+
+    func resolve(source: String, workdir: String?, api: RunnerAPI) async -> Resolved? {
+        let key = "\(api.endpoint.host)\u{0}\(workdir ?? "")\u{0}\(source)"
+        if let task = resolved[key] { return await task.value }
+        let task = Task<Resolved?, Never> {
+            guard let media = try? await api.resolveMedia(source: source, workdir: workdir),
+                  media.url.hasPrefix("/v1/media/")
+            else { return nil }
+            return Resolved(
+                kind: media.kind, name: media.name, path: media.url,
+                preview: media.previewUrl.flatMap(Self.dataURL)
+            )
+        }
+        resolved[key] = task
+        let value = await task.value
+        // Not showable yet isn't never: it's asked again next time.
+        if value == nil { resolved[key] = nil }
+        return value
+    }
+
+    func imageData(_ media: Resolved, api: RunnerAPI) async -> Data? {
+        if let preview = media.preview { return preview }
+        let key = "\(api.endpoint.host)\u{0}\(media.path)"
+        if let task = images[key] { return await task.value }
+        let task = Task<Data?, Never> { try? await api.mediaData(path: media.path) }
+        images[key] = task
+        let value = await task.value
+        if value == nil { images[key] = nil }
+        return value
+    }
+
+    /// The bytes of a `data:<mime>;base64,<…>` URL.
+    static func dataURL(_ url: String) -> Data? {
+        guard url.hasPrefix("data:"), let comma = url.firstIndex(of: ","),
+              url[..<comma].hasSuffix(";base64")
+        else { return nil }
+        return Data(base64Encoded: String(url[url.index(after: comma)...]))
+    }
+}

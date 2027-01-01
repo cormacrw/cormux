@@ -37,6 +37,11 @@ export async function createWorkspaceBranch(
   await runGit(() => commands.createWorkspaceBranch({ workspaceId, branch }))
 }
 
+/** Renames the workspace's branch in place; resolves to whether it took. */
+export function renameWorkspaceBranch(workspaceId: string, branch: string) {
+  return runGit(() => commands.renameWorkspaceBranch({ workspaceId, branch }))
+}
+
 /** Adds a branch on top of the stack. A name the core refuses comes back to show by the field;
  * any other failure toasts. */
 export async function addStackBranch(

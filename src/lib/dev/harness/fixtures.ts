@@ -2,6 +2,7 @@ import type {
   EngineKind,
   EngineStatus,
   ModelOption,
+  RemoteStatus,
   Snapshot,
   ThreadRow,
   WorkspaceRecord,
@@ -165,6 +166,7 @@ export function createFixtures() {
       findings: [],
       entities: [],
       pullRequests: [],
+      deleteWhenMerged: [],
     },
     workspaces: [oauth.record],
     workspaceGit: [],
@@ -172,6 +174,7 @@ export function createFixtures() {
     githubAuthConfigured: false,
     clickupConfigured: false,
     workspaceApps: [],
+    remote: runnerOff(RUNNER_ON),
     repoRunCommands: [],
     repoCommittedSetups: [],
     workspaceRunCommands: [],
@@ -283,7 +286,28 @@ export function createFixtures() {
       createdAt: '2026-09-28 12:00:20',
     },
   ]
-  return { snapshot, timeline, diff: oauthDiff(), clickup: clickupBoard() }
+  return {
+    snapshot,
+    timeline,
+    diff: oauthDiff(),
+    clickup: clickupBoard(),
+    runner: structuredClone(RUNNER_ON),
+  }
+}
+
+/** What the runner reports once it is on, unless the scenario says otherwise. */
+export const RUNNER_ON: RemoteStatus = {
+  state: 'listening',
+  port: 47600,
+  address: '100.65.0.2',
+  error: null,
+  devices: [],
+  power: { keepingAwake: true, onAc: false, batteryPercent: 48 },
+}
+
+/** `runner` as the snapshot carries it while the runner is switched off. */
+export function runnerOff(runner: RemoteStatus): RemoteStatus {
+  return { ...runner, state: 'off', address: null, error: null }
 }
 
 /** The OAuth workspace's uncommitted changes, as its diff stream sends them. */
