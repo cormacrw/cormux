@@ -374,7 +374,9 @@
   // grows (a reply typing out) can outrun the list's measured height; they're observed too.
   // Observers fire after layout but before paint, so catching up here means the frame never
   // shows the old offset; waiting for the next frame painted a jump on every re-measure.
+  // Scrolled up to read, there's nothing to follow: no frame is asked for.
   const followObserver = new ResizeObserver(() => {
+    if (!pinnedToBottom) return
     if (scrollEl && stillFollowing()) scrollTo(scrollEl)
     keepFollowing()
   })

@@ -294,3 +294,25 @@ test('a streaming reply doesn’t read the prompt history again', async ({
   // Only ↑ in the composer reads it; every chunk did before.
   expect(counts.promptHistory).toBe(0)
 })
+
+test('scrolled up, a streaming reply schedules no follow frames', async ({
+  page,
+}) => {
+  // Short enough to draw every row, so the whole column is watched as it grows.
+  await page.goto('/?longThread=30')
+  await page.getByRole('button', { name: /^OAuth login,/ }).click()
+  const timeline = page.locator('#timeline')
+  await expect(timeline.getByText('Answer 30', { exact: true })).toBeVisible()
+  await agent(page, [say('agent', 'Starting.')], 'running')
+  await page.locator('#thread-scroll').hover()
+  for (let i = 0; i < 10; i++) await page.mouse.wheel(0, -400)
+  await page.waitForTimeout(500)
+  const counts = await callCounts(page, ['followStep'], async () => {
+    for (let chunk = 0; chunk < 20; chunk++) {
+      await agent(page, [say('agent', `\n\nMore ${chunk}.`)])
+      await page.waitForTimeout(40)
+    }
+    await page.waitForTimeout(1500)
+  })
+  expect(counts.followStep).toBe(0)
+})
