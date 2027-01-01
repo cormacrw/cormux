@@ -1,5 +1,3 @@
-// Bookkeeping that nothing renders; the reactive state is the $state fields.
-/* eslint-disable svelte/prefer-svelte-reactivity */
 import type {
   ApprovalRow,
   ConversationSummary,

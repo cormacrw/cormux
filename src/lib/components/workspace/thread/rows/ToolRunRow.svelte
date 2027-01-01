@@ -3,18 +3,13 @@
   import DiffCounts from './DiffCounts.svelte'
   import ChevronRight from '@lucide/svelte/icons/chevron-right'
   import { editedPaths, toolRunSummary } from '$lib/thread/tool-run-summary'
-  import type { TimelineItem } from '$lib/thread/timeline-types'
-  import type { RowContext } from './context'
+  import type { RowProps } from './context'
   import Fold from './Fold.svelte'
   import RowShell from './RowShell.svelte'
   import RunSteps from './RunSteps.svelte'
   import { runCollapses } from './tool-run'
 
-  let {
-    item,
-    ctx,
-  }: { item: Extract<TimelineItem, { kind: 'toolRun' }>; ctx: RowContext } =
-    $props()
+  let { item, ctx }: RowProps<'toolRun'> = $props()
 
   const collapsed = $derived(
     runCollapses(item.steps, item.id === ctx.activeIds.run),
