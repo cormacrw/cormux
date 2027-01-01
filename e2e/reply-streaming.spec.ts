@@ -278,3 +278,19 @@ test('a long fence the agent pauses in comes into colour without more text', asy
   // It ends up highlighted, though nothing more arrives.
   await expect(highlighted(1509)).toBeAttached({ timeout: 5000 })
 })
+
+test('a streaming reply doesn’t read the prompt history again', async ({
+  page,
+}) => {
+  await openLead(page)
+  await agent(page, [say('agent', 'Starting.')], 'running')
+  const counts = await callCounts(page, ['promptHistory'], async () => {
+    for (let chunk = 0; chunk < 20; chunk++) {
+      await agent(page, [say('agent', ` Word ${chunk}.`)])
+      await page.waitForTimeout(30)
+    }
+    await expect(page.getByText(/Word 19\./)).toBeVisible()
+  })
+  // Only ↑ in the composer reads it; every chunk did before.
+  expect(counts.promptHistory).toBe(0)
+})
