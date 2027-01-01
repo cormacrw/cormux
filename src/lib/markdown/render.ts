@@ -105,15 +105,55 @@ export type KeptImages = {
   keep: (source: string) => boolean
 }
 
+/** Renders one block as it's written; see `MarkdownRenderer.growing`. */
+export type GrowingBlock = {
+  render: (source: string) => string
+  /**
+   * When the last render left code unhighlighted, how many milliseconds until rendering the
+   * same source again highlights it all; otherwise null.
+   */
+  settlesIn: () => number | null
+}
+
 export type MarkdownRenderer = {
   /**
    * Chat markdown as sanitised HTML. Pass `growing` for text still being written, so a string
    * that changes every frame doesn't crowd the cache.
    */
   chat: (source: string, growing?: boolean) => string
+  /**
+   * For the newest block of one text being written, rendered again on every frame. A code
+   * fence still open is highlighted as a whole only as often as it's cheap to: in between, the
+   * code added since shows unhighlighted after the last highlight. A fence that's finished, and
+   * any other block, renders as `chat` does, so what it settles on is the same.
+   */
+  growing: () => GrowingBlock
 }
 
-export function markdownRenderer(images?: KeptImages): MarkdownRenderer {
+// A fence as a growing text holds it, closed or still open, with at least one line of code.
+const FENCE =
+  /^ {0,3}(`{3,}|~{3,})([^\n]*)\n([\s\S]*?)(?:\n {0,3}\1[ \t]*)?\n*$/
+
+/**
+ * How many times its own cost a fence's last highlight stands before it's highlighted again.
+ * Small fences highlight in well under a frame's worth of this, so they still do every frame.
+ */
+const HIGHLIGHT_EVERY = 25
+
+const ESCAPES: Record<string, string> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;',
+}
+const escapeHtml = (text: string) =>
+  text.replace(/[&<>"']/g, (char) => ESCAPES[char]!)
+
+export function markdownRenderer(
+  images?: KeptImages,
+  now: () => number = () => performance.now(),
+): MarkdownRenderer {
   // A private instance: hooks are per instance, and Mermaid sanitises with the shared one.
   const purify = DOMPurify(globalThis.window)
 
@@ -150,8 +190,52 @@ export function markdownRenderer(images?: KeptImages): MarkdownRenderer {
   // out of a smaller cache was parsed and sanitised again mid-scroll.
   const renderCached = memoByText(renderSafe, 3000)
 
+  function growing(): GrowingBlock {
+    let last: {
+      opener: string
+      code: string
+      html: string
+      at: number
+      cost: number
+    } | null = null
+    let unhighlighted = false
+    return {
+      settlesIn: () =>
+        unhighlighted && last
+          ? Math.max(0, last.at + last.cost * HIGHLIGHT_EVERY - now())
+          : null,
+      render(source) {
+        unhighlighted = false
+        const fence = FENCE.exec(source)
+        if (!fence) {
+          last = null
+          return renderSafe(source)
+        }
+        const opener = fence[1]! + fence[2]!
+        const code = fence[3]!
+        const started = now()
+        if (
+          last?.opener === opener &&
+          code.startsWith(last.code) &&
+          started - last.at < last.cost * HIGHLIGHT_EVERY
+        ) {
+          const end = last.html.lastIndexOf('\n</code></pre>')
+          if (end >= 0) {
+            const added = escapeHtml(code.slice(last.code.length))
+            unhighlighted = added !== ''
+            return last.html.slice(0, end) + added + last.html.slice(end)
+          }
+        }
+        const html = renderSafe(source)
+        last = { opener, code, html, at: started, cost: now() - started }
+        return html
+      },
+    }
+  }
+
   return {
     chat: (source, growing = false) =>
       growing ? renderSafe(source) : renderCached(source),
+    growing,
   }
 }
