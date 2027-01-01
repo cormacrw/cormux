@@ -171,6 +171,8 @@ export function workspaceHandlers(runtime: HarnessRuntime) {
       emitStateChanged(CHANGE.state)
       return null
     },
+    // Nothing in the fixtures has merged.
+    check_workspace_merged: () => null,
     open_workspace_terminal: ({ workspaceId }: { workspaceId: string }) => {
       controls.openedTerminal = workspaceId
       return null

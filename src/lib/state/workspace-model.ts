@@ -45,6 +45,8 @@ export type Workspace = {
   summary: string | null
   prNumber: number | null
   prHtmlUrl: string | null
+  /** The PR GitHub merged from its branch, once the core has seen it merge. */
+  mergedPrNumber: number | null
   /** The setup command that failed and its exit code, once setup failed at one. */
   setupFailure: { command: string; exitCode: number } | null
   /** Why its branch can't be switched now; null when it can. */
@@ -154,6 +156,7 @@ export function workspacesFromSnapshot(snapshot: Snapshot): Workspace[] {
       summary: row?.summary ?? null,
       prNumber: row?.prNumber ?? null,
       prHtmlUrl: row?.prHtmlUrl ?? null,
+      mergedPrNumber: row?.mergedPrNumber ?? null,
       setupFailure:
         record.activity.kind === 'setupFailed' &&
         record.activity.command != null &&

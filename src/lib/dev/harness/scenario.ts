@@ -107,6 +107,11 @@ export type HarnessScenario = {
   entities?: Snapshot['persisted']['entities']
   /** The fixture workspace's branch, for how a long one fits in the sidebar. */
   workspaceBranch?: string
+  /**
+   * A PR the fixture workspace opened, and whether the core has seen GitHub merge it (the
+   * synced list only holds open PRs, so a merged one isn't in it).
+   */
+  workspacePr?: { number: number; merged: boolean }
   /** Synced PRs; this also flips GitHub to connected. */
   pullRequests?: Snapshot['persisted']['pullRequests']
   /**
