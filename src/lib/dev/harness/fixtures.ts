@@ -88,6 +88,7 @@ export function workspaceFixture(fields: NewWorkspace): {
       kind: 'lead',
       prNumber: null,
       prHtmlUrl: null,
+      mergedPrNumber: null,
       archivedAt: null,
       runCommand: null,
     },

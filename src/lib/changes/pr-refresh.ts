@@ -1,6 +1,7 @@
 import type { Window } from '@tauri-apps/api/window'
 import { workspaces } from '$lib/state/workspaces.svelte'
 import { stacks } from './stacks.svelte'
+import { commands } from '$lib/ipc'
 import { workspacePr } from './workspace-pr'
 
 // The synced PR list already refreshes this often in the core; this keeps merged and queued up.
@@ -22,6 +23,11 @@ export async function installPrRefresh(win: Window): Promise<() => void> {
         const pr = workspacePr(workspace)
         if (!pr || pr.state === 'merged') continue
         await stacks.load(workspace.id, { quiet: true })
+        // A branch outside a stack has no stack to say it merged, so GitHub is asked directly;
+        // the core keeps a merge on the workspace, and it comes back with the next snapshot.
+        if (stacks.get(workspace.id)?.status !== 'stacked') {
+          await commands.checkWorkspaceMerged(workspace.id)
+        }
       }
     } finally {
       running = false

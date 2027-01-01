@@ -90,6 +90,7 @@ commands![
     teardown::commands::get_teardown_preview,
     teardown::commands::teardown_workspace,
     merge_cleanup::commands::set_delete_when_merged,
+    merge_cleanup::commands::check_workspace_merged,
     terminal::open_workspace_terminal,
     terminal::open_workspace_editor,
     app::commands::control_workspace_app,

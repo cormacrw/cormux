@@ -99,6 +99,7 @@ const MIGRATIONS: &[Migration] = migrations![
     "040_delete_when_merged",
     "041_usage_events",
     "042_repo_thumbnail",
+    "043_workspace_merged_pr",
 ];
 
 fn create_ledger(conn: &Connection) -> Result<()> {

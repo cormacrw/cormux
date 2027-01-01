@@ -107,3 +107,32 @@ test('an approved PR shows the approved icon', async ({ page }) => {
   await expect(icon.locator('.lucide-git-pull-request-approved')).toHaveCount(1)
   await shootSidebar(page, 'sidebar-pr-approved')
 })
+
+test('a PR merged from a branch outside a stack turns the icon purple', async ({
+  page,
+}) => {
+  await setScenario(page, { workspacePr: { number: 57, merged: true } })
+  await page.addInitScript(() =>
+    localStorage.setItem('cormux-theme', 'neutral'),
+  )
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/')
+  const row = page.getByRole('button', { name: /^OAuth login,/ })
+  await expect(row).toHaveAccessibleName(/PR #57 merged/)
+  const icon = row.locator('[data-od-id="thread-row-pr"]')
+  await expect(icon).toHaveAttribute('data-pr-state', 'merged')
+  await expect(icon).toHaveClass(/text-violet-500/)
+  mkdirSync('e2e/output', { recursive: true })
+  await row.screenshot({ path: 'e2e/output/sidebar-pr-merged.png' })
+})
+
+test('an opened PR GitHub has not merged stays open', async ({ page }) => {
+  await setScenario(page, { workspacePr: { number: 57, merged: false } })
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/')
+  const row = page.getByRole('button', { name: /^OAuth login,/ })
+  await expect(row.locator('[data-od-id="thread-row-pr"]')).toHaveAttribute(
+    'data-pr-state',
+    'open',
+  )
+})
