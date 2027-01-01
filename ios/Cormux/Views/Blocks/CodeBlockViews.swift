@@ -61,8 +61,7 @@ struct DiffBlockView: View {
                     .padding(.vertical, 10)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(theme.code, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .blockSurface()
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
@@ -127,8 +126,7 @@ struct RunSummaryView: View {
                     .frame(maxHeight: 288)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(theme.code, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .blockSurface()
 
             if !run.summary.failures.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
