@@ -1,5 +1,4 @@
 import type {
-  GitConflictState,
   ReviewStatus,
   ScheduledRow,
   Snapshot,
@@ -17,7 +16,6 @@ export type WorkspaceRuntime = {
   /** The app announced an `https://` URL. */
   https: boolean
   behind: number
-  conflict: GitConflictState | null
   exitCode: number | null
 }
 
@@ -26,7 +24,6 @@ export const IDLE_RUNTIME: WorkspaceRuntime = Object.freeze({
   port: null,
   https: false,
   behind: 0,
-  conflict: null,
   exitCode: null,
 })
 
@@ -132,7 +129,6 @@ export function workspacesFromSnapshot(snapshot: Snapshot): Workspace[] {
     const runtime = { ...IDLE_RUNTIME }
     if (gitRow) {
       runtime.behind = gitRow.behind
-      runtime.conflict = gitRow.conflict
     }
     if (app) {
       runtime.appStatus = app.status

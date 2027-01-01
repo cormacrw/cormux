@@ -69,7 +69,6 @@ commands![
     workspace_start::commands::rename_workspace,
     workspace_git::commands::switch_workspace_branch,
     workspace_git::commands::pull_workspace,
-    workspace_git::commands::abort_workspace_git,
     workspace_git::commands::create_workspace_branch,
     workspace_git::commands::rename_workspace_branch,
     stack::commands::get_workspace_stack,
