@@ -701,6 +701,52 @@ mod tests {
         assert_eq!(saved_seqs(&store), [saved, next]);
     }
 
+    /// Bug: after two failed commits, deleting the repo took the thread whose chunks were
+    /// waiting to be written again. They failed its foreign key on every replay, so every later
+    /// chunk, for every thread, and every transcript read failed until a restart.
+    #[test]
+    fn chunks_whose_thread_was_deleted_dont_wedge_the_store() {
+        use crate::store::fixtures::{repo, workspace};
+        let (_dir, _path, store) = file_store();
+        store.upsert_repo(&repo("r2")).unwrap();
+        let mut other = workspace("w2", WorkspaceLifecycle::Idle);
+        other.repo_id = "r2".into();
+        store.insert_workspace(&other).unwrap();
+        store.seed_thread("t2", "w2", ThreadStatus::Idle);
+
+        store.append_chunk("t1", "message", "{}").unwrap();
+        let waiting = store.append_chunk("t2", "message", "{}").unwrap();
+        store.writer().fail_next_commit();
+        assert!(store.commit_batch().is_err());
+        store.writer().fail_next_commit();
+        store.delete_repo("r1").unwrap();
+
+        let seq = store.append_chunk("t2", "message", "{}").unwrap();
+        store.commit_batch().unwrap();
+        let page = store.thread_event_page("t2", None, None, None).unwrap();
+        assert_eq!(
+            page.events.iter().map(|row| row.seq).collect::<Vec<_>>(),
+            [waiting, seq]
+        );
+        assert!(
+            store
+                .thread_event_page("t1", None, None, None)
+                .unwrap()
+                .events
+                .is_empty()
+        );
+    }
+
+    /// A reservation that saves nothing (no such thread) must not hand out seqs it never
+    /// recorded.
+    #[test]
+    fn a_reservation_that_saves_nothing_hands_out_no_seq() {
+        let (_dir, _path, store) = file_store();
+        store.writer().without_foreign_keys();
+        assert!(store.append_event("gone", "message", "{}").is_err());
+        assert!(store.append_chunk("gone", "message", "{}").is_err());
+    }
+
     /// Quitting closes the store out while engines told to stop may still be writing: nothing
     /// after that waits in a batch the exiting process would never commit.
     #[test]
