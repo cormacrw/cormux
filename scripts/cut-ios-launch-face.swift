@@ -13,7 +13,7 @@ import UniformTypeIdentifiers
 let assets = "ios/Cormux/Assets.xcassets"
 let iconPath = "\(assets)/AppIcon.appiconset/icon-1024.png"
 let outDir = "\(assets)/LaunchFace.imageset"
-let pointWidth = 200.0
+let pointWidth = 160.0
 
 guard let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: iconPath) as CFURL, nil),
       let icon = CGImageSourceCreateImageAtIndex(source, 0, nil)
