@@ -14,6 +14,9 @@ pub use migrate::RustMigration;
 use types::{RepoRecord, ThreadPicks, ThreadRow, WorkspaceRow};
 
 const STATEMENT_CACHE: usize = 64;
+/// Read-only connections: enough that a long read leaves others free, few enough that each
+/// one's page cache stays warm.
+const READERS: usize = 3;
 const BUSY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 /// Bytes the WAL is truncated to after a checkpoint resets it: a few autocheckpoints' worth.
 const WAL_SIZE_LIMIT: i64 = 16 * 1024 * 1024;
@@ -21,9 +24,13 @@ const WAL_SIZE_LIMIT: i64 = 16 * 1024 * 1024;
 #[derive(Clone)]
 pub struct Store {
     conn: Arc<Mutex<Connection>>,
-    /// WAL lets reads run beside the writer, so a long read can't hold up the engine pumps.
-    /// In-memory stores have no second connection and read through `conn`.
-    reader: Option<Arc<Mutex<Connection>>>,
+    /// WAL lets reads run beside the writer, so a long read can't hold up the engine pumps, and
+    /// there are a few, so one long read (a usage export, the dashboard, a long thread's page)
+    /// doesn't hold up snapshots and other threads' reads. In-memory stores have none and read
+    /// through `conn`.
+    readers: Arc<Vec<Mutex<Connection>>>,
+    /// Which reader a read waits for when all are busy.
+    next_reader: Arc<std::sync::atomic::AtomicUsize>,
     settings: Arc<crate::settings::SettingsCache>,
 }
 
@@ -37,13 +44,19 @@ impl Store {
         if applied > 0 {
             check_foreign_keys_aside(path);
         }
-        // After the migrations, which it mustn't race.
-        let reader = Connection::open(path)?;
-        tune(&reader)?;
-        reader.pragma_update(None, "query_only", true)?;
+        // After the migrations, which they mustn't race.
+        let readers = (0..READERS)
+            .map(|_| {
+                let reader = Connection::open(path)?;
+                tune(&reader)?;
+                reader.pragma_update(None, "query_only", true)?;
+                Ok(Mutex::new(reader))
+            })
+            .collect::<Result<Vec<_>>>()?;
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
-            reader: Some(Arc::new(Mutex::new(reader))),
+            readers: Arc::new(readers),
+            next_reader: Arc::default(),
             settings: Arc::default(),
         })
     }
@@ -52,7 +65,8 @@ impl Store {
     pub fn in_memory() -> Result<Self> {
         Ok(Self {
             conn: Arc::new(Mutex::new(configure(Connection::open_in_memory()?, &[])?.0)),
-            reader: None,
+            readers: Arc::default(),
+            next_reader: Arc::default(),
             settings: Arc::default(),
         })
     }
@@ -85,16 +99,24 @@ impl Store {
         })
     }
 
+    /// Reads on the first free reader, or waits its turn for one when every reader is busy.
     pub(crate) fn with_read<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
-        match &self.reader {
-            Some(reader) => {
-                let conn = reader
-                    .lock()
-                    .map_err(|error| Error::Store(error.to_string()))?;
-                f(&conn)
-            }
-            None => self.with_conn(f),
+        if self.readers.is_empty() {
+            return self.with_conn(f);
         }
+        for reader in self.readers.iter() {
+            if let Ok(conn) = reader.try_lock() {
+                return f(&conn);
+            }
+        }
+        let next = self
+            .next_reader
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            % self.readers.len();
+        let conn = self.readers[next]
+            .lock()
+            .map_err(|error| Error::Store(error.to_string()))?;
+        f(&conn)
     }
 
     /// Runs store work off the async runtime, for reads too big to do on a worker.
@@ -751,6 +773,38 @@ mod tests {
         eprintln!(
             "{N} executes: {took:?} ({:.2} us each)",
             took.as_secs_f64() * 1e6 / f64::from(N)
+        );
+    }
+
+    /// Bug: there was one reader, so a long read (a usage export, the dashboard) held up every
+    /// snapshot and thread read until it finished.
+    #[test]
+    fn a_long_read_leaves_other_reads_free() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("cormux.db"), &[]).unwrap();
+        store.set_setting("k", "v").unwrap();
+        let (held, hold) = std::sync::mpsc::channel();
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let long = store.clone();
+        let reading = std::thread::spawn(move || {
+            long.with_read(|_| {
+                held.send(()).unwrap();
+                released.recv().unwrap();
+                Ok(())
+            })
+            .unwrap();
+        });
+        hold.recv().unwrap();
+        let (answered, answer) = std::sync::mpsc::channel();
+        let other = store.clone();
+        std::thread::spawn(move || answered.send(other.get_setting("k").unwrap()).unwrap());
+        let got = answer.recv_timeout(std::time::Duration::from_secs(2));
+        release.send(()).unwrap();
+        reading.join().unwrap();
+        assert_eq!(
+            got,
+            Ok(Some("v".to_string())),
+            "the read waited on the long one"
         );
     }
 
