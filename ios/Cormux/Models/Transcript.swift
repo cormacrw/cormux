@@ -71,8 +71,9 @@ struct TimelineStep: Decodable, Equatable {
 }
 
 enum TranscriptEvent: Decodable, Equatable {
-    /// `role` is `user`, `agent` or `thought`.
-    case messageChunk(role: String, text: String)
+    /// `role` is `user`, `agent` or `thought`. A message from the user holds the images and
+    /// recordings sent with it.
+    case messageChunk(role: String, text: String, attachments: [MessageMedia] = [])
     case threadReports([ThreadReport])
     case streamLagged
     case toolCall(ToolCall)
@@ -101,7 +102,7 @@ enum TranscriptEvent: Decodable, Equatable {
         case parentId = "parent_id"
         case output, entries, card
         case autoApproved = "auto_approved"
-        case step, error
+        case step, error, attachments
     }
 
     init(from decoder: Decoder) throws {
@@ -109,7 +110,11 @@ enum TranscriptEvent: Decodable, Equatable {
         let type = try c.decode(String.self, forKey: .type)
         switch type {
         case "messageChunk":
-            self = .messageChunk(role: c.value(.role, or: "agent"), text: c.value(.text, or: ""))
+            self = .messageChunk(
+                role: c.value(.role, or: "agent"),
+                text: c.value(.text, or: ""),
+                attachments: c.lossy(MessageMedia.self, .attachments)
+            )
         case "threadReports":
             self = .threadReports(c.lossy(ThreadReport.self, .reports))
         case "streamLagged":
