@@ -11,14 +11,16 @@ import { firstPromptTransition, leaveConversation } from './conversation-motion'
 /**
  * Sends a message to the thread's agent; resolves false (after toasting) if it didn't send.
  * A first message takes the greeting away as it lands. Writing to a snoozed thread means you're
- * on it again, so it comes back to the list.
+ * on it again, so it comes back to the list. `interrupt` cuts a working agent off to start on
+ * the message.
  */
 export async function sendToThread(
   threadId: string,
   text: string,
   attachments: ComposerAttachment[] = [],
+  interrupt = false,
 ): Promise<boolean> {
-  const sending = threadTimeline.send(threadId, text, attachments)
+  const sending = threadTimeline.send(threadId, text, attachments, interrupt)
   const shown = threadTimeline.userMessageShown(threadId, sending)
   firstPromptTransition(
     () => shown,

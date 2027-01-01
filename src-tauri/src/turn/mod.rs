@@ -36,7 +36,7 @@ use crate::state::AppState;
 use crate::store::types::ThreadRow;
 use crate::thread_runtime::{ThreadOp, TurnEnd};
 use crate::timeline::TimelineStep;
-use crate::transcript::TranscriptEvent;
+use crate::transcript::{TranscriptEvent, UserMessage};
 
 /// What a resumed thread is told when nothing was held while it was paused.
 const RESUME_PROMPT: &str = "continue";
@@ -130,6 +130,61 @@ pub async fn submit(
     text: String,
     attachments: Vec<PromptAttachment>,
 ) -> Result<Option<SentMessage>> {
+    let Some((text, prompt)) = read_message(state, thread_id, text, attachments).await? else {
+        return Ok(None);
+    };
+    let seq = start(state, &thread_row(state, thread_id)?, &text, prompt).await?;
+    Ok(Some(SentMessage { seq, text }))
+}
+
+/// `submit`, cutting the agent off first: a running thread's turn is interrupted, and the
+/// message starts the next one instead of waiting for the agent's next step. The interrupted
+/// turn's end settles nothing, as a pause's doesn't, since the thread runs on. Anything else
+/// the thread is doing (paused, idle) takes the message as `submit` would.
+pub async fn interrupt_and_submit(
+    state: &AppState,
+    thread_id: &str,
+    text: String,
+    attachments: Vec<PromptAttachment>,
+) -> Result<Option<SentMessage>> {
+    let Some((text, prompt)) = read_message(state, thread_id, text, attachments).await? else {
+        return Ok(None);
+    };
+    let op = state.engines.operation(thread_id).await;
+    let thread = thread_row(state, thread_id)?;
+    if thread.status != ThreadStatus::Running || !state.engines.has_thread(thread_id) {
+        let seq = start_locked(
+            state,
+            &op,
+            &thread,
+            TranscriptEvent::user_message(&text),
+            prompt,
+        )
+        .await?;
+        return Ok(Some(SentMessage { seq, text }));
+    }
+    refuse_during_setup(state, &thread).await?;
+    state.engines.cancel(&op)?;
+    state
+        .transcript
+        .record_step(thread_id, TimelineStep::AgentInterrupted)?;
+    let seq = state
+        .transcript
+        .append(thread_id, TranscriptEvent::user_message(&text))?;
+    send(state, &op, &thread, prompt).await?;
+    state.turns.set_began(thread_id, seq);
+    state.out.changed();
+    Ok(Some(SentMessage { seq, text }))
+}
+
+/// The message's text and the prompt it makes, with its attachments read; `None` for an empty
+/// one.
+async fn read_message(
+    state: &AppState,
+    thread_id: &str,
+    text: String,
+    attachments: Vec<PromptAttachment>,
+) -> Result<Option<(String, Prompt)>> {
     let text = text.trim().to_string();
     if text.is_empty() && attachments.is_empty() {
         return Ok(None);
@@ -142,8 +197,7 @@ pub async fn submit(
     })
     .await
     .map_err(|error| Error::Workspace(error.to_string()))??;
-    let seq = start(state, &thread_row(state, thread_id)?, &text, prompt).await?;
-    Ok(Some(SentMessage { seq, text }))
+    Ok(Some((text, prompt)))
 }
 
 /// Starts a turn: `shown` goes in the thread for the user to read, `prompt` to the engine. The
@@ -169,16 +223,42 @@ pub async fn start_as(
 ) -> Result<i64> {
     let op = state.engines.operation(&thread.id).await;
     let thread = thread_row(state, &thread.id)?;
-    refuse_during_setup(state, &thread).await?;
+    start_locked(state, &op, &thread, shown, prompt).await
+}
+
+/// `start_as`, holding the thread's lock already. A message from the user sent mid-turn to an
+/// engine that says when it takes a prompt in is saved queued, and lands where it does.
+async fn start_locked(
+    state: &AppState,
+    op: &ThreadOp,
+    thread: &ThreadRow,
+    shown: TranscriptEvent,
+    prompt: impl Into<Prompt>,
+) -> Result<i64> {
+    refuse_during_setup(state, thread).await?;
+    let mid_turn = thread.status == ThreadStatus::Running && state.engines.has_thread(&thread.id);
+    let queue = mid_turn && state.engines.reports_takes(&thread.id);
+    let shown = match shown {
+        TranscriptEvent::UserMessage(UserMessage::MessageChunk { text, .. }) if queue => {
+            TranscriptEvent::queued_user_message(text)
+        }
+        shown => shown,
+    };
+    let queued = matches!(
+        shown,
+        TranscriptEvent::UserMessage(UserMessage::MessageChunk {
+            queued: Some(true),
+            ..
+        })
+    );
     // First, so the thread shows the message while an engine takes its time to start.
     let seq = state.transcript.append(&thread.id, shown)?;
     let prompt = prompt.into();
     if thread.status == ThreadStatus::Paused {
         state.turns.hold(&thread.id, Held { seq, prompt });
     } else {
-        let mid_turn =
-            thread.status == ThreadStatus::Running && state.engines.has_thread(&thread.id);
-        send(state, &op, &thread, prompt).await?;
+        let queued = if queued { vec![seq] } else { Vec::new() };
+        send_queued(state, op, thread, prompt, queued).await?;
         if !mid_turn {
             state.turns.set_began(&thread.id, seq);
         }
@@ -207,8 +287,19 @@ async fn deliver(
 
 /// A failed send leaves the status alone: nothing would ever end a turn marked running.
 async fn send(state: &AppState, op: &ThreadOp, thread: &ThreadRow, prompt: Prompt) -> Result<()> {
+    send_queued(state, op, thread, prompt, Vec::new()).await
+}
+
+/// `send`, for a prompt that stands for the queued messages saved at `queued`.
+async fn send_queued(
+    state: &AppState,
+    op: &ThreadOp,
+    thread: &ThreadRow,
+    prompt: Prompt,
+    queued: Vec<i64>,
+) -> Result<()> {
     state.engines.ensure(op, &thread.workspace_id).await?;
-    state.engines.prompt(op, prompt)?;
+    state.engines.prompt_queued(op, prompt, queued)?;
     record(state, thread, ThreadStatus::Running).await
 }
 
@@ -665,6 +756,98 @@ mod tests {
     fn cancelled(engine: &mut Engine) -> bool {
         std::iter::from_fn(|| engine.try_recv().ok())
             .any(|command| matches!(command, EngineCommand::Cancel))
+    }
+
+    fn saved(state: &AppState, id: &str) -> Vec<TranscriptEvent> {
+        state
+            .transcript
+            .window(id, None, None, None)
+            .unwrap()
+            .events
+            .into_iter()
+            .map(|saved| saved.event)
+            .collect()
+    }
+
+    fn queued_messages(state: &AppState, id: &str) -> Vec<bool> {
+        saved(state, id)
+            .into_iter()
+            .filter_map(|event| match event {
+                TranscriptEvent::UserMessage(UserMessage::MessageChunk { queued, .. }) => {
+                    Some(queued == Some(true))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// A message for a working Claude agent waits for its next step; one that starts a turn
+    /// doesn't wait on anything.
+    #[tokio::test]
+    async fn a_message_for_a_working_agent_is_saved_queued() {
+        let (state, mut engine, _recording) =
+            seeded(ThreadStatus::Idle, WorkspaceLifecycle::Running).await;
+        submit(&state, T, "go".into(), Vec::new()).await.unwrap();
+        submit(&state, T, "also this".into(), Vec::new())
+            .await
+            .unwrap();
+        assert_eq!(queued_messages(&state, T), [false, true]);
+        assert_eq!(prompts(&mut engine), ["go", "also this"]);
+    }
+
+    /// ⌥↵ cuts the turn off, says so, and starts the next turn on the message.
+    #[tokio::test]
+    async fn interrupting_with_a_message_cancels_the_turn_then_sends_it() {
+        let (state, mut engine, _recording) =
+            seeded(ThreadStatus::Idle, WorkspaceLifecycle::Running).await;
+        submit(&state, T, "go".into(), Vec::new()).await.unwrap();
+        prompts(&mut engine);
+        let sent = interrupt_and_submit(&state, T, "stop, do this".into(), Vec::new())
+            .await
+            .unwrap()
+            .unwrap();
+
+        let commands: Vec<_> = std::iter::from_fn(|| engine.try_recv().ok()).collect();
+        assert!(matches!(commands[0], EngineCommand::Cancel), "{commands:?}");
+        assert!(
+            matches!(&commands[1], EngineCommand::Prompt(prompt) if prompt.text == "stop, do this"),
+            "{commands:?}"
+        );
+        assert_eq!(
+            queued_messages(&state, T),
+            [false, false],
+            "not waiting on anything"
+        );
+        let events = saved(&state, T);
+        let interrupted = events.iter().position(|event| {
+            matches!(
+                event,
+                TranscriptEvent::Step(crate::transcript::StepEvent::Step {
+                    step: TimelineStep::AgentInterrupted,
+                    ..
+                })
+            )
+        });
+        assert_eq!(
+            interrupted,
+            Some(events.len() - 2),
+            "just before the message"
+        );
+        assert_eq!(thread_status(&state, T), "running");
+        assert_eq!(state.turns.began(T), Some(sent.seq));
+    }
+
+    /// An idle thread has nothing to interrupt: the message just starts its turn.
+    #[tokio::test]
+    async fn interrupting_an_idle_thread_just_sends() {
+        let (state, mut engine, _recording) =
+            seeded(ThreadStatus::Idle, WorkspaceLifecycle::Running).await;
+        interrupt_and_submit(&state, T, "go".into(), Vec::new())
+            .await
+            .unwrap();
+        assert!(!cancelled(&mut engine));
+        assert_eq!(user_messages(&state, T), 1);
+        assert_eq!(thread_status(&state, T), "running");
     }
 
     fn workspace_notified(recording: &RecordingOutput) -> bool {

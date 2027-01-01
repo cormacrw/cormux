@@ -20,6 +20,19 @@ pub async fn send_thread_prompt(
     super::submit(&state, &thread_id, text, attachments).await
 }
 
+/// ⌥↵: cuts the agent off and starts its next turn on the message, instead of steering the
+/// turn it's in.
+#[tauri::command]
+#[specta::specta]
+pub async fn interrupt_thread_with_prompt(
+    thread_id: String,
+    text: String,
+    attachments: Vec<PromptAttachment>,
+    state: State<'_, AppState>,
+) -> Result<Option<SentMessage>> {
+    super::interrupt_and_submit(&state, &thread_id, text, attachments).await
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn cancel_thread_turn(thread_id: String, state: State<'_, AppState>) -> Result<()> {

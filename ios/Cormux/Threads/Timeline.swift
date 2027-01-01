@@ -151,7 +151,8 @@ enum Timeline {
         func message(_ make: (String) -> TimelineItem.Kind, _ name: String, _ text: String, _ seq: Int, _ atMs: Double) {
             if !sealMessage, let last = items.last {
                 switch (last.kind, name) {
-                case (.user(let before), "user"), (.reply(let before), "reply"), (.thought(let before), "thought"):
+                // Each message from you is whole and its own; only the agent's stream in chunks.
+                case (.reply(let before), "reply"), (.thought(let before), "thought"):
                     items[items.count - 1].kind = make(before + text)
                     items[items.count - 1].seq = seq
                     sealMessage = false

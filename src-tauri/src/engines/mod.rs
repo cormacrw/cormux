@@ -115,6 +115,10 @@ pub enum EngineOutput {
         error: Option<String>,
         next_queued: bool,
     },
+    /// The engine took in the oldest prompt it was sent and hadn't yet, or couldn't send it on,
+    /// which counts the same: it won't take it later. Only from engines whose kind
+    /// `reports_prompts_taken`.
+    PromptTaken,
     Exited,
 }
 

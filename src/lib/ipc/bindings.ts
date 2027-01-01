@@ -80,6 +80,18 @@ async sendThreadPrompt(threadId: string, text: string, attachments: PromptAttach
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * ⌥↵: cuts the agent off and starts its next turn on the message, instead of steering the
+ * turn it's in.
+ */
+async interruptThreadWithPrompt(threadId: string, text: string, attachments: PromptAttachment[]) : Promise<Result<SentMessage | null, Error>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("interrupt_thread_with_prompt", { threadId, text, attachments }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async cancelThreadTurn(threadId: string) : Promise<Result<null, Error>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("cancel_thread_turn", { threadId }) };
@@ -811,7 +823,7 @@ export const FIRST_CONVERSATION = "first" as const;
 export const MEDIA_EXTENSIONS = {"gif":"image","jpeg":"image","jpg":"image","m4v":"video","mov":"video","mp4":"video","png":"image","webm":"video","webp":"image"} as const;
 export const MID_TURN_THREAD_STATUSES = ["running","paused"] as const;
 export const OUTPUT_LINE_CAP = 500 as const;
-export const TRANSCRIPT_KINDS = {"briefing":"message","currentTool":"current_tool","engineExited":"exit","messageChunk":"message","permission":"permission","plan":"plan","sessionStarted":"session","step":"tool","threadReports":"message","toolCall":"tool","toolCallUpdate":"tool_update","turnEnd":"turn_end","usage":"usage"} as const;
+export const TRANSCRIPT_KINDS = {"briefing":"message","currentTool":"current_tool","engineExited":"exit","messageChunk":"message","permission":"permission","plan":"plan","promptsLanded":"landed","sessionStarted":"session","step":"tool","threadReports":"message","toolCall":"tool","toolCallUpdate":"tool_update","turnEnd":"turn_end","usage":"usage"} as const;
 export const TURN_ENDING_EVENTS = ["turnEnd","engineExited"] as const;
 export const WORKING_THREAD_STATUSES = ["running","provisioning"] as const;
 
@@ -1068,7 +1080,12 @@ export type HostEvent = { type: "permission"; id: string; tool_call_id: string |
 /**
  * The tokens the last turn left in context, and the thread's cost so far.
  */
-{ type: "usage"; used_tokens: number; context_size: number; cost_usd: number | null } | { type: "turnEnd"; stop_reason: string; error: string | null } | { type: "engineExited" }
+{ type: "usage"; used_tokens: number; context_size: number; cost_usd: number | null } | { type: "turnEnd"; stop_reason: string; error: string | null } | { type: "engineExited" } | 
+/**
+ * Queued messages (by the seq each was saved at) the engine took in here, or that it never
+ * will (the turn was interrupted, or the engine went), which the timeline shows here too.
+ */
+{ type: "promptsLanded"; message_seqs: number[] }
 export type LineCounts = { added: number; deleted: number }
 /**
  * A local branch tip. `committed` is git's relative date ("2 hours ago").
@@ -1699,6 +1716,10 @@ export type ThreadStatus = "provisioning" | "running" | "paused" | "idle"
  */
 export type TimelineStep = { kind: "agentStopped" } | { kind: "agentPaused" } | { kind: "agentResumed" } | 
 /**
+ * Cut off by a message sent with ⌥↵, which starts the next turn.
+ */
+{ kind: "agentInterrupted" } | 
+/**
  * `ended_session` is what the conversation before it can be resumed from.
  */
 { kind: "sessionStarted"; ended_session: string | null } | { kind: "sessionResumed"; conversation: string; ended_session: string | null } | { kind: "startedByThread"; workspace: string } | { kind: "messageFromThread"; workspace: string } | { kind: "fileDeleted"; path: string } | { kind: "migrationApplied" } | { kind: "suggestionsForwarded" } | { kind: "suggestionsSent"; approval_id: string; what: string } | { kind: "branchSwitched"; branch: string; change: BranchChange } | { kind: "commitsPulled"; count: number; base: string; branch: string } | 
@@ -1821,7 +1842,7 @@ agentMs: number;
  * Time Cormux's window had focus, this session's so far included.
  */
 focusedMs: number; pullRequests: number; approvals: number; medianApprovalWaitMs: number | null }
-export type UserMessage = { type: "messageChunk"; role: UserRole; text: string }
+export type UserMessage = { type: "messageChunk"; role: UserRole; text: string; queued?: boolean | null }
 export type UserRole = "user"
 /**
  * What a workspace is doing that only the running app knows: how far its setup got. The webview

@@ -90,6 +90,11 @@ pub enum HostEvent {
         error: Option<String>,
     },
     EngineExited,
+    /// Queued messages (by the seq each was saved at) the engine took in here, or that it never
+    /// will (the turn was interrupted, or the engine went), which the timeline shows here too.
+    PromptsLanded {
+        message_seqs: Vec<i64>,
+    },
 }
 
 /// Something the core did in the thread rather than the agent; see [`TimelineStep`].
@@ -114,7 +119,15 @@ pub enum UserRole {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum UserMessage {
-    MessageChunk { role: UserRole, text: String },
+    MessageChunk {
+        role: UserRole,
+        text: String,
+        /// Sent mid-turn to an engine that says when it takes a prompt in: the timeline holds
+        /// the message back until `promptsLanded` names it, which is where the agent read it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[specta(optional)]
+        queued: Option<bool>,
+    },
 }
 
 /// A prompt the thread was started with that the timeline doesn't show: a review's instructions,
@@ -183,6 +196,17 @@ impl TranscriptEvent {
         Self::UserMessage(UserMessage::MessageChunk {
             role: UserRole::User,
             text: text.into(),
+            queued: None,
+        })
+    }
+
+    /// A message sent while the engine is mid-turn, which it takes in at its next tool call or
+    /// starts its next turn on; see [`HostEvent::PromptsLanded`].
+    pub fn queued_user_message(text: impl Into<String>) -> Self {
+        Self::UserMessage(UserMessage::MessageChunk {
+            role: UserRole::User,
+            text: text.into(),
+            queued: Some(true),
         })
     }
 
@@ -234,6 +258,7 @@ impl TranscriptEvent {
                 HostEvent::Usage { .. } => "usage",
                 HostEvent::TurnEnd { .. } => TURN_END,
                 HostEvent::EngineExited => EXIT,
+                HostEvent::PromptsLanded { .. } => LANDED,
             },
         })
     }
@@ -255,6 +280,7 @@ const MESSAGE: &str = "message";
 const TOOL: &str = "tool";
 const TURN_END: &str = "turn_end";
 const EXIT: &str = "exit";
+const LANDED: &str = "landed";
 
 /// The event types after which a thread's turn is over: the ones saved under `TURN_END` and
 /// `EXIT`, which the activity lookup reads. The webview gets it as `TURN_ENDING_EVENTS`.
@@ -262,7 +288,7 @@ pub const TURN_ENDING_EVENTS: [&str; 2] = ["turnEnd", "engineExited"];
 
 /// The `kind` column each saved event type goes under, as `TranscriptEvent::kind` files it. The
 /// browser harness gets it as `TRANSCRIPT_KINDS`, and a test holds the two together.
-pub const KINDS: [(&str, &str); 13] = [
+pub const KINDS: [(&str, &str); 14] = [
     ("step", TOOL),
     ("toolCall", TOOL),
     ("messageChunk", MESSAGE),
@@ -276,6 +302,7 @@ pub const KINDS: [(&str, &str); 13] = [
     ("usage", "usage"),
     ("turnEnd", TURN_END),
     ("engineExited", EXIT),
+    ("promptsLanded", LANDED),
 ];
 
 /// An event on its way to a subscriber, with where the store saved it: `None` for a signal, or an

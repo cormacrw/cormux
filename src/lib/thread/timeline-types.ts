@@ -44,7 +44,15 @@ type CoreStep = {
 export type RunStep = ToolStep | CoreStep
 
 export type TimelineItem =
-  | { kind: 'user'; id: string; text: string; seq: number; atMs: number }
+  | {
+      kind: 'user'
+      id: string
+      text: string
+      seq: number
+      atMs: number
+      /** Sent mid-turn, and the agent hasn't read it yet: it takes it in at its next step. */
+      queued?: true
+    }
   | {
       /** What the thread's sub-threads reported to it, which its next turn starts on. */
       kind: 'reports'
