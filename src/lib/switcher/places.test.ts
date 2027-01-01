@@ -40,6 +40,7 @@ describe('switcherPlaces', () => {
       'workspace:a',
       'workspace:c',
       'sprint',
+      'usage',
     ])
   })
 
@@ -50,7 +51,7 @@ describe('switcherPlaces', () => {
         workspaceIds: ['a'],
         sprintAvailable: false,
       }).map(placeKey),
-    ).toEqual(['workspace:a', 'newThread'])
+    ).toEqual(['workspace:a', 'newThread', 'usage'])
   })
 })
 

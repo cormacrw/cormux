@@ -8,6 +8,7 @@ export type PaletteIcon =
   | 'sprint'
   | 'stop'
   | 'thread'
+  | 'usage'
   | 'workspace'
 
 export type PaletteReference = { name: string; url: string }

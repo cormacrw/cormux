@@ -76,6 +76,16 @@ pub fn focus_changed(focused: bool) {
     }
 }
 
+/// How long the window has had focus this session, which the log only gets once the app quits.
+pub fn focused_so_far() -> u64 {
+    clock().lock().map_or(0, |clock| {
+        let current = clock
+            .focused_since
+            .map_or(Duration::ZERO, |since| since.elapsed());
+        millis(clock.focused + current)
+    })
+}
+
 /// Records the quit once, however many times the app is asked to exit.
 pub fn quit(store: &Store) {
     let event = clock()

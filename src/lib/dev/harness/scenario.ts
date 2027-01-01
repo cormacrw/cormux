@@ -42,6 +42,8 @@ export type HarnessScenario = {
    * GitHub until a test sets `window.__HARNESS__.stackRemoteUp`, then finds the stack there.
    */
   stack?: 'none' | 'unavailable' | 'remote' | 'behind'
+  /** URL `?emptyUsage`: a usage log with nothing in it yet. */
+  emptyUsage?: boolean
   /** A real thread's events (as exported from cormux.db) for the Lead thread. */
   timeline?: StoredEventRow[]
   /** Approvals to go with `timeline`. */
@@ -166,6 +168,7 @@ function scenarioFromUrl(): HarnessScenario {
     scenario.longThread = Number(params.get('longThread'))
   if (params.has('secondRepo')) scenario.secondRepo = true
   if (params.has('slowReply')) scenario.slowReply = true
+  if (params.has('emptyUsage')) scenario.emptyUsage = true
   if (params.has('slowDiff')) {
     scenario.slow = {
       refresh_workspace_diff: SLOW_DIFF_MS,
