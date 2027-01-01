@@ -25,6 +25,16 @@ struct Setup {
 
 /// A runtime over `engines`, with one workspace in the temp folder for its threads.
 fn setup(engines: Arc<dyn Engines>) -> Setup {
+    setup_briefed(
+        engines,
+        Arc::new(|workspace, _, resuming| SessionBrief {
+            instructions: format!("{} resuming={resuming}", workspace.id),
+            first_prompt_note: None,
+        }),
+    )
+}
+
+fn setup_briefed(engines: Arc<dyn Engines>, brief: BriefFor) -> Setup {
     let store = Store::in_memory().unwrap();
     store
         .upsert_repo(&RepoRecord {
@@ -72,7 +82,7 @@ fn setup(engines: Arc<dyn Engines>) -> Setup {
             },
             ..HostToolsConfig::default()
         }),
-        brief: Arc::new(|workspace, _, resuming| format!("{} resuming={resuming}", workspace.id)),
+        brief,
     });
     let turn_ends = runtime.turn_ends();
     Setup {
@@ -1003,6 +1013,38 @@ async fn a_denial_reaches_the_engine_as_its_answer_and_nothing_else() {
             "the denial was sent again as a prompt"
         );
     }
+}
+
+/// The branch note is for the first message alone: in the system prompt, every request of the
+/// session would carry it.
+#[tokio::test]
+async fn a_first_prompt_note_goes_ahead_of_the_first_prompt_only() {
+    let fake = FakeEngines::default();
+    let setup = setup_briefed(
+        Arc::new(fake.clone()),
+        Arc::new(|_, _, _| SessionBrief {
+            instructions: "brief".into(),
+            first_prompt_note: Some("<note>".into()),
+        }),
+    );
+    add_thread(&setup.store, "t1", "idle", None);
+    let op = setup.runtime.operation("t1").await;
+    setup.runtime.ensure(&op, W).await.unwrap();
+    let mut engine = fake.engine("t1");
+    setup.runtime.prompt(&op, "Fix login".to_string()).unwrap();
+    setup
+        .runtime
+        .prompt(&op, "And the footer".to_string())
+        .unwrap();
+
+    let mut prompts = Vec::new();
+    while let Ok(command) = engine.try_recv() {
+        if let EngineCommand::Prompt(prompt) = command {
+            prompts.push(prompt.text);
+        }
+    }
+    assert_eq!(prompts, ["<note>\n\nFix login", "And the footer"]);
+    assert_eq!(fake.launches()[0].instructions, "brief");
 }
 
 /// Bug: a crash mid-turn was only streamed, so after a reload the turn never ended.

@@ -226,7 +226,7 @@ A small MCP server inside the core, described by one table of tools: what a sess
 | `create_thread` | Yes | Starts a new branch, worktree and thread on a goal, and returns its id at once. The thread is independent unless `sub_thread` is set. |
 | `list_threads` | No | The caller's sub-threads, or every thread in the repo, with status and branch. |
 | `get_thread` | No | One thread's status, branch, last reply, PR, cost and pending approvals. |
-| `read_thread` | No | The transcript, a page at a time. |
+| `read_thread` | No | The transcript, newest page first and led by the goal (`before` pages back, `since` forward), without thoughts and with each run of tool calls as one entry. |
 | `send_to_thread` | Yes | A follow-up message to one of the caller's sub-threads. |
 | `attach_entity` | No | Pins a link to the References panel, while that experiment is on. |
 | `schedule_wakeup` | No | Wakes the thread at a time or after some minutes. |

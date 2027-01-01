@@ -651,11 +651,12 @@ async imagePreview(path: string) : Promise<Result<string | null, Error>> {
 },
 /**
  * Copies a media file an agent referenced in its reply into the app's media folder,
- * where the webview may load it. `None` when it isn't a showable image or recording.
+ * where the webview may load it, as it was when the reply was written (`as_of_ms`; see
+ * [`resolve_at`]). `None` when it isn't a showable image or recording.
  */
-async resolveThreadMedia(source: string, workdir: string | null) : Promise<Result<ThreadMedia | null, Error>> {
+async resolveThreadMedia(source: string, workdir: string | null, asOfMs: number | null) : Promise<Result<ThreadMedia | null, Error>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("resolve_thread_media", { source, workdir }) };
+    return { status: "ok", data: await TAURI_INVOKE("resolve_thread_media", { source, workdir, asOfMs }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };

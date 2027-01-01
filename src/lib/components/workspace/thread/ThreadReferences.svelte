@@ -1,7 +1,8 @@
 <!--
   @component
-  What a thread's work is tied to, beside the conversation: the thread that started it and the
-  threads it started, then the PRs, tickets and docs its agent pinned with `attach_entity`.
+  One card of what a thread's work is tied to, beside the conversation. The panel shows two: the
+  references, the PRs, tickets and docs its agent pinned with `attach_entity`, and below them the
+  related threads, the one that started it and the ones it started.
 -->
 <script lang="ts">
   import { fly } from 'svelte/transition'
@@ -20,8 +21,19 @@
   import Link from '@lucide/svelte/icons/link'
   import Ticket from '@lucide/svelte/icons/ticket'
 
-  let { threads, entities }: { threads: ThreadLink[]; entities: EntityRow[] } =
-    $props()
+  let {
+    heading,
+    threads = [],
+    entities = [],
+    odId,
+  }: {
+    heading: string
+    threads?: ThreadLink[]
+    entities?: EntityRow[]
+    odId: string
+  } = $props()
+
+  const headingId = $props.id()
 
   const TONE: Record<ThreadLink['tone'], string> = {
     quiet: 'bg-muted-foreground/40',
@@ -46,14 +58,14 @@
 
 <aside
   class="thread-references glass-pane flex max-h-full min-h-0 flex-col overflow-hidden rounded-[18px]"
-  aria-labelledby="thread-references-heading"
-  data-od-id="thread-references"
+  aria-labelledby={headingId}
+  data-od-id={odId}
 >
   <h2
-    id="thread-references-heading"
+    id={headingId}
     class="flex items-center justify-between px-3.5 pt-3 pb-1.5 text-[11px] font-medium tracking-wide text-muted-foreground uppercase"
   >
-    References
+    {heading}
     <span class="tabular-nums">{threads.length + entities.length}</span>
   </h2>
   <ul class="min-h-0 overflow-y-auto px-1.5 pb-1.5">
@@ -83,7 +95,12 @@
             <span
               class="flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground"
             >
-              <span class="truncate">{link.relation} · {link.status}</span>
+              <!-- Most are sub-threads, so only the others say how they're tied. -->
+              <span class="truncate"
+                >{link.subThread
+                  ? link.status
+                  : `${link.relation} · ${link.status}`}</span
+              >
               <span
                 class={['size-1.5 shrink-0 rounded-full', TONE[link.tone]]}
                 aria-hidden="true"

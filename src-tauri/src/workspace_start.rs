@@ -13,6 +13,7 @@ use crate::provisioning::{ProvisionPlan, WorkspaceSpec};
 use crate::state::AppState;
 use crate::store::Store;
 use crate::store::types::{StartedBy, ThreadPicks};
+use crate::thread_runtime::SessionBrief;
 use crate::transcript::Transcript;
 use crate::workspaces::WorkspaceRecord;
 
@@ -180,44 +181,60 @@ fn given(value: Option<&str>) -> Option<&str> {
 }
 
 /// Told to a Lead whose branch was cut from the repo's default branch: the user may have meant to
-/// start from another branch, and only the first message can say so.
-const BRANCH_INSTRUCTION: &str = "This thread starts on a new branch cut from the repo's default branch, with a worktree of its own. If the user's first message names another branch to start from, or asks to pick up earlier work, run `git reset --hard <branch>` (`origin/<branch>` if it only exists there) before anything else, while this branch has no commits of its own, and say which branch you started from. Ignore this for later messages, and don't do it for a branch the user only mentions.";
+/// start from another branch, and only the first message can say so. It goes ahead of that
+/// message rather than in the system prompt, which every later request would carry.
+const BRANCH_NOTE: &str = "<cormux_note>This thread is on a new branch cut from the repo's default branch, in a worktree of its own. If the user's message below names another branch to start from, or asks to pick up earlier work, run `git reset --hard <branch>` (`origin/<branch>` if it only exists there) before anything else, and say which branch you started from. Don't do it for a branch the message only mentions.</cormux_note>";
 
-/// What an agent is told about its workspace when a session starts. The branch instruction only
-/// holds for a Lead's first session on a branch cut from the repo's default branch: a workspace
-/// started from another base was started there on purpose. A session that resumes one, or follows New session or a resumed conversation,
-/// isn't the first: by then the worktree can hold work the reset would throw away.
+/// A prompt without the branch note in front, for tests about what else was sent.
+#[cfg(test)]
+pub fn without_branch_note(prompt: &str) -> &str {
+    prompt
+        .strip_prefix(BRANCH_NOTE)
+        .map_or(prompt, |rest| rest.trim_start_matches('\n'))
+}
+
+/// What an agent is told about its workspace when a session starts. The branch note only holds
+/// for a Lead's first session on a branch cut from the repo's default branch: a workspace started
+/// from another base was started there on purpose. A session that resumes one, or follows New
+/// session or a resumed conversation, isn't the first: by then the worktree can hold work the
+/// reset would throw away.
 pub fn session_brief(
     store: &Store,
     transcript: &Transcript,
     workspace: &WorkspaceRecord,
     thread_id: &str,
     resuming: bool,
-) -> String {
-    let media = crate::media::instruction();
-    if resuming {
-        return media;
+) -> SessionBrief {
+    SessionBrief {
+        instructions: crate::media::instruction(),
+        first_prompt_note: (!resuming
+            && first_session_off_default(store, transcript, workspace, thread_id))
+        .then(|| BRANCH_NOTE.to_string()),
     }
+}
+
+fn first_session_off_default(
+    store: &Store,
+    transcript: &Transcript,
+    workspace: &WorkspaceRecord,
+    thread_id: &str,
+) -> bool {
     match transcript.on_first_conversation(thread_id) {
         Ok(true) => {}
-        Ok(false) => return media,
+        Ok(false) => return false,
         Err(error) => {
             log::warn!("reading {thread_id}'s conversations for its brief: {error}");
-            return media;
+            return false;
         }
     }
-    let default_branch = match store.repo_by_id(&workspace.repo_id) {
-        Ok(Some(repo)) => repo.default_branch,
-        Ok(None) => return media,
+    match store.repo_by_id(&workspace.repo_id) {
+        Ok(Some(repo)) => workspace.base == repo.default_branch,
+        Ok(None) => false,
         Err(error) => {
             log::warn!("reading {}'s repo for its brief: {error}", workspace.id);
-            return media;
+            false
         }
-    };
-    if workspace.base != default_branch {
-        return media;
     }
-    format!("{BRANCH_INSTRUCTION}\n\n{media}")
 }
 
 /// `prompt` is the goal with its attachments, when there were any.
@@ -919,8 +936,14 @@ esac
             .await
             .unwrap();
         let told = |workspace: &WorkspaceRecord, resuming| {
-            session_brief(&store, &transcript, workspace, "t1", resuming)
-                .contains("git reset --hard")
+            let brief = session_brief(&store, &transcript, workspace, "t1", resuming);
+            assert!(
+                !brief.instructions.contains("git reset"),
+                "not in the system prompt"
+            );
+            brief
+                .first_prompt_note
+                .is_some_and(|note| note.contains("git reset --hard"))
         };
 
         assert!(told(&lead, false));
@@ -939,6 +962,7 @@ esac
         for workspace in [&lead, &stacked] {
             assert!(
                 session_brief(&store, &transcript, workspace, "t1", true)
+                    .instructions
                     .contains(&crate::media::instruction())
             );
         }
@@ -966,6 +990,9 @@ esac
             )
             .unwrap();
 
-        assert!(!session_brief(&store, &transcript, &lead, "t1", false).contains("git reset"));
+        assert_eq!(
+            session_brief(&store, &transcript, &lead, "t1", false).first_prompt_note,
+            None
+        );
     }
 }

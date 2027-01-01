@@ -29,7 +29,8 @@ export function prefetchThreadMedia(
     if (item.kind !== 'reply' || item.id === liveId || seen.has(item)) continue
     seen.add(item)
     for (const part of splitMedia(item.text)) {
-      if (typeof part !== 'string') void resolve(part.source, workdir)
+      if (typeof part !== 'string')
+        void resolve(part.source, workdir, item.atMs || undefined)
     }
   }
 }
