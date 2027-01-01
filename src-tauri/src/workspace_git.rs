@@ -256,20 +256,75 @@ async fn fetch_repo(git: &Git, repo: RepoFetchTarget) -> Vec<BehindUpdate> {
         log::warn!("fetch {} failed: {error}", repo.repo_path.display());
         return Vec::new();
     }
-    let mut updates = Vec::with_capacity(repo.workspaces.len());
+    behind_counts(git, repo).await
+}
+
+/// Each workspace's behind count. Worktrees share the repo's refs, so each base's freshest ref
+/// is picked once, and the branches checked out on it are counted in one `for-each-ref`. A
+/// worktree with a detached `HEAD`, or a git too old for that, is counted on its own.
+async fn behind_counts(git: &Git, repo: RepoFetchTarget) -> Vec<BehindUpdate> {
+    let mut by_base: HashMap<String, Vec<WorkspaceFetchTarget>> = HashMap::new();
     for workspace in repo.workspaces {
-        match git
-            .behind_count(&workspace.worktree_path, &workspace.base)
+        by_base
+            .entry(workspace.base.clone())
+            .or_default()
+            .push(workspace);
+    }
+    let mut updates = Vec::new();
+    for (base, workspaces) in by_base {
+        let base_ref = match git.freshest_ref(&repo.repo_path, &base).await {
+            Ok(base_ref) => base_ref,
+            Err(error) => {
+                log::warn!("behind counts against {base}: {error}");
+                continue;
+            }
+        };
+        let heads = tokio::task::spawn_blocking({
+            let worktrees: Vec<PathBuf> = workspaces
+                .iter()
+                .map(|workspace| workspace.worktree_path.clone())
+                .collect();
+            move || {
+                worktrees
+                    .iter()
+                    .map(|worktree| {
+                        crate::git::checked_out_branch(worktree).filter(|b| !b.is_empty())
+                    })
+                    .collect::<Vec<_>>()
+            }
+        })
+        .await
+        .unwrap_or_default();
+        let branches: Vec<String> = heads.iter().flatten().cloned().collect();
+        let counted = match git
+            .behind_counts(&repo.repo_path, &base_ref, &branches)
             .await
         {
-            Ok(behind) => updates.push(BehindUpdate {
-                workspace_id: workspace.workspace_id,
-                behind,
-            }),
-            Err(error) => log::warn!(
-                "behind count {} failed: {error}",
-                workspace.worktree_path.display()
-            ),
+            Ok(counted) => counted.unwrap_or_default(),
+            Err(error) => {
+                log::warn!("behind counts against {base_ref}: {error}");
+                HashMap::new()
+            }
+        };
+        for (index, workspace) in workspaces.into_iter().enumerate() {
+            let head = heads.get(index).cloned().flatten();
+            let behind = match head.and_then(|branch| counted.get(&branch).copied()) {
+                Some(behind) => Ok(behind),
+                None => {
+                    git.rev_list_count(&workspace.worktree_path, &format!("HEAD..{base_ref}"))
+                        .await
+                }
+            };
+            match behind {
+                Ok(behind) => updates.push(BehindUpdate {
+                    workspace_id: workspace.workspace_id,
+                    behind,
+                }),
+                Err(error) => log::warn!(
+                    "behind count {} failed: {error}",
+                    workspace.worktree_path.display()
+                ),
+            }
         }
     }
     updates
@@ -983,6 +1038,148 @@ mod tests {
         std::fs::remove_dir_all(repo.join(".git")).unwrap();
         refresh_stats(&state, &record).await;
         assert_eq!(behind(state.clone()).await, 1);
+    }
+
+    /// A repo whose `main` (and `origin/main`) is two commits past where worktrees `feat/1`…`feat/n` started, one
+    /// more worktree detached there, and a `feat/ahead` with main merged in.
+    fn repo_with_worktrees(root: &Path, n: usize) -> RepoFetchTarget {
+        let repo = root.join("repo");
+        std::fs::create_dir(&repo).unwrap();
+        git(&repo, &["init", "-qb", "main"]);
+        fetch_commit(&repo, "one.txt");
+        let target = |id: String, path: PathBuf| WorkspaceFetchTarget {
+            workspace_id: id,
+            worktree_path: path,
+            base: "main".into(),
+        };
+        let mut workspaces = Vec::new();
+        for i in 0..n {
+            let tree = root.join(format!("wt{i}"));
+            let branch = format!("feat/{i}");
+            git(
+                &repo,
+                &["worktree", "add", "-qb", &branch, &tree.to_string_lossy()],
+            );
+            workspaces.push(target(format!("w{i}"), tree));
+        }
+        let detached = root.join("detached");
+        git(
+            &repo,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "--detach",
+                &detached.to_string_lossy(),
+            ],
+        );
+        workspaces.push(target("detached".into(), detached));
+        fetch_commit(&repo, "two.txt");
+        fetch_commit(&repo, "three.txt");
+        // As a fetch leaves it: origin's main where the local one is.
+        git(&repo, &["update-ref", "refs/remotes/origin/main", "main"]);
+        let ahead = root.join("ahead");
+        git(
+            &repo,
+            &[
+                "worktree",
+                "add",
+                "-qb",
+                "feat/ahead",
+                &ahead.to_string_lossy(),
+            ],
+        );
+        workspaces.push(target("ahead".into(), ahead));
+        RepoFetchTarget {
+            repo_path: repo,
+            workspaces,
+        }
+    }
+
+    fn sorted_counts(updates: &[BehindUpdate]) -> Vec<(String, u32)> {
+        let mut counts: Vec<_> = updates
+            .iter()
+            .map(|update| (update.workspace_id.clone(), update.behind))
+            .collect();
+        counts.sort();
+        counts
+    }
+
+    /// Bug: each workspace's behind count was four git processes of its own, and its base's
+    /// freshest ref was worked out again for every one. Now each base's is worked out once and
+    /// the branches on it are counted in one `for-each-ref`.
+    #[tokio::test]
+    async fn behind_counts_are_made_in_one_go_per_repo() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = repo_with_worktrees(dir.path(), 5);
+        let git = crate::git::fixtures::client();
+
+        let mut one_by_one = Vec::new();
+        for workspace in &target.workspaces {
+            one_by_one.push(BehindUpdate {
+                workspace_id: workspace.workspace_id.clone(),
+                behind: git
+                    .behind_count(&workspace.worktree_path, &workspace.base)
+                    .await
+                    .unwrap(),
+            });
+        }
+        let before = git.spawns();
+        assert_eq!(before, 4 * 7);
+
+        let updates = behind_counts(&git, target).await;
+        let expected: Vec<(String, u32)> = (0..5)
+            .map(|i| (format!("w{i}"), 2))
+            .chain([("ahead".into(), 0), ("detached".into(), 2)])
+            .collect::<std::collections::BTreeMap<_, _>>()
+            .into_iter()
+            .collect();
+        assert_eq!(sorted_counts(&updates), expected);
+        assert_eq!(sorted_counts(&one_by_one), expected);
+        // The freshest ref (3), one for-each-ref, and a count for the detached worktree.
+        assert_eq!(git.spawns() - before, 5);
+    }
+
+    /// A git from before 2.41 has no `%(ahead-behind)`; each worktree is counted on its own then.
+    #[tokio::test]
+    async fn behind_counts_fall_back_on_a_git_without_ahead_behind() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let target = repo_with_worktrees(dir.path(), 2);
+        let bin = dir.path().join("bin");
+        std::fs::create_dir(&bin).unwrap();
+        let real = String::from_utf8(
+            std::process::Command::new("/bin/sh")
+                .args(["-c", "command -v git"])
+                .output()
+                .unwrap()
+                .stdout,
+        )
+        .unwrap();
+        std::fs::write(
+            bin.join("git"),
+            format!(
+                "#!/bin/sh\nfor a in \"$@\"; do case \"$a\" in *ahead-behind*) echo \"fatal: unknown field name: ahead-behind:x\" >&2; exit 128;; esac; done\nexec {} \"$@\"\n",
+                real.trim()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(bin.join("git"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+        let old_git = Git::new(crate::shell_env::SharedEnv::loaded(ShellEnv::from_vars([
+            ("PATH".to_string(), path),
+        ])));
+
+        let updates = behind_counts(&old_git, target).await;
+        assert_eq!(
+            sorted_counts(&updates),
+            [
+                ("ahead".to_string(), 0),
+                ("detached".into(), 2),
+                ("w0".into(), 2),
+                ("w1".into(), 2),
+            ]
+        );
     }
 
     fn fetch_commit(repo: &Path, file: &str) {

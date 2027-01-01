@@ -51,6 +51,11 @@ struct GitInner {
     queue: WorktreeQueue,
     /// When each `repo\0base` last fetched, locked for the duration of a fetch.
     base_fetches: Mutex<HashMap<String, Arc<AsyncMutex<Option<Instant>>>>>,
+    /// Whether this git has `for-each-ref`'s `%(ahead-behind:…)` (2.41+); unknown until asked.
+    ahead_behind_field: std::sync::OnceLock<bool>,
+    /// Git processes started, for tests to count.
+    #[cfg(test)]
+    spawns: std::sync::atomic::AtomicUsize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -117,8 +122,17 @@ impl Git {
                 env,
                 queue: WorktreeQueue::default(),
                 base_fetches: Mutex::new(HashMap::new()),
+                ahead_behind_field: std::sync::OnceLock::new(),
+                #[cfg(test)]
+                spawns: std::sync::atomic::AtomicUsize::new(0),
             }),
         }
+    }
+
+    /// Git processes this client has started.
+    #[cfg(test)]
+    pub fn spawns(&self) -> usize {
+        self.inner.spawns.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     pub fn queue(&self) -> &WorktreeQueue {
@@ -149,6 +163,10 @@ impl Git {
         extra_env: &[(&str, &str)],
     ) -> Result<Output> {
         let mut command = self.inner.env.command("git").await;
+        #[cfg(test)]
+        self.inner
+            .spawns
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         command.args(args);
         command.envs(extra_env.iter().copied());
         if let Some(cwd) = cwd {
@@ -402,6 +420,53 @@ impl Git {
         let base = self.freshest_ref(worktree, base).await?;
         self.rev_list_count(worktree, &format!("HEAD..{base}"))
             .await
+    }
+
+    /// How far each local branch in `branches` is behind `base` (a ref, as `freshest_ref` picks
+    /// it), in one `for-each-ref` for them all. `None` when this git is too old to count that way
+    /// (before 2.41), so the caller counts each itself. A branch that isn't there is left out.
+    pub async fn behind_counts(
+        &self,
+        repo: &Path,
+        base: &str,
+        branches: &[String],
+    ) -> Result<Option<HashMap<String, u32>>> {
+        if branches.is_empty() {
+            return Ok(Some(HashMap::new()));
+        }
+        if self.inner.ahead_behind_field.get() == Some(&false) {
+            return Ok(None);
+        }
+        let format = format!("--format=%(refname:lstrip=2)%00%(ahead-behind:{base})");
+        let refs: Vec<String> = branches
+            .iter()
+            .map(|branch| format!("refs/heads/{branch}"))
+            .collect();
+        let mut args = vec!["for-each-ref", format.as_str(), "--"];
+        args.extend(refs.iter().map(String::as_str));
+        let output = self.run(repo, &args).await?;
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            if stderr.contains("ahead-behind") && self.ref_exists(repo, base).await? {
+                log::info!(
+                    "this git can't count ahead-behind in for-each-ref; counting one by one"
+                );
+                let _ = self.inner.ahead_behind_field.set(false);
+                return Ok(None);
+            }
+            return Err(Self::fail(&output, "for-each-ref --format=%(ahead-behind)"));
+        }
+        let _ = self.inner.ahead_behind_field.set(true);
+        Ok(Some(
+            Self::stdout(&output)
+                .lines()
+                .filter_map(|line| {
+                    let (name, counts) = line.split_once('\0')?;
+                    let (_, behind) = parse_left_right(counts)?;
+                    Some((name.to_string(), behind))
+                })
+                .collect(),
+        ))
     }
 
     /// Outside the repo's queue, like `fetch_base`: a slow network shouldn't stop new threads
