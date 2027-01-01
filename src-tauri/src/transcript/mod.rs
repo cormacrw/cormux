@@ -29,7 +29,7 @@ use tokio::sync::broadcast;
 
 use crate::engines::{AgentEvent, ToolRole};
 use crate::error::{Error, Result};
-use crate::model::{ApprovalPayload, StopReason};
+use crate::model::{ApprovalPayload, Fired, ScheduledKind, StopReason};
 use crate::store::Store;
 use crate::timeline::TimelineStep;
 
@@ -51,6 +51,7 @@ pub enum TranscriptEvent {
     UserMessage(UserMessage),
     Briefing(Briefing),
     ThreadReports(ThreadReports),
+    Wakeups(Wakeups),
     Lagged(StreamLagged),
     Agent(AgentEvent),
     Host(HostEvent),
@@ -183,6 +184,65 @@ impl ThreadReport {
     }
 }
 
+/// The timers and watches that went off for a thread, in one prompt, as `ThreadReports` are:
+/// `text` is what the engine got, and the timeline draws `wakeups`, a card each.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum Wakeups {
+    Wakeups {
+        role: UserRole,
+        text: String,
+        wakeups: Vec<Wakeup>,
+    },
+}
+
+/// One timer or watch that went off.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Wakeup {
+    pub id: String,
+    pub kind: ScheduledKind,
+    pub fired: Fired,
+    /// What the agent said it was waiting for.
+    pub note: String,
+    /// A watch's shell check, what it last exited with and printed, and how often it ran.
+    pub command: Option<String>,
+    pub exit: Option<i64>,
+    pub output: Option<String>,
+    pub checks: i64,
+}
+
+impl Wakeup {
+    pub fn prompt(wakeups: &[Self]) -> String {
+        let rendered: Vec<String> = wakeups.iter().map(Self::render).collect();
+        rendered.join("\n\n")
+    }
+
+    /// The check's output is whatever a command printed, so it can't close its own wrapper.
+    pub fn render(&self) -> String {
+        let attr = |value: &str| value.replace(['"', '<', '>'], "'");
+        let safe = |value: &str| value.replace("</wakeup", "<\\/wakeup");
+        let mut body = safe(&self.note);
+        if let Some(command) = &self.command {
+            body.push_str(&format!("\nCheck: {}", safe(command)));
+            body.push_str(&format!("\nChecks run: {}", self.checks));
+            match self.exit {
+                Some(exit) => body.push_str(&format!("\nLast exit code: {exit}")),
+                None => body.push_str("\nLast exit code: none"),
+            }
+            if let Some(output) = &self.output {
+                body.push_str(&format!("\nLast output:\n{}", safe(output)));
+            }
+        }
+        format!(
+            "<wakeup id=\"{}\" kind=\"{}\" reason=\"{}\">\n{body}\n</wakeup>",
+            attr(&self.id),
+            self.kind.as_str(),
+            self.fired.as_str(),
+        )
+    }
+}
+
 /// Never saved: the subscriber fell behind the stream and dropped `missed` events, which it can
 /// read back from the store.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
@@ -226,6 +286,15 @@ impl TranscriptEvent {
         })
     }
 
+    /// The wakeups with the one prompt that hands them to the engine.
+    pub fn wakeups(wakeups: Vec<Wakeup>) -> Self {
+        Self::Wakeups(Wakeups::Wakeups {
+            role: UserRole::User,
+            text: Wakeup::prompt(&wakeups),
+            wakeups,
+        })
+    }
+
     pub fn step(step: TimelineStep) -> Self {
         Self::Step(StepEvent::Step {
             id: step.id(),
@@ -243,7 +312,10 @@ impl TranscriptEvent {
     fn kind(&self) -> Option<&'static str> {
         Some(match self {
             Self::Step(_) => TOOL,
-            Self::UserMessage(_) | Self::Briefing(_) | Self::ThreadReports(_) => MESSAGE,
+            Self::UserMessage(_)
+            | Self::Briefing(_)
+            | Self::ThreadReports(_)
+            | Self::Wakeups(_) => MESSAGE,
             Self::Lagged(_) => return None,
             Self::Agent(event) => match event {
                 AgentEvent::SessionStarted { .. } => "session",
@@ -288,12 +360,13 @@ pub const TURN_ENDING_EVENTS: [&str; 2] = ["turnEnd", "engineExited"];
 
 /// The `kind` column each saved event type goes under, as `TranscriptEvent::kind` files it. The
 /// browser harness gets it as `TRANSCRIPT_KINDS`, and a test holds the two together.
-pub const KINDS: [(&str, &str); 14] = [
+pub const KINDS: [(&str, &str); 15] = [
     ("step", TOOL),
     ("toolCall", TOOL),
     ("messageChunk", MESSAGE),
     ("briefing", MESSAGE),
     ("threadReports", MESSAGE),
+    ("wakeups", MESSAGE),
     ("sessionStarted", "session"),
     ("plan", "plan"),
     ("permission", "permission"),

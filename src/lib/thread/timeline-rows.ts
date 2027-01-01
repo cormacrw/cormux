@@ -44,7 +44,8 @@ export function buildTimelineRows(
       rows.push(itemRow(item))
       continue
     }
-    const fromAgent = item.kind !== 'user'
+    // Wakeups reach the agent as a message from the user does, and it speaks again after them.
+    const fromAgent = item.kind !== 'user' && item.kind !== 'wakeups'
     if (fromAgent && !agentSpeaking) {
       rows.push(speakerRow(item, model))
     }

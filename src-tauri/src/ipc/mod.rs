@@ -8,8 +8,8 @@ use tauri_specta::Builder;
 
 use crate::{
     app, approvals, attachments, changes, environment, findings, html_preview, menu, merge_cleanup,
-    remote, repos, review, settings, skills, snapshot, stack, teardown, terminal, thread_media,
-    transcript, turn, usage_log, workspace_git, workspace_start,
+    remote, repos, review, schedule, settings, skills, snapshot, snooze, stack, teardown, terminal,
+    thread_media, transcript, turn, usage_log, workspace_git, workspace_start,
 };
 
 /// The one list of commands: registers them with Tauri and names them for the allowlist test.
@@ -80,6 +80,9 @@ commands![
     teardown::commands::teardown_workspace,
     merge_cleanup::commands::set_delete_when_merged,
     merge_cleanup::commands::check_workspace_merged,
+    schedule::commands::cancel_scheduled,
+    snooze::commands::set_snooze,
+    snooze::commands::import_snoozes,
     terminal::open_workspace_terminal,
     terminal::open_workspace_editor,
     app::commands::control_workspace_app,

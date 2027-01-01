@@ -314,6 +314,20 @@ function foldEvent(
       state.sealMessage = true
       break
     }
+    case 'wakeups': {
+      flushRun(run, items, state.runSeq)
+      landPending(state, atMs)
+      if (!state.runStartedAt && atMs) state.runStartedAt = atMs
+      items.push({
+        kind: 'wakeups',
+        id: `wakeups-${seq}`,
+        wakeups: event.wakeups,
+        seq,
+        atMs,
+      })
+      state.sealMessage = true
+      break
+    }
     case 'step': {
       if (event.step.kind === 'reviewFindingsReady') {
         flushRun(run, items, state.runSeq)
@@ -375,7 +389,9 @@ function foldEvent(
       const statuses = event.entries.map((entry) => entry.status)
       // An agent re-sends its list as it works: that ticks the turn's plan off, not a new one.
       const lastUser = Math.max(
-        items.findLastIndex((row) => row.kind === 'user'),
+        items.findLastIndex(
+          (row) => row.kind === 'user' || row.kind === 'wakeups',
+        ),
         state.reportsAt - 1,
       )
       const current = items.findLastIndex((row) => row.kind === 'plan')

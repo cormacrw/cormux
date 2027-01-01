@@ -8,13 +8,17 @@ const cases = JSON.parse(attentionCases) as {
   lifecycle: WorkspaceLifecycle
   own: ThreadStatus | null
   pending: number
+  scheduled?: boolean
   needsAttention: boolean
 }[]
 
 describe('the harness says a workspace needs you as the core does', () => {
-  it.each(cases)('$lifecycle, own $own, $pending pending', (row) => {
-    expect(needsAttention(row.lifecycle, row.own, row.pending)).toBe(
-      row.needsAttention,
-    )
-  })
+  it.each(cases)(
+    '$lifecycle, own $own, $pending pending, scheduled $scheduled',
+    (row) => {
+      expect(
+        needsAttention(row.lifecycle, row.own, row.pending, row.scheduled),
+      ).toBe(row.needsAttention)
+    },
+  )
 })

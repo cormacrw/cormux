@@ -110,7 +110,7 @@ Modules under `src-tauri/src/`, one concern each. A feature keeps its commands (
 | Leaves | `error`, `model` (shared wire enums), `time`, `paths`, `shell_env`, `bus`, `media`, `timeline` (the core's step vocabulary) |
 | Infrastructure | `store` (connections, migrations, repo/workspace/thread rows; imports only `model`, `error` and `time`), `git`, `process`, `llm`, `credentials`, `engines` (imports `shell_env`, `model`, `error` only), `workspaces` (the live workspace records over their rows; no commands of its own) |
 | Thread core | `transcript` (event log), `approvals` (broker), `thread_runtime` (live engines), `settings` (typed preferences) |
-| Features | `turn`, `attachments`, `naming`, `workspace_start`, `provisioning`, `workspace_git`, `changes`, `teardown`, `repos`, `harness_config`, `review`, `findings`, `orchestration`, `host_tools`, `github`, `stack`, `app`, `environment`, `terminal`, `thread_media`, `html_preview`, `skills`, `entities`, `metrics`, `window_activity`, `feedback`, `power`, `remote` |
+| Features | `turn`, `attachments`, `naming`, `workspace_start`, `provisioning`, `workspace_git`, `changes`, `teardown`, `repos`, `harness_config`, `review`, `findings`, `orchestration`, `schedule`, `thread_controls`, `snooze`, `host_tools`, `github`, `stack`, `app`, `environment`, `terminal`, `thread_media`, `html_preview`, `skills`, `entities`, `metrics`, `window_activity`, `feedback`, `power`, `remote` |
 | Shell | `state` (also `RUST_MIGRATIONS`), `snapshot` (reads every feature's part of the webview's mirror), `ipc`, `menu`, `menu_bar`, `lib` (startup order) |
 
 Features don't call each other to react to something: they publish on the **bus** (`bus::DomainEvent`) and the features that care subscribe from their own `start`. `turn` publishes `TurnEnded` once a turn has settled (with its transcript span and whether it was stopped or its session replaced) and `PromptsDropped` when Stop, New session or Resume session drops messages held for a paused thread; `approvals` publishes `ApprovalRequested` and `ApprovalsCancelled` (cards an engine's end denied); `provisioning` publishes `ProvisioningFailed`. One task hands each event to every listener in turn, in the order `bus::Listener` declares (feedback, review, findings, orchestration) whatever order they start in, so listeners never race on one event: review has read a Lead's reply before orchestration can send it reports. `lib.rs` starts them all in `start_listeners`, and a test runs that wiring. Tests wait for the listeners with `Bus::settled` rather than sleeping.
@@ -234,6 +234,12 @@ A small MCP server inside the core, described by one table of tools: what a sess
 | `send_to_thread` | Yes | A follow-up message to one of the caller's sub-threads. |
 | `mark_finding_fixed` | No | Marks a review finding the thread was sent as fixed; the last one closes the batch. |
 | `attach_entity` | No | Pins a link to the References panel, while that experiment is on. |
+| `schedule_wakeup` | No | Wakes the thread at a time or after some minutes. |
+| `watch` | Yes | Repeats a shell check in the worktree until it passes or runs out of time, then wakes the thread. |
+| `list_scheduled`, `cancel_scheduled` | No | The thread's own timers and watches. |
+| `notify_user` | No | A desktop notification and toast that open the thread, at most one per 30 seconds. |
+| `set_thread_title` | No | Renames the thread's workspace. |
+| `snooze_thread` | No | Snoozes the thread until a time, or unsnoozes it. |
 
 A thread an agent starts is independent by default: it sits in the sidebar like one the user started, and its starter hears nothing more from it. With `sub_thread` it is the caller's sub-thread instead (`parent_thread_id`), reporting to it; the agent is told to ask for one only when the user wants sub-threads or its own work needs the result. Either way the thread records who started it (`started_by_thread_id`), and each of the two lists the other in its References panel (feature 29), which is all the UI shows of it: the conversation draws neither the tool calls nor the reports.
 
@@ -242,6 +248,8 @@ Threads are visible within a repo only. A thread another thread started can't st
 Sub-threads report by push (`orchestration`): when one finishes a turn, is blocked on an approval or fails setup, its parent gets a `<thread_report>` prompt once it is idle, with waiting reports merged into one turn. The transcript saves that turn as a `threadReports` event, not a message from the user: it keeps the prompt for readers of the conversation (`read_thread`), and the reports themselves. The timeline draws nothing for it. Reports wait in memory, so one still queued at quit is lost; `list_threads` and `get_thread` recover the state.
 
 Review findings come from the reviewer's reply, not from a tool: the core parses the findings block at the end of the reviewer's turn.
+
+Timers and watches (`schedule`, [31](features/31-waiting-and-thread-controls.md)) are stored in `scheduled`, so they outlive a restart. One task ticks every 5 seconds: a due timer, or a watch past its `for_hours`, is marked fired; a due watch runs its check (`schedule::watch`: `/bin/sh -c` in the worktree with the login-shell env, in its own process group, killed after 60 s) and is fired when it passes. What fired is delivered to each idle thread as one turn (`turn::start_as` with a `wakeups` event, drawn as a card each, as `threadReports` is) and then deleted. The snapshot carries the rows as `persisted.scheduled`, and `workspaces::needs_attention` reads an idle own thread with any as waiting rather than needing the user. `notify_user`, `set_thread_title` and `snooze_thread` are `thread_controls`; snoozes are `snooze`'s `snoozes` table, in the snapshot as `persisted.snoozes`, which the sidebar mirrors.
 
 ### Process supervisor (`process`)
 

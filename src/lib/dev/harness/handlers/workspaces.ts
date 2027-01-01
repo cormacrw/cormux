@@ -175,6 +175,24 @@ export function workspaceHandlers(runtime: HarnessRuntime) {
     },
     // Nothing in the fixtures has merged.
     check_workspace_merged: () => null,
+    // Cancelling drops the row; when a timer or watch goes off is the core's, and its tests'.
+    cancel_scheduled: ({ id }: { id: string }) => {
+      const persisted = db.snapshot.persisted
+      persisted.scheduled = persisted.scheduled.filter((row) => row.id !== id)
+      emitStateChanged(CHANGE.state)
+      return null
+    },
+    set_snooze: ({ id, untilMs }: { id: string; untilMs: number | null }) => {
+      const persisted = db.snapshot.persisted
+      const rest = persisted.snoozes.filter((row) => row.id !== id)
+      persisted.snoozes =
+        untilMs != null && untilMs > Date.now()
+          ? [...rest, { id, untilMs }].sort((a, b) => a.untilMs - b.untilMs)
+          : rest
+      emitStateChanged(CHANGE.state)
+      return null
+    },
+    import_snoozes: () => null,
     open_workspace_terminal: ({ workspaceId }: { workspaceId: string }) => {
       controls.openedTerminal = workspaceId
       return null
