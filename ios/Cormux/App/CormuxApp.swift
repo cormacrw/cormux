@@ -36,8 +36,8 @@ struct CormuxApp: App {
         #endif
     }()
 
-    /// `CORMUX_DEBUG_STATES=list-loading`, `list-error`, `thread-loading` or `thread-error`
-    /// shows that loading or failure screen, with no Mac needed.
+    /// `CORMUX_DEBUG_STATES=list-loading`, `list-error`, `thread-loading`, `thread-error` or `thread-sheet`
+    /// shows that screen, with no Mac needed.
     private static let states: String? = {
         #if DEBUG
         return ProcessInfo.processInfo.environment["CORMUX_DEBUG_STATES"]

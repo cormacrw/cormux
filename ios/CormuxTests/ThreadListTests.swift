@@ -9,13 +9,26 @@ final class ThreadListTests: XCTestCase {
         pending: [(id: String, thread: String, question: Bool)] = [],
         lifecycles: [String: String] = [:],
         deleteWhenMerged: [String]? = nil,
-        repoThumbnail: String? = nil
+        repoThumbnail: String? = nil,
+        entities: [(thread: String, name: String, url: String)] = [],
+        openedPr: (workspace: String, number: Int, url: String)? = nil
     ) throws -> Snapshot {
         let workspaces = Set(threads.map(\.workspace)).sorted()
         var repo: [String: Any] = ["id": "r1", "name": "atlas-web", "defaultBranch": "main"]
         if let repoThumbnail { repo["thumbnail"] = repoThumbnail }
         func json(_ value: Any) -> String {
             String(decoding: try! JSONSerialization.data(withJSONObject: value), as: UTF8.self)
+        }
+        let workspaceRows: [[String: Any]] = workspaces.map { ws in
+            var row: [String: Any] = ["id": ws, "repoId": "r1", "name": "Name \(ws)", "branch": "b/\(ws)", "createdAtMs": 1]
+            if let openedPr, openedPr.workspace == ws {
+                row["prNumber"] = openedPr.number
+                row["prHtmlUrl"] = openedPr.url
+            }
+            return row
+        }
+        let entityRows: [[String: Any]] = entities.enumerated().map { index, entity in
+            ["id": index + 1, "threadId": entity.thread, "name": entity.name, "url": entity.url, "createdAt": "2027-01-01 00:00:00"]
         }
         let body: [String: Any] = [
             "version": 7,
@@ -29,7 +42,8 @@ final class ThreadListTests: XCTestCase {
             "workspacePendingApprovals": [],
             "persisted": [
                 "repos": [repo],
-                "workspaces": workspaces.map { ["id": $0, "repoId": "r1", "name": "Name \($0)", "branch": "b/\($0)", "createdAtMs": 1] },
+                "workspaces": workspaceRows,
+                "entities": entityRows,
                 "threads": threads.map { ["id": $0.id, "workspaceId": $0.workspace, "title": "Lead", "engine": "claude", "status": $0.status, "retired": false] },
                 "threadActivity": threads.compactMap { thread in thread.at.map { ["threadId": thread.id, "atMs": $0] } },
                 "approvals": pending.map { [
@@ -42,6 +56,37 @@ final class ThreadListTests: XCTestCase {
             ].merging(deleteWhenMerged.map { ["deleteWhenMerged": $0] } ?? [:]) { first, _ in first } as [String: Any],
         ]
         return try Fixture.parse(Snapshot.self, json(body))
+    }
+
+    func testReferencesAreTheThreadsAttachedLinksWithoutTheBranchPr() throws {
+        let home = HomeModel(snapshot: try snapshot(
+            threads: [("t1", "w1", "idle", 1), ("t2", "w2", "idle", 2)],
+            needing: [],
+            entities: [
+                ("t1", "PR", "https://github.com/acme/app/pull/12/"),
+                ("t1", "Ticket", "https://linear.app/acme/issue/LIN-4"),
+                ("t1", "Broken", "not a url"),
+                ("t2", "Spec", "https://www.notion.so/acme/spec"),
+            ],
+            openedPr: ("w1", 12, "https://github.com/acme/app/pull/12")
+        ))
+        // The branch's PR is already the sheet's PR row, and a reference the phone can't open is left out.
+        XCTAssertEqual(home.thread("t1")?.references.map(\.name), ["Ticket"])
+        XCTAssertEqual(home.thread("t1")?.references.first?.kind, .ticket)
+        XCTAssertEqual(home.thread("t2")?.references.map(\.name), ["Spec"])
+    }
+
+    func testAReferenceIsKnownByItsUrlAsTheMacKnowsIt() {
+        func look(_ url: String) -> (ThreadReference.Kind, String) { ThreadReference.look(URL(string: url)!) }
+        XCTAssertTrue(look("https://github.com/acme/app/pull/3") == (.pullRequest, "acme/app"))
+        XCTAssertTrue(look("https://github.com/acme/app/issues/9") == (.issue, "acme/app"))
+        XCTAssertTrue(look("https://github.com/acme/app") == (.link, "acme/app"))
+        XCTAssertTrue(look("https://gitlab.com/acme/app/-/merge_requests/2") == (.pullRequest, "gitlab.com"))
+        XCTAssertTrue(look("https://acme.atlassian.net/browse/X-1") == (.ticket, "acme.atlassian.net"))
+        XCTAssertTrue(look("https://jira.acme.dev/browse/X-1") == (.ticket, "jira.acme.dev"))
+        XCTAssertTrue(look("https://confluence.acme.dev/page") == (.doc, "confluence.acme.dev"))
+        XCTAssertTrue(look("https://docs.google.com/document/d/1") == (.doc, "docs.google.com"))
+        XCTAssertTrue(look("https://www.example.com/post") == (.link, "example.com"))
     }
 
     func testDeleteOnceMergedIsReadFromTheMacAndOffersOnlyWhereItApplies() throws {

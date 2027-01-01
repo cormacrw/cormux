@@ -497,6 +497,17 @@ struct ThreadActionsSheet: View {
         }
     }
 
+    /// Room for Delete once merged and its note without pushing Delete thread out of sight, and
+    /// for the references, which can run long, to scroll on up.
+    private var detents: Set<PresentationDetent> {
+        let referenceCount = thread.references.count + (thread.pr?.url == nil ? 0 : 1)
+        switch (thread.canDeleteWhenMerged, referenceCount) {
+        case (false, 0): return [.medium]
+        case (true, 0), (false, 1): return [.fraction(0.72), .large]
+        default: return [.large]
+        }
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -512,23 +523,34 @@ struct ThreadActionsSheet: View {
                         Text(thread.branch).font(.subheadline.monospaced())
                     }
                 }
+                if thread.pr?.url != nil || !thread.references.isEmpty {
+                    Section("References") {
+                        if let pr = thread.pr, let url = pr.url {
+                            ReferenceRow(url: url, name: "PR #\(pr.number)", source: thread.repoName) {
+                                PrMark(pr: pr, size: 18)
+                            }
+                        }
+                        ForEach(thread.references) { reference in
+                            ReferenceRow(url: reference.url, name: reference.name, source: reference.source) {
+                                if let symbol = reference.kind.symbol {
+                                    Image(systemName: symbol)
+                                        .resizable()
+                                        .scaledToFit()
+                                        .frame(width: 18, height: 18)
+                                        .foregroundStyle(theme.secondary)
+                                } else {
+                                    PrOutline(size: 18)
+                                }
+                            }
+                        }
+                    }
+                }
                 Section {
                     Button {
                         UIPasteboard.general.string = thread.branch
                         copied = true
                     } label: {
                         Label(copied ? "Copied" : "Copy branch name", systemImage: copied ? "checkmark" : "doc.on.doc")
-                    }
-                    if let pr = thread.pr, let url = pr.url {
-                        Button {
-                            GitHubLink.open(url)
-                        } label: {
-                            Label {
-                                Text("View PR #\(pr.number)")
-                            } icon: {
-                                PrMark(pr: pr, size: 18)
-                            }
-                        }
                     }
                     if thread.status.isWorking {
                         Button {
@@ -579,8 +601,54 @@ struct ThreadActionsSheet: View {
                 }
             }
         }
-        // Room for Delete once merged and its note without pushing Delete thread out of sight.
-        .presentationDetents(thread.canDeleteWhenMerged ? [.fraction(0.72), .large] : [.medium])
+        .presentationDetents(detents)
         .presentationBackground(theme.backgroundTop)
+    }
+}
+
+/// One link in the thread sheet's References: tap opens it, in its own app when it has one, and
+/// a long press copies or shares it.
+private struct ReferenceRow<Icon: View>: View {
+    let url: URL
+    let name: String
+    let source: String
+    @ViewBuilder var icon: Icon
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        Button {
+            AppLink.open(url)
+        } label: {
+            Label {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name).lineLimit(2)
+                    Text(source)
+                        .font(.caption)
+                        .foregroundStyle(theme.secondary)
+                        .lineLimit(1)
+                }
+            } icon: {
+                icon
+            }
+        }
+        .contextMenu {
+            Button("Copy link", systemImage: "doc.on.doc") { UIPasteboard.general.url = url }
+            ShareLink(item: url)
+        }
+        .accessibilityHint(source)
+    }
+}
+
+extension ThreadReference.Kind {
+    /// The SF Symbol nearest the Lucide icon the Mac's References card draws; nil for a pull
+    /// request, which draws Lucide's own.
+    var symbol: String? {
+        switch self {
+        case .pullRequest: return nil
+        case .issue: return "smallcircle.filled.circle"
+        case .ticket: return "ticket"
+        case .doc: return "doc.text"
+        case .link: return "link"
+        }
     }
 }
