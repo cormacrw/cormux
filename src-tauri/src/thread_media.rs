@@ -27,8 +27,9 @@ pub struct ThreadMedia {
     pub name: String,
     /// The copy inside the media folder, loaded through the asset protocol.
     pub path: String,
-    /// A data URL for images small enough to show directly, for the phone; `None` otherwise,
-    /// and always for the desktop webview, which loads `path`.
+    /// No longer filled: the desktop loads `path`, and the phone loads the copy from the
+    /// runner, which is a third smaller than the data URL it was sent inline. Kept, always
+    /// `None`, for phones built when it was.
     pub preview_url: Option<String>,
     /// An image's size in pixels, so its box is reserved before it loads; `None` for a
     /// recording or a header that couldn't be read.
@@ -120,23 +121,19 @@ pub fn resolve(
     source: &str,
     workdir: Option<&Path>,
 ) -> Result<Option<ThreadMedia>> {
-    resolve_with(media_dir, source, workdir, true)
+    resolve_with(media_dir, source, workdir)
 }
 
-/// `resolve`, with or without the inline data URL. The desktop webview loads the copy through
-/// the asset protocol instead: a data URL is read, encoded and parsed on every resolve, up to
-/// megabytes per screenshot, on the thread that also scrolls the conversation.
 #[cfg(test)]
 fn resolve_with(
     media_dir: &Path,
     source: &str,
     workdir: Option<&Path>,
-    inline_preview: bool,
 ) -> Result<Option<ThreadMedia>> {
     let Some(path) = resolve_path(source, workdir) else {
         return Ok(None);
     };
-    copy_in_with(media_dir, &path, inline_preview)
+    copy_in_with(media_dir, &path)
 }
 
 /// The media a reply written at `as_of` (Unix ms) showed for `source`: the file as it is if it
@@ -149,7 +146,6 @@ pub fn resolve_at(
     source: &str,
     workdir: Option<&Path>,
     as_of: Option<i64>,
-    inline_preview: bool,
 ) -> Result<Option<ThreadMedia>> {
     let Some(key) = absolute(source, workdir) else {
         return Ok(None);
@@ -162,25 +158,16 @@ pub fn resolve_at(
     if let Some((path, (modified_ms, size))) = &current
         && as_of.is_none_or(|as_of| *modified_ms <= as_of)
     {
-        return copy_and_record(
-            store,
-            media_dir,
-            &key,
-            path,
-            (*modified_ms, *size),
-            inline_preview,
-        );
+        return copy_and_record(store, media_dir, &key, path, (*modified_ms, *size));
     }
     if let Some(as_of) = as_of
         && let Some(stored) = store.media_version_at(&key, as_of)?
-        && let Some(media) = from_stored(Path::new(&stored), &key, inline_preview)
+        && let Some(media) = from_stored(Path::new(&stored), &key)
     {
         return Ok(Some(media));
     }
     match current {
-        Some((path, version)) => {
-            copy_and_record(store, media_dir, &key, &path, version, inline_preview)
-        }
+        Some((path, version)) => copy_and_record(store, media_dir, &key, &path, version),
         None => Ok(None),
     }
 }
@@ -203,9 +190,8 @@ fn copy_and_record(
     key: &str,
     path: &Path,
     (modified_ms, size): (i64, i64),
-    inline_preview: bool,
 ) -> Result<Option<ThreadMedia>> {
-    let media = copy_in_with(media_dir, path, inline_preview)?;
+    let media = copy_in_with(media_dir, path)?;
     if let Some(media) = &media
         && let Err(error) = store.record_media_version(key, modified_ms, size, &media.path)
     {
@@ -215,9 +201,12 @@ fn copy_and_record(
 }
 
 /// A copy already in the media folder, shown under the name it was referenced by.
-fn from_stored(stored: &Path, source: &str, inline_preview: bool) -> Option<ThreadMedia> {
+fn from_stored(stored: &Path, source: &str) -> Option<ThreadMedia> {
     let format = media::sniff(stored)?;
-    let size = media::image_size(stored);
+    let size = match format.kind {
+        MediaKind::Image => media::image_size(stored),
+        MediaKind::Video => None,
+    };
     Some(ThreadMedia {
         kind: format.kind,
         name: Path::new(source)
@@ -225,9 +214,7 @@ fn from_stored(stored: &Path, source: &str, inline_preview: bool) -> Option<Thre
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default(),
         path: stored.display().to_string(),
-        preview_url: inline_preview
-            .then(|| media::image_data_url(stored))
-            .flatten(),
+        preview_url: None,
         width: size.map(|(width, _)| width),
         height: size.map(|(_, height)| height),
     })
@@ -239,14 +226,10 @@ pub fn copy_in(media_dir: &Path, path: &Path) -> Result<Option<ThreadMedia>> {
     let Ok(path) = path.canonicalize() else {
         return Ok(None);
     };
-    copy_in_with(media_dir, &path, false)
+    copy_in_with(media_dir, &path)
 }
 
-fn copy_in_with(
-    media_dir: &Path,
-    path: &Path,
-    inline_preview: bool,
-) -> Result<Option<ThreadMedia>> {
+fn copy_in_with(media_dir: &Path, path: &Path) -> Result<Option<ThreadMedia>> {
     if !path.is_file() {
         return Ok(None);
     }
@@ -290,11 +273,12 @@ fn copy_in_with(
         std::fs::copy(path, &stored)
             .map_err(|error| crate::error::Error::Workspace(error.to_string()))?;
     }
-    let size = media::image_size(&stored);
+    let size = match format.kind {
+        MediaKind::Image => media::image_size(&stored),
+        MediaKind::Video => None,
+    };
     Ok(Some(ThreadMedia {
-        preview_url: inline_preview
-            .then(|| media::image_data_url(&stored))
-            .flatten(),
+        preview_url: None,
         width: size.map(|(width, _)| width),
         height: size.map(|(_, height)| height),
         kind: format.kind,
@@ -324,7 +308,6 @@ pub async fn resolve_thread_media(
             &source,
             workdir.as_deref().map(Path::new),
             as_of_ms.map(|ms| ms as i64),
-            false,
         )
     })
     .await?
@@ -407,8 +390,7 @@ async fn record_turn(state: &AppState, thread_id: &str, span: crate::bus::TurnSp
     // Apart from the bus, so a long recording being copied doesn't hold up other listeners.
     tokio::task::spawn_blocking(move || {
         for source in sources {
-            if let Err(error) = resolve_at(&store, &media_dir, &source, Some(&workdir), None, false)
-            {
+            if let Err(error) = resolve_at(&store, &media_dir, &source, Some(&workdir), None) {
                 log::warn!("recording a version of {source}: {error}");
             }
         }
@@ -475,9 +457,8 @@ mod tests {
         assert_eq!(by_absolute.name, "after.png");
         assert!(Path::new(&by_absolute.path).starts_with(&media_dir));
         assert!(
-            by_absolute
-                .preview_url
-                .is_some_and(|url| url.starts_with("data:image/png"))
+            by_absolute.preview_url.is_none(),
+            "the phone loads the copy"
         );
 
         // Relative references resolve against the worktree, and reuse the same copy.
@@ -505,7 +486,7 @@ mod tests {
         png.extend_from_slice(&900u32.to_be_bytes());
         std::fs::write(root.join("shot.png"), &png).unwrap();
         let source = root.join("shot.png");
-        let media = resolve_with(&root.join("media"), source.to_str().unwrap(), None, false)
+        let media = resolve_with(&root.join("media"), source.to_str().unwrap(), None)
             .unwrap()
             .unwrap();
         assert!(media.preview_url.is_none());
@@ -571,7 +552,7 @@ mod tests {
         let first = [PNG, b"first"].concat();
         let second = [PNG, b"second!"].concat();
         let shown = |as_of| {
-            let media = resolve_at(&store, &media_dir, source, None, as_of, false)
+            let media = resolve_at(&store, &media_dir, source, None, as_of)
                 .unwrap()
                 .unwrap();
             std::fs::read(media.path).unwrap()
@@ -592,7 +573,7 @@ mod tests {
         assert_eq!(shown(Some(2_000)), first, "the worktree is gone");
         assert_eq!(shown(Some(4_000)), second);
         assert!(
-            resolve_at(&store, &media_dir, source, None, Some(500), false)
+            resolve_at(&store, &media_dir, source, None, Some(500))
                 .unwrap()
                 .is_none(),
             "nothing was there yet"
@@ -611,7 +592,6 @@ mod tests {
             "shot.png",
             Some(&root),
             Some(1_000),
-            false,
         )
         .unwrap()
         .unwrap();

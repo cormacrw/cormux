@@ -407,7 +407,8 @@ struct RemoteMedia {
     name: String,
     /// Where to load it from, on this server.
     url: String,
-    /// A data URL for an image small enough to show at once.
+    /// Always `None` now, kept for phones built when small images came inline: the phone loads
+    /// `url`, the same bytes without the base64.
     preview_url: Option<String>,
 }
 
@@ -426,7 +427,6 @@ async fn resolve_media(
             &request.source,
             request.workdir.as_deref().map(std::path::Path::new),
             request.as_of_ms,
-            true,
         )
     })
     .await??;
@@ -526,6 +526,12 @@ async fn media(
     let headers = response.headers_mut();
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(mime));
     headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+    // A name in the media folder is never reused for other bytes: a copy's is keyed on its
+    // source's size and modified time, a thumbnail's on what it shows.
+    headers.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("private, max-age=31536000, immutable"),
+    );
     headers.insert(header::CONTENT_LENGTH, HeaderValue::from(count));
     if range.is_some()
         && let Ok(value) = HeaderValue::from_str(&format!("bytes {first}-{last}/{len}"))
