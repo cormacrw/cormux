@@ -1,5 +1,3 @@
-import { groupBy } from '$lib/group-by'
-
 /**
  * Attention: the workspace needs you, by the core's rule (`attention.needsYou`). Quiet: it's
  * working, or it's a read-only leftover there's nothing to do with.
@@ -19,28 +17,6 @@ export function splitThreadList<
     threads: items.filter((item) => !isParked(item)),
     working: items.filter(isParked),
   }
-}
-
-/**
- * A thread's children sit right under it. One whose parent isn't in this list stays where it is,
- * since it has nothing to sit under.
- */
-export function nestThreadList<
-  T extends { id: string; parentId: string | null },
->(items: T[]): (T & { nested: boolean })[] {
-  const ids = new Set(items.map((item) => item.id))
-  const children = groupBy(items, (item) =>
-    item.parentId != null && ids.has(item.parentId) ? item.parentId : null,
-  )
-  const nested: (T & { nested: boolean })[] = []
-  for (const item of items) {
-    if (item.parentId != null && ids.has(item.parentId)) continue
-    nested.push({ ...item, nested: false })
-    for (const child of children.get(item.id) ?? []) {
-      nested.push({ ...child, nested: true })
-    }
-  }
-  return nested
 }
 
 /**

@@ -121,6 +121,11 @@ export type HarnessScenario = {
   fullscreen?: boolean
   /** Another Lead workspace, "Billing fix" (`ws-billing`), for anything across workspaces. */
   secondWorkspace?: boolean
+  /**
+   * With `secondWorkspace`: the Lead thread's agent started Billing fix's thread, as a
+   * sub-thread that reports to it or as one left to the user.
+   */
+  startedByLead?: 'subThread' | 'independent'
   /** An older Reviewer thread in the fixture workspace, retired behind the Lead. */
   retiredThread?: boolean
 }

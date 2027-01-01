@@ -9,7 +9,8 @@
   import { onDestroy } from 'svelte'
   import { startsOver } from '$lib/core/owner-scoped'
   import { Button } from '$lib/components/ui/button'
-  import { entities, prs, workspaceUi } from '$lib/state'
+  import { entities, prs, threads, workspaces, workspaceUi } from '$lib/state'
+  import { threadLinks } from '$lib/thread/thread-links'
   import { workspaceDiff } from '$lib/changes/diff-store.svelte'
   import { threadTimeline } from '$lib/thread/timeline-store.svelte'
   import { sidebarWorkspaces } from '$lib/sidebar/thread-list-store.svelte'
@@ -101,6 +102,17 @@
   })
 
   const threadEntities = $derived(entities.forThread(thread.id))
+  // Threads tied to this one are always listed: the panel is the only place they show.
+  const linkedThreads = $derived(
+    threadLinks(thread, {
+      thread: (id) => threads.getById(id),
+      startedBy: (id) => threads.startedBy(id),
+      workspace: (id) => workspaces.getById(id),
+    }),
+  )
+  const hasReferences = $derived(
+    linkedThreads.length > 0 || threadEntities.length > 0,
+  )
 
   const listSkills = $derived.by(() => {
     const id = threadId
@@ -158,7 +170,7 @@
   id="thread-panel"
   data-od-id="thread-panel"
   class="relative flex min-h-0 flex-1 flex-col"
-  data-references={threadEntities.length > 0}
+  data-references={hasReferences}
 >
   <ThreadConversation
     bind:this={conversation}
@@ -172,10 +184,10 @@
       : undefined}
   >
     {#snippet aside()}
-      {#if threadEntities.length}
+      {#if hasReferences}
         <!-- Docks in the gutter beside the conversation, above the prompt bar. -->
         <div class="references-dock">
-          <ThreadReferences entities={threadEntities} />
+          <ThreadReferences threads={linkedThreads} entities={threadEntities} />
         </div>
       {/if}
     {/snippet}

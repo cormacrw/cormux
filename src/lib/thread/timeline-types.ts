@@ -3,7 +3,6 @@ import type {
   PlanStepStatus,
   TimelineStep,
   ToolCallStatus,
-  ThreadReport,
   ToolRole,
 } from '$lib/ipc/bindings'
 import type { RunSummary } from './reply/blocks/run'
@@ -52,14 +51,6 @@ export type TimelineItem =
       atMs: number
       /** Sent mid-turn, and the agent hasn't read it yet: it takes it in at its next step. */
       queued?: true
-    }
-  | {
-      /** What the thread's sub-threads reported to it, which its next turn starts on. */
-      kind: 'reports'
-      id: string
-      reports: ThreadReport[]
-      seq: number
-      atMs: number
     }
   | { kind: 'reply'; id: string; text: string; seq: number; atMs: number }
   | { kind: 'thought'; id: string; text: string; seq: number; atMs: number }
