@@ -17,7 +17,7 @@
     startBranchReview,
   } from '$lib/workspace/worktree-actions'
   import InlineEdit from '$lib/primitives/InlineEdit.svelte'
-  import Folder from '@lucide/svelte/icons/folder'
+  import RepoBadge from '$lib/components/repo/RepoBadge.svelte'
   import { commands } from '$lib/ipc'
   import { toastCoreError } from '$lib/feedback/wire-feedback'
   import OpenInEditorButton from './OpenInEditorButton.svelte'
@@ -119,7 +119,7 @@
             class="flex min-w-0 shrink-0 items-center gap-1 px-1.5 py-0.5 text-xs text-muted-foreground"
             data-od-id="ws-repo"
           >
-            <Folder class="size-3 shrink-0" aria-hidden="true" />
+            <RepoBadge repoId={repo.id} name={repo.name} size={12} />
             <span class="sr-only">Repository</span>
             <span class="truncate">{repo.name}</span>
           </p>

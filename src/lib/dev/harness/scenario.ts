@@ -22,6 +22,11 @@ export type HarnessScenario = {
   longThread?: number
   /** URL `?secondRepo`: another repo, for anything that picks between them. */
   secondRepo?: boolean
+  /**
+   * What the native file picker returns. Unset, it's cancelled. A data URL stands in for an
+   * image file wherever the harness shows the file itself, such as a repo's thumbnail.
+   */
+  pickedFile?: string
   /** URL `?slowReply`: a long reply at a real agent's pace instead of a quick one. */
   slowReply?: boolean
   /** How long a message sent mid-turn waits before the agent reads it; 300ms if unset. */

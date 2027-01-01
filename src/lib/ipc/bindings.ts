@@ -642,6 +642,17 @@ async setRepoDefaultBranch(input: SetRepoDefaultBranchInput) : Promise<Result<nu
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * Makes the repo's thumbnail from the image at `path`, or clears it when `path` is `None`.
+ */
+async setRepoThumbnail(input: SetRepoThumbnailInput) : Promise<Result<null, Error>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("set_repo_thumbnail", { input }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async getRepoGit() : Promise<Result<RepoGitRuntime[], Error>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("get_repo_git") };
@@ -1277,7 +1288,12 @@ defaultBranch: string; setupCommands: string; runCommand: string | null;
 /**
  * Running the app in one workspace stops it in the repo's other workspaces.
  */
-singleInstance: boolean }
+singleInstance: boolean; 
+/**
+ * The file in the media folder the repo shows as its thumbnail, picked in Settings; `None`
+ * shows its letter badge. A paired phone loads it from `/v1/media/<thumbnail>`.
+ */
+thumbnail: string | null }
 /**
  * A repo the webview should offer no Remove for, and why.
  */
@@ -1287,6 +1303,10 @@ export type RepoRemovalBlock = { repoId: string; reason: string }
  * their own.
  */
 export type RepoRunCommand = { repoId: string; command: string; source: RunCommandSource }
+/**
+ * Where the webview loads a repo's thumbnail from, for repos with one.
+ */
+export type RepoThumbnail = { repoId: string; path: string }
 export type ResumeThreadSessionInput = { threadId: string; 
 /**
  * One of the thread's conversations; see [`crate::transcript::ThreadConversations`].
@@ -1365,6 +1385,11 @@ export type SetRepoDefaultBranchInput = { repoId: string; defaultBranch: string 
 export type SetRepoRunCommandInput = { repoId: string; runCommand: string | null }
 export type SetRepoSetupCommandsInput = { repoId: string; setupCommands: string }
 export type SetRepoSingleInstanceInput = { repoId: string; singleInstance: boolean }
+export type SetRepoThumbnailInput = { repoId: string; 
+/**
+ * The image to use; `None` goes back to the letter badge.
+ */
+path: string | null }
 export type Settings = { reduceMotion: boolean; 
 /**
  * Approve every tool request without asking. Questions still wait for the user.
@@ -1536,6 +1561,10 @@ workspaceRunCommands: WorkspaceRunCommand[];
  * Repos Remove would refuse now, and why.
  */
 repoRemovalBlocks: RepoRemovalBlock[]; 
+/**
+ * The file each repo with a thumbnail shows, for the webview's asset protocol.
+ */
+repoThumbnails: RepoThumbnail[]; 
 /**
  * Workspaces whose branch can't be switched now, and why.
  */
