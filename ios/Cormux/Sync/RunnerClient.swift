@@ -75,6 +75,12 @@ final class RunnerClient {
     /// history in memory; the rest read it again when opened.
     @ObservationIgnored private var closed: [String] = []
     static let closedStoresKept = 6
+    /// Threads with a screen on the navigation stack, shown or pushed over. Set by the root
+    /// view. Their stores are never emptied or dropped: a screen pushed over has closed its
+    /// store, but holds it, and shows it again as it was when popped back to.
+    @ObservationIgnored var threadsOnStack: Set<String> = [] {
+        didSet { if threadsOnStack != oldValue { trimClosedStores() } }
+    }
     @ObservationIgnored private var pathMonitor: NWPathMonitor?
     @ObservationIgnored private var lastPath: String?
     @ObservationIgnored let media = MediaResolver()
@@ -398,8 +404,10 @@ final class RunnerClient {
         if deleting.contains(where: { !live.contains($0) }) {
             deleting = deleting.filter { live.contains($0) }
         }
-        // A thread that's gone takes its history with it, unless a screen still shows it.
-        for threadId in stores.keys where !live.contains(threadId) && watchers[threadId] == nil {
+        // A thread that's gone takes its history with it, unless a screen shows it or is on the
+        // stack: its workspace can come back (the Mac restarting, a teardown that didn't finish).
+        for threadId in stores.keys
+        where !live.contains(threadId) && watchers[threadId] == nil && !threadsOnStack.contains(threadId) {
             stores[threadId] = nil
         }
         closed.removeAll { stores[$0] == nil }
@@ -410,13 +418,14 @@ final class RunnerClient {
         }
     }
 
-    /// Lets go of the history of threads closed longest ago. The store itself is kept, empty,
-    /// since a screen on the navigation stack may still hold it, and reads the thread again
-    /// when it next opens.
+    /// Lets go of the history of threads closed longest ago that no screen on the stack holds.
+    /// The store itself is kept, empty, and reads the thread again when it next opens.
     private func trimClosedStores() {
-        while closed.count > Self.closedStoresKept {
-            let threadId = closed.removeFirst()
-            if watchers[threadId] == nil { stores[threadId]?.reset() }
+        var evictable = closed.filter { !threadsOnStack.contains($0) && watchers[$0] == nil }
+        while evictable.count > Self.closedStoresKept {
+            let threadId = evictable.removeFirst()
+            closed.removeAll { $0 == threadId }
+            stores[threadId]?.reset()
         }
     }
 
