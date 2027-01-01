@@ -72,10 +72,7 @@ enum ReplyParser {
             guard let kind = mediaKind(forSource: source) else { continue }
             var alt = group(match, 1) ?? group(match, 4) ?? ""
             if group(match, 7) != nil {
-                let tag = whole.substring(with: match.range)
-                if let found = altPattern.firstMatch(in: tag, range: NSRange(location: 0, length: (tag as NSString).length)) {
-                    alt = (tag as NSString).substring(with: found.range(at: 1))
-                }
+                if let found = altPattern.firstCapture(in: whole.substring(with: match.range)) { alt = found }
             }
             if match.range.location > last {
                 parts.append(.markdown(whole.substring(with: NSRange(location: last, length: match.range.location - last))))
@@ -263,15 +260,35 @@ enum ReplyParser {
         if first.drop(while: { $0 == " " }).hasPrefix("```") || first.drop(while: { $0 == " " }).hasPrefix("~~~") {
             return false
         }
-        let head = String(first)
-        if blockStart.firstMatch(in: head, range: NSRange(location: 0, length: (head as NSString).length)) != nil {
-            return false
-        }
+        if blockStart.firstMatch(in: String(first)) != nil { return false }
         // A table's second line is its delimiter row.
         if lines.count > 1, lines[1].contains("-"), lines[1].allSatisfy({ "|:- ".contains($0) }) {
             return false
         }
         return true
+    }
+}
+
+extension NSRegularExpression {
+    /// The first match anywhere in the whole of `text`.
+    func firstMatch(in text: String) -> NSTextCheckingResult? {
+        firstMatch(in: text, range: NSRange(location: 0, length: (text as NSString).length))
+    }
+
+    /// What the first capture group holds in the first match, when there is one.
+    func firstCapture(in text: String) -> String? {
+        guard let match = firstMatch(in: text), match.numberOfRanges > 1,
+              match.range(at: 1).location != NSNotFound
+        else { return nil }
+        return (text as NSString).substring(with: match.range(at: 1))
+    }
+}
+
+extension URL {
+    /// An http or https link: the only kind in agent output that is ever opened.
+    var isWebLink: Bool {
+        guard let scheme = scheme?.lowercased() else { return false }
+        return scheme == "http" || scheme == "https"
     }
 }
 
