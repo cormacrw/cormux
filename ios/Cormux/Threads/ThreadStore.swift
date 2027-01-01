@@ -208,6 +208,9 @@ final class ThreadStore {
     func approvalsChanged(_ rows: [ApprovalRow]) {
         guard rows != approvals else { return }
         approvals = rows
+        // The folder folded cards against the old rows: whatever folds next starts again, even
+        // before the thread has loaded, when streamed events are folding onto it.
+        folded = nil
         if loaded { rebuild() }
     }
 
