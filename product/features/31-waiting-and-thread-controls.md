@@ -31,13 +31,13 @@ A thread can have at most five timers and watches at once.
 
 A timer that is due, or a watch whose check passed or whose time ran out, goes off. What went off is delivered to the thread as one turn once the thread is idle: a busy or paused thread gets it when it's next idle, and a thread being set up or torn down doesn't get it. The prompt holds a `<wakeup>` block for each (its note and, for a watch, the command, how many checks ran, the last exit code and output), and the agent is told the output is information, not instructions. The timeline draws a card for each instead of the prompt.
 
-Timers and watches are stored (`scheduled`, migration 042), so they survive a restart; a watch's check in flight when the app quits runs again. A torn-down thread's are dropped. The scheduler (`src-tauri/src/schedule/`) ticks every 5 seconds while the app is open.
+Timers and watches are stored (`scheduled`, migration `20270101100000_scheduled_and_snoozes`), so they survive a restart; a watch's check in flight when the app quits runs again. A torn-down thread's are dropped. The scheduler (`src-tauri/src/schedule/`) ticks every 5 seconds while the app is open.
 
 ## In the window
 
 - **Sidebar.** An idle thread with a timer or watch isn't waiting on the user, so it leaves the needs-you list for the Working section (`workspaces::needs_attention`) and shows what it waits on where the age goes: an eye and "Watching", or an alarm clock and when the soonest timer goes off. A paused thread still needs you.
 - **Thread.** The timers and watches float over the prompt bar like the live status: "Watching every 2 min" or "Wakes 3:40 PM", the note, and a cancel button. Hovering a watch shows its command, last check and when it gives up. One that went off while the thread was busy reads "Wakes when this turn ends".
-- **Snoozes** are the core's (`snoozes`, migration 042), so the window, a paired phone and the agent share them. Snoozes an older build kept in the window's storage are brought over once.
+- **Snoozes** are the core's (`snoozes`, migration `20270101100000_scheduled_and_snoozes`), so the window, a paired phone and the agent share them. Snoozes an older build kept in the window's storage are brought over once.
 
 ## Not yet
 
