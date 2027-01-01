@@ -43,9 +43,10 @@ async getThreadConversations(threadId: string) : Promise<Result<ThreadConversati
 }
 },
 /**
- * High-volume ordered stream of normalised agent events for one thread.
+ * High-volume ordered stream of normalised agent events for one thread, in batches: each
+ * message holds every event that arrived while the last was being sent, oldest first.
  */
-async subscribeAgentEvents(threadId: string, channel: TAURI_CHANNEL<StreamedEvent>) : Promise<Result<number, Error>> {
+async subscribeAgentEvents(threadId: string, channel: TAURI_CHANNEL<StreamedEvent[]>) : Promise<Result<number, Error>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("subscribe_agent_events", { threadId, channel }) };
 } catch (e) {

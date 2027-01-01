@@ -651,6 +651,22 @@ impl Transcript {
         }
     }
 
+    /// What has already arrived for a subscriber of `thread_id`, without waiting: `None` once
+    /// nothing is waiting (or the stream is over). A lag reads as `next` says it.
+    pub fn try_next(
+        &self,
+        thread_id: &str,
+        stream: &mut broadcast::Receiver<StreamedEvent>,
+    ) -> Option<StreamedEvent> {
+        match stream.try_recv() {
+            Ok(event) => Some(event),
+            Err(broadcast::error::TryRecvError::Lagged(missed)) => {
+                Some(self.lagged(thread_id, missed))
+            }
+            Err(_) => None,
+        }
+    }
+
     /// Everything appended or signalled to the thread from now on.
     pub fn subscribe(&self, thread_id: &str) -> broadcast::Receiver<StreamedEvent> {
         let mut streams = crate::sync::lock(&self.streams);
@@ -1073,6 +1089,34 @@ mod tests {
         time("newest page of 2000", &|| {
             transcript.window(&thread, None, None, None).unwrap();
         });
+        time("  of which reading the rows", &|| {
+            transcript
+                .store
+                .thread_event_page(&thread, None, None, None)
+                .unwrap();
+        });
+        let rows = transcript
+            .store
+            .thread_event_page(&thread, None, None, None)
+            .unwrap();
+        time("  of which parsing the payloads", &|| {
+            for row in &rows.events {
+                std::hint::black_box(serde_json::from_str::<TranscriptEvent>(&row.payload).ok());
+            }
+        });
+        let page = transcript.window(&thread, None, None, None).unwrap();
+        time("  then serialising it for the webview", &|| {
+            std::hint::black_box(serde_json::to_vec(&page).unwrap());
+        });
+        eprintln!(
+            "page: {} rows, {} KB of payload",
+            rows.events.len(),
+            rows.events
+                .iter()
+                .map(|row| row.payload.len())
+                .sum::<usize>()
+                / 1024
+        );
     }
 
     #[test]
