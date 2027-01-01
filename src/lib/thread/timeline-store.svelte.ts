@@ -1,11 +1,10 @@
-// Bookkeeping that nothing renders; the reactive state is the $state fields.
-/* eslint-disable svelte/prefer-svelte-reactivity */
 import type {
   ApprovalRow,
   ConversationSummary,
   StreamedEvent,
 } from '$lib/ipc/bindings'
 import { commands } from '$lib/ipc/bindings'
+import { groupBy } from '$lib/group-by'
 import type { CoreError } from '$lib/ipc'
 import type { ActionFailure } from '$lib/feedback/action-failure'
 import { subscribeAgentEvents } from '$lib/ipc/channels'
@@ -98,15 +97,9 @@ class ThreadTimelineStore {
   }
 
   // Grouped once per approvals list, so a timeline rebuild on every chunk doesn't scan them all.
-  private approvalsByThread = $derived.by(() => {
-    const map = new Map<string, ApprovalRow[]>()
-    for (const row of this.approvals) {
-      const list = map.get(row.threadId)
-      if (list) list.push(row)
-      else map.set(row.threadId, [row])
-    }
-    return map
-  })
+  private approvalsByThread = $derived(
+    groupBy(this.approvals, (row) => row.threadId),
+  )
 
   /** Everything the thread's conversation shows; the same object until something in it changes. */
   threadView(threadId: string): ThreadView {

@@ -1,10 +1,10 @@
 <script lang="ts">
+  import SettingsSwitchRow from '$lib/settings/components/SettingsSwitchRow.svelte'
   import { reloadEnvironment, updateSettings } from '$lib/settings/actions'
   import LoaderCircleIcon from '@lucide/svelte/icons/loader-circle'
   import { Button } from '$lib/components/ui/button'
   import { Input } from '$lib/components/ui/input'
   import * as Select from '$lib/components/ui/select'
-  import { Switch } from '$lib/components/ui/switch'
   import SettingsPanel from '$lib/settings/components/SettingsPanel.svelte'
   import SettingsRow from '$lib/settings/components/SettingsRow.svelte'
   import { resolveDefaultRepoId } from '$lib/settings/default-repo'
@@ -183,20 +183,11 @@
     {/snippet}
   </SettingsRow>
 
-  <SettingsRow
+  <SettingsSwitchRow
     title="Reduce motion"
     description="Turn off pulses and transitions"
-  >
-    {#snippet control()}
-      <Switch
-        bind:checked={
-          () => settings.values.reduceMotion,
-          (next) => void updateSettings({ reduceMotion: next })
-        }
-        aria-label="Reduce motion"
-      />
-    {/snippet}
-  </SettingsRow>
+    setting="reduceMotion"
+  />
 
   <SettingsRow
     title="Reload environment"

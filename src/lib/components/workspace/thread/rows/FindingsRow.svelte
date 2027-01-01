@@ -3,15 +3,10 @@
   import List from '@lucide/svelte/icons/list'
   import { severitySummary } from '$lib/findings/format'
   import { findings } from '$lib/findings/store.svelte'
-  import type { TimelineItem } from '$lib/thread/timeline-types'
-  import type { RowContext } from './context'
+  import type { RowProps } from './context'
   import RowShell from './RowShell.svelte'
 
-  let {
-    item,
-    ctx,
-  }: { item: Extract<TimelineItem, { kind: 'findings' }>; ctx: RowContext } =
-    $props()
+  let { item, ctx }: RowProps<'findings'> = $props()
 
   // The thread's own workspace ran the review.
   const rows = $derived(
