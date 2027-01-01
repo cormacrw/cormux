@@ -15,6 +15,7 @@ describe('buildPaletteCommands', () => {
     const labels = buildPaletteCommands({
       reduceMotion: false,
       clickupConfigured: false,
+      recentWorkspaceIds: [],
       workspaces: [
         workspaceFixture({ runtime: { ...IDLE_RUNTIME, behind: 2 } }),
       ],
@@ -70,10 +71,51 @@ describe('buildPaletteCommands', () => {
     expect(labels).toContain('Open Findings in Auth')
   })
 
+  it('marks the core actions and ranks the recent workspaces', () => {
+    const commands = buildPaletteCommands({
+      reduceMotion: false,
+      clickupConfigured: true,
+      recentWorkspaceIds: ['ws-2', 'ws-1'],
+      workspaces: [
+        workspaceFixture({ id: 'ws-1', name: 'One' }),
+        workspaceFixture({ id: 'ws-2', name: 'Two' }),
+        workspaceFixture({ id: 'ws-3', name: 'Three' }),
+      ],
+      scratches: [],
+      bangs: [],
+      threadsOf: () => [],
+      repos: [],
+      prNumberOf: () => null,
+      referencesOf: () => [],
+      appControlsFor: () =>
+        appControlsFor({
+          appStatus: 'stopped',
+          runBlock: null,
+          runCommand: '',
+        }),
+      findingsAvailable: () => false,
+      needsYou: () => false,
+    })
+    expect(commands.filter((c) => c.core).map((c) => c.label)).toEqual([
+      'New thread',
+      'Go to sprint',
+      'Open settings',
+    ])
+    expect(
+      commands
+        .filter((c) => c.recentRank != null)
+        .map((c) => [c.label, c.recentRank]),
+    ).toEqual([
+      ['Open One', 1],
+      ['Open Two', 0],
+    ])
+  })
+
   it("offers a workspace's retired threads, not its live one", () => {
     const labels = buildPaletteCommands({
       reduceMotion: false,
       clickupConfigured: false,
+      recentWorkspaceIds: [],
       workspaces: [workspaceFixture()],
       scratches: [],
       bangs: [],
@@ -102,6 +144,7 @@ describe('buildPaletteCommands', () => {
     const labels = buildPaletteCommands({
       reduceMotion: false,
       clickupConfigured: false,
+      recentWorkspaceIds: [],
       workspaces: [
         workspaceFixture(),
         workspaceFixture({ id: 'ws-2', name: 'Billing' }),
@@ -130,6 +173,7 @@ describe('buildPaletteCommands', () => {
     const commands = buildPaletteCommands({
       reduceMotion: false,
       clickupConfigured: false,
+      recentWorkspaceIds: [],
       workspaces: [
         workspaceFixture(),
         workspaceFixture({ id: 'ws-2', name: 'Billing' }),
@@ -170,6 +214,7 @@ describe('buildPaletteCommands', () => {
     const commands = buildPaletteCommands({
       reduceMotion: false,
       clickupConfigured: false,
+      recentWorkspaceIds: [],
       workspaces: [workspaceFixture()],
       scratches: [],
       bangs: [],

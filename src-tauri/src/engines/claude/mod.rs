@@ -187,18 +187,17 @@ async fn run(
             },
             event = session.next_event() => match event {
                 Ok(Some(raw)) => {
-                    if let Some((used_tokens, context_size, process_total)) =
-                        map::usage_from_result(&raw)
-                    {
-                        let turn_cost_usd = process_total.map(|total| {
+                    if let Some(usage) = map::usage_from_result(&raw) {
+                        let turn_cost_usd = usage.process_cost_usd.map(|total| {
                             let (cost, seen) = map::turn_cost(process_cost, total);
                             process_cost = seen;
                             cost
                         });
                         let _ = output.send(EngineOutput::Usage {
-                            used_tokens,
-                            context_size,
+                            used_tokens: usage.used_tokens,
+                            context_size: usage.context_size,
                             turn_cost_usd,
+                            tokens: usage.tokens,
                         });
                     }
                     match raw {

@@ -27,6 +27,7 @@ use crate::settings::Settings;
 use crate::store::Store;
 use crate::store::types::ThreadRow;
 use crate::transcript::{HostEvent, Transcript, TranscriptEvent};
+use crate::usage_log::{TurnEnding, TurnTally, UsageEvent};
 use crate::workspaces::{WorkspaceRecord, Workspaces};
 
 /// An engine's CLI sitting idle this long gives its memory back; the next prompt resumes it.
@@ -69,6 +70,8 @@ struct EngineTurn {
     open: bool,
     /// Cancelled while open; the turn's end says so.
     interrupted: bool,
+    /// What the open turn has done so far, for the usage log.
+    tally: TurnTally,
 }
 
 #[derive(Clone)]
@@ -412,6 +415,7 @@ impl ThreadRuntime {
             EngineCommand::Prompt(prompt.into()),
             |turn| {
                 turn.open = true;
+                turn.tally.start(crate::time::unix_ms());
             },
         )
     }
@@ -641,14 +645,21 @@ impl Pump {
                     stop_reason,
                     error,
                     next_queued,
-                } => self.turn_ended(HostEvent::TurnEnd { stop_reason, error }, next_queued),
+                } => self.turn_ended(stop_reason, error, next_queued),
                 EngineOutput::Usage {
                     used_tokens,
                     context_size,
                     turn_cost_usd,
-                } => self.usage(used_tokens, context_size, turn_cost_usd),
+                    tokens,
+                } => {
+                    self.tally(|tally| {
+                        tally.usage(used_tokens, context_size, turn_cost_usd, tokens);
+                    });
+                    self.usage(used_tokens, context_size, turn_cost_usd)
+                }
                 EngineOutput::Permission(request) => {
                     self.opened();
+                    self.tally(|tally| tally.permission_requests += 1);
                     self.permission(request)
                 }
                 EngineOutput::HostTool(call) => self.host_tool(call),
@@ -674,13 +685,36 @@ impl Pump {
             log::warn!("saving {}'s session: {error}", self.thread_id);
         }
         self.opened();
+        let now = crate::time::unix_ms();
+        self.tally(|tally| match &event {
+            AgentEvent::MessageChunk {
+                role: crate::engines::MessageRole::Agent,
+                ..
+            } => tally.spoke(now),
+            AgentEvent::ToolCall { id, role, .. } => tally.tool(id, role, now),
+            _ => tally.start(now),
+        });
         self.save(event);
     }
 
     /// Saved, so after a reload the thread still says how its turn ended.
-    fn turn_ended(&self, end: HostEvent, next_queued: bool) {
-        self.save(end);
-        self.ended(next_queued);
+    fn turn_ended(
+        &self,
+        stop_reason: crate::model::StopReason,
+        error: Option<String>,
+        next_queued: bool,
+    ) {
+        self.save(HostEvent::TurnEnd {
+            stop_reason: stop_reason.clone(),
+            error,
+        });
+        self.ended(next_queued, Some(stop_reason));
+    }
+
+    fn tally(&self, change: impl FnOnce(&mut TurnTally)) {
+        if let Ok(mut turn) = self.turn.lock() {
+            change(&mut turn.tally);
+        }
     }
 
     fn save(&self, event: impl Into<TranscriptEvent>) {
@@ -714,7 +748,7 @@ impl Pump {
     fn gone(&self) {
         let open = self.turn.lock().is_ok_and(|turn| turn.open);
         if open {
-            self.ended(false);
+            self.ended(false, None);
         } else {
             self.approvals.cancel_for_engine(self.engine);
         }
@@ -722,16 +756,36 @@ impl Pump {
 
     /// The engine stopped waiting on anything: its turn is over, or it is gone. Its open
     /// requests go either way; the end is reported only while it is the thread's current engine.
-    fn ended(&self, queued: bool) {
-        let interrupted = match self.turn.lock() {
+    /// `stop_reason` is `None` when the engine went away mid-turn.
+    fn ended(&self, queued: bool, stop_reason: Option<crate::model::StopReason>) {
+        let (interrupted, tally) = match self.turn.lock() {
             Ok(mut turn) => {
                 turn.open = false;
-                std::mem::take(&mut turn.interrupted)
+                (
+                    std::mem::take(&mut turn.interrupted),
+                    std::mem::take(&mut turn.tally),
+                )
             }
-            Err(_) => false,
+            Err(_) => (false, TurnTally::default()),
         };
         self.approvals.cancel_for_engine(self.engine);
-        if is_current(&self.current, &self.thread_id, self.engine) {
+        let current = is_current(&self.current, &self.thread_id, self.engine);
+        let ending = TurnEnding {
+            stop_reason,
+            // An engine shut down on purpose was stopped by whoever shut it down.
+            interrupted: interrupted || !current,
+            queued,
+        };
+        if let Some(turn) = crate::usage_log::turn_record(
+            &self.store,
+            &self.thread_id,
+            tally,
+            ending,
+            crate::time::unix_ms(),
+        ) {
+            crate::usage_log::record(&self.store, UsageEvent::TurnEnded(Box::new(turn)));
+        }
+        if current {
             let _ = self.ended.send(TurnEnd {
                 thread_id: self.thread_id.clone(),
                 engine: self.engine,

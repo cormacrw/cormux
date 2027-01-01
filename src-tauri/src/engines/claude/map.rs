@@ -140,24 +140,34 @@ fn tool_call(id: &str, name: &str, input: &Value, parent_id: Option<&str>) -> Ag
     }
 }
 
+/// What a turn's `result` says it used.
+pub struct ResultUsage {
+    pub used_tokens: u64,
+    pub context_size: u64,
+    /// The process's running cost; see [`turn_cost`].
+    pub process_cost_usd: Option<f64>,
+    pub tokens: Option<crate::engines::TurnTokens>,
+}
+
 /// A turn's token count and context size, and its process's running cost, from its `result`.
-pub fn usage_from_result(event: &Event) -> Option<(u64, u64, Option<f64>)> {
+pub fn usage_from_result(event: &Event) -> Option<ResultUsage> {
     let Event::Result {
         used_tokens,
         context_size,
         cost_usd,
+        tokens,
         ..
     } = event
     else {
         return None;
     };
-    let used = (*used_tokens)?;
-    Some((
-        used,
+    Some(ResultUsage {
+        used_tokens: (*used_tokens)?,
         // 0 is "not reported": an unknown window shouldn't read as a full context.
-        context_size.unwrap_or(0),
-        *cost_usd,
-    ))
+        context_size: context_size.unwrap_or(0),
+        process_cost_usd: *cost_usd,
+        tokens: *tokens,
+    })
 }
 
 /// Claude reports cost as a running total for its process, which starts over when a session is
@@ -340,11 +350,11 @@ mod tests {
             used_tokens,
             context_size,
             cost_usd: None,
+            tokens: None,
         };
-        assert_eq!(usage_from_result(&result(None, Some(200_000))), None);
-        assert_eq!(
-            usage_from_result(&result(Some(120), None)),
-            Some((120, 0, None))
-        );
+        assert!(usage_from_result(&result(None, Some(200_000))).is_none());
+        let usage = usage_from_result(&result(Some(120), None)).unwrap();
+        assert_eq!((usage.used_tokens, usage.context_size), (120, 0));
+        assert_eq!(usage.process_cost_usd, None);
     }
 }

@@ -38,7 +38,7 @@ use super::prompt::Prompt;
 use super::rpc::{Framing, Incoming, Rpc};
 use super::{
     EngineCommand, EngineHandle, EngineOutput, Engines, HostToolsConfig, LaunchConfig, Launching,
-    PermissionAnswer, PermissionRequest,
+    PermissionAnswer, PermissionRequest, TurnTokens,
 };
 use crate::error::{Error, Result};
 use crate::model::StopReason;
@@ -92,6 +92,7 @@ impl Engines for AntigravityEngines {
                 waiting: HashMap::new(),
                 speaking: None,
                 usage: None,
+                spent: None,
             };
             let (commands, received) = mpsc::unbounded_channel();
             tokio::spawn(session.run(received));
@@ -236,6 +237,8 @@ struct Session {
     /// The message or thought the last chunk belonged to.
     speaking: Option<String>,
     usage: Option<(u64, u64)>,
+    /// What this turn's prompts said they spent, when Antigravity says.
+    spent: Option<TurnTokens>,
 }
 
 type Answered = mpsc::UnboundedSender<(String, PermissionAnswer)>;
@@ -398,6 +401,9 @@ impl Session {
     /// turn's, whichever prompt it was.
     fn prompt_answered(&mut self, id: u64, result: &std::result::Result<Value, String>) {
         self.prompts.remove(&id);
+        if let Some(spent) = result.as_ref().ok().and_then(map::spent) {
+            self.spent.get_or_insert_default().add(spent);
+        }
         let (reason, error) = map::turn_end(result);
         if reason != StopReason::EndTurn && self.failed.is_none() {
             self.failed = Some((reason, error));
@@ -407,11 +413,13 @@ impl Session {
         }
         self.speaking = None;
         self.waiting.clear();
+        let tokens = self.spent.take();
         if let Some((used_tokens, context_size)) = self.usage.take() {
             let _ = self.output.send(EngineOutput::Usage {
                 used_tokens,
                 context_size,
                 turn_cost_usd: None,
+                tokens,
             });
         }
         let (stop_reason, error) = self.failed.take().unwrap_or((StopReason::EndTurn, None));

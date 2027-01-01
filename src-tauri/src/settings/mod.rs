@@ -45,8 +45,6 @@ settings! {
     reduce_motion: bool,
     /// Approve every tool request without asking. Questions still wait for the user.
     run_everything: bool,
-    /// The experimental References panel, and the tool that pins links to it.
-    experimental_references: bool,
     notify_approvals: bool,
     notify_review_finished: bool,
     default_engine: EngineKind,
@@ -106,7 +104,6 @@ impl Default for Settings {
         Self {
             reduce_motion: false,
             run_everything: false,
-            experimental_references: false,
             notify_approvals: true,
             notify_review_finished: true,
             default_engine: EngineKind::Claude,
@@ -483,7 +480,6 @@ mod tests {
         let settings = Settings {
             reduce_motion: true,
             run_everything: true,
-            experimental_references: true,
             notify_approvals: false,
             notify_review_finished: false,
             default_engine: EngineKind::Claude,

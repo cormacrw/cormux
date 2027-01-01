@@ -48,13 +48,24 @@ struct ChartBlockView: View {
         }
     }
 
+    /// The square of a series' colour, beside its name.
+    private func swatch(_ series: Int) -> some View {
+        RoundedRectangle(cornerRadius: 2)
+            .fill(ChartPalette.color(series))
+            .frame(width: 8, height: 8)
+    }
+
+    /// A series' value at a label, or zero where it has none.
+    private func valueText(_ row: ChartSpec.Series, at index: Int) -> some View {
+        Text((row.values.indices.contains(index) ? row.values[index] : 0).formatted())
+            .monospacedDigit()
+    }
+
     private var legend: some View {
         FlowLayout(spacing: 12, lineSpacing: 6) {
             ForEach(Array(spec.series.enumerated()), id: \.offset) { index, row in
                 HStack(spacing: 6) {
-                    RoundedRectangle(cornerRadius: 2)
-                        .fill(ChartPalette.color(index))
-                        .frame(width: 8, height: 8)
+                    swatch(index)
                     Text(row.name)
                         .font(.caption)
                         .foregroundStyle(theme.secondary)
@@ -135,15 +146,12 @@ struct ChartBlockView: View {
                 .font(.caption.weight(.semibold))
             ForEach(Array(spec.series.enumerated()), id: \.offset) { series, row in
                 HStack(spacing: 6) {
-                    RoundedRectangle(cornerRadius: 2)
-                        .fill(ChartPalette.color(series))
-                        .frame(width: 8, height: 8)
+                    swatch(series)
                     if !row.name.isEmpty {
                         Text(row.name).foregroundStyle(theme.secondary)
                     }
                     Spacer(minLength: 12)
-                    Text((row.values.indices.contains(index) ? row.values[index] : 0).formatted())
-                        .monospacedDigit()
+                    valueText(row, at: index)
                 }
                 .font(.caption)
             }
@@ -173,8 +181,7 @@ struct ChartBlockView: View {
                     GridRow {
                         Text(label)
                         ForEach(Array(spec.series.enumerated()), id: \.offset) { _, row in
-                            Text((row.values.indices.contains(index) ? row.values[index] : 0).formatted())
-                                .monospacedDigit()
+                            valueText(row, at: index)
                         }
                     }
                 }

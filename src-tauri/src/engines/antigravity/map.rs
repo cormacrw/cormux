@@ -3,6 +3,7 @@
 
 use serde_json::Value;
 
+use crate::engines::TurnTokens;
 use crate::engines::events::{
     AgentEvent, EditVerb, PlanStep, PlanStepStatus, ToolCallStatus, ToolRole,
 };
@@ -204,6 +205,19 @@ pub fn usage(update: &Value) -> Option<(u64, u64)> {
         used,
         update.get("size").and_then(Value::as_u64).unwrap_or(0),
     ))
+}
+
+/// What a `session/prompt` answer says the prompt spent, in ACP's optional `usage`.
+pub fn spent(result: &Value) -> Option<TurnTokens> {
+    let usage = result.get("usage")?.as_object()?;
+    let count = |key: &str| usage.get(key).and_then(Value::as_u64).unwrap_or(0);
+    Some(TurnTokens {
+        input: count("inputTokens"),
+        output: count("outputTokens"),
+        cache_read: count("cachedReadTokens"),
+        cache_write: count("cachedWriteTokens"),
+        reasoning: count("thoughtTokens"),
+    })
 }
 
 /// How a `session/prompt` answer says its turn ended.

@@ -105,8 +105,26 @@ pub async fn execute(state: &AppState, input: &TeardownInput) -> Result<()> {
         return Err(error);
     }
 
+    let created_at_ms = state
+        .store
+        .workspace_by_id(&input.workspace_id)
+        .ok()
+        .flatten()
+        .map(|workspace| workspace.created_at_ms);
     state.workspaces.archive(&input.workspace_id).await?;
     state.forget_workspace(&input.workspace_id).await;
+    crate::usage_log::record(
+        &state.store,
+        crate::usage_log::UsageEvent::WorkspaceDeleted {
+            workspace_id: input.workspace_id.clone(),
+            repo: state.store.repo(&record.repo_id).ok().map(|repo| repo.name),
+            workspace_kind: record.kind.as_str().to_string(),
+            thread_ids,
+            age_ms: created_at_ms
+                .and_then(|created| u64::try_from(crate::time::unix_ms() - created).ok()),
+            branch_deleted: input.delete_branch,
+        },
+    );
 
     state.out.changed();
 

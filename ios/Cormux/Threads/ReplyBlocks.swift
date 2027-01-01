@@ -31,11 +31,9 @@ enum ReplyBlock: Equatable {
 
     /// A paragraph that is all `$$…$$`.
     static func displayMath(paragraph: String) -> String? {
-        let whole = paragraph as NSString
-        guard let match = displayMath.firstMatch(in: paragraph, range: NSRange(location: 0, length: whole.length)) else {
+        guard let tex = displayMath.firstCapture(in: paragraph)?.trimmingCharacters(in: .whitespacesAndNewlines) else {
             return nil
         }
-        let tex = whole.substring(with: match.range(at: 1)).trimmingCharacters(in: .whitespacesAndNewlines)
         return tex.isEmpty ? nil : tex
     }
 }
@@ -110,7 +108,7 @@ struct DiffBlock: Equatable {
     private static let target = try! NSRegularExpression(pattern: #"^\+\+\+ (?:b/)?(.+)$"#, options: [.anchorsMatchLines])
 
     static func kind(of text: String) -> Line.Kind {
-        if meta.firstMatch(in: text, range: NSRange(location: 0, length: (text as NSString).length)) != nil { return .meta }
+        if meta.firstMatch(in: text) != nil { return .meta }
         if text.hasPrefix("@@") { return .hunk }
         if text.hasPrefix("+") { return .add }
         if text.hasPrefix("-") { return .del }
@@ -121,9 +119,7 @@ struct DiffBlock: Equatable {
         let trimmed = code.hasSuffix("\n") ? String(code.dropLast()) : code
         let lines = trimmed.split(separator: "\n", omittingEmptySubsequences: false)
             .map { Line(kind: kind(of: String($0)), text: String($0)) }
-        let whole = code as NSString
-        let path = target.firstMatch(in: code, range: NSRange(location: 0, length: whole.length))
-            .map { whole.substring(with: $0.range(at: 1)).trimmingCharacters(in: .whitespaces) }
+        let path = target.firstCapture(in: code)?.trimmingCharacters(in: .whitespaces)
         return DiffBlock(
             path: path.flatMap { $0.isEmpty || $0 == "/dev/null" ? nil : $0 },
             added: lines.filter { $0.kind == .add }.count,
@@ -156,7 +152,7 @@ struct RunSummary: Equatable {
             passed > 0 ? "\(passed) passed" : "",
             failed > 0 ? "\(failed) failed" : "",
             skipped > 0 ? "\(skipped) skipped" : "",
-            errors > 0 ? "\(errors) \(errors == 1 ? "error" : "errors")" : "",
+            errors > 0 ? StepText.plural(errors, "error") : "",
         ].filter { !$0.isEmpty }
         return parts.isEmpty ? "No tests ran" : parts.joined(separator: ", ")
     }
@@ -180,13 +176,8 @@ struct RunSummary: Equatable {
         regex(#"^test (\S+) \.\.\. FAILED$"#),
     ]
 
-    private static func first(_ regex: NSRegularExpression, in line: String) -> NSTextCheckingResult? {
-        regex.firstMatch(in: line, range: NSRange(location: 0, length: (line as NSString).length))
-    }
-
     private static func count(_ regex: NSRegularExpression, in line: String) -> Int {
-        guard let match = first(regex, in: line) else { return 0 }
-        return Int((line as NSString).substring(with: match.range(at: 1))) ?? 0
+        regex.firstCapture(in: line).flatMap { Int($0) } ?? 0
     }
 
     /// Nil when the output isn't a run any of them would recognise.
@@ -198,20 +189,19 @@ struct RunSummary: Equatable {
         )
         for sub in plain.split(separator: "\n", omittingEmptySubsequences: false) {
             let line = String(sub)
-            if first(vitest, in: line) != nil || first(cargo, in: line) != nil
-                || first(pytest, in: line) != nil || first(playwright, in: line) != nil {
+            if vitest.firstMatch(in: line) != nil || cargo.firstMatch(in: line) != nil
+                || pytest.firstMatch(in: line) != nil || playwright.firstMatch(in: line) != nil {
                 summary.passed += count(passedCount, in: line)
                 summary.failed += count(failedCount, in: line)
                 summary.skipped += count(skippedCount, in: line)
                 found = true
             }
-            if first(rustError, in: line) != nil || first(tsError, in: line) != nil {
+            if rustError.firstMatch(in: line) != nil || tsError.firstMatch(in: line) != nil {
                 summary.errors += 1
                 found = true
             }
             for pattern in failureLines {
-                guard let match = first(pattern, in: line) else { continue }
-                let name = (line as NSString).substring(with: match.range(at: 1)).trimmingCharacters(in: .whitespaces)
+                guard let name = pattern.firstCapture(in: line)?.trimmingCharacters(in: .whitespaces) else { continue }
                 if name.isEmpty || summary.failures.contains(name) { continue }
                 if summary.failures.count < maxFailures { summary.failures.append(name) }
                 break
