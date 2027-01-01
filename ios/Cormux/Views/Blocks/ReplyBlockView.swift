@@ -14,6 +14,7 @@ struct ReplyBlockView: View {
         case .run(let run): RunSummaryView(run: run)
         case .math(let tex): WebBlockView(kind: .math, source: tex)
         case .tasks(let drafts): TaskDraftsView(drafts: drafts)
+        case .htmlPreview(let source): HtmlPreviewView(source: source)
         }
     }
 }
@@ -159,7 +160,7 @@ struct WebBlockView: View {
         }
     }
 
-    private static func css(_ color: UIColor) -> String {
+    static func css(_ color: UIColor) -> String {
         var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
         color.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
         func byte(_ value: CGFloat) -> Int { Int((min(max(value, 0), 1) * 255).rounded()) }

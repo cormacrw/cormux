@@ -54,9 +54,9 @@ The skill pairs with whatever skill or workflow you already use to draft and cre
 
 ## Live HTML in the thread
 
-For quick iteration on a small component or layout, an agent can put HTML, CSS and JavaScript in a fenced `html-preview` block, and the thread runs it in place: a fragment or a whole document, sized to its content, with a **Code** button to read the source. Ask for a change and the next reply carries a new preview. An ordinary `html` fence is still shown as code.
+For quick iteration on a small component or layout, an agent can put HTML, CSS and JavaScript in a fenced `html-preview` block, and the thread runs it in place, sized to its content. A fragment sits right in the reply, in its type and colours; a whole document is drawn on white with a thin edge. Hover a preview for **Copy code** and **Show code**; on the iPhone app, long-press it. Ask for a change and the next reply carries a new preview. An ordinary `html` fence is still shown as code.
 
-The preview runs in a sandboxed frame with no origin, served by the core on a scheme of its own, so it can't reach the app, its files or other previews. It can load resources over https (a CDN stylesheet, fonts, images) but nothing over plain http, including `localhost`. Agents are told about the block when their session starts.
+The preview runs sandboxed with no origin, served on a scheme of its own (by the core on the Mac, by the web view itself on iPhone), so it can't reach the app, its files or other previews. It can load resources over https (a CDN stylesheet, fonts, images) but nothing over plain http, including `localhost`. Agents are told about the block when their session starts.
 
 ## Screenshots and recordings in the thread
 
