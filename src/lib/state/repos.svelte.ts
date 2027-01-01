@@ -1,11 +1,13 @@
 // Indexes built inside $derived are replaced whole, never mutated, so plain Map and Set are right.
 /* eslint-disable svelte/prefer-svelte-reactivity */
+import { convertFileSrc } from '@tauri-apps/api/core'
 import type {
   RepoCommittedSetup,
   RepoGitRuntime,
   RepoRecord,
   RepoRemovalBlock,
   RepoRunCommand,
+  RepoThumbnail,
 } from '$lib/ipc/bindings'
 import { commands } from '$lib/ipc'
 import { onChange, onSnapshot } from '$lib/core/sync'
@@ -32,6 +34,9 @@ export class ReposStore {
   /** Why Remove would be refused now, by repo id; the core's own words. */
   removalBlockById = $state.raw<Record<string, string>>({})
 
+  /** A loadable URL for each repo's thumbnail, by repo id; repos without one are missing. */
+  thumbnailUrlById = $state.raw<Record<string, string>>({})
+
   /** `snapshot` replaces the commands and removal blocks; without it they stay as they are. */
   hydrate(
     items: RepoRecord[],
@@ -39,6 +44,7 @@ export class ReposStore {
       runCommands: RepoRunCommand[]
       committedSetups: RepoCommittedSetup[]
       removalBlocks: RepoRemovalBlock[]
+      thumbnails: RepoThumbnail[]
     },
   ) {
     this.items = reuseRows(this.items, items)
@@ -52,6 +58,12 @@ export class ReposStore {
       this.removalBlockById = Object.fromEntries(
         snapshot.removalBlocks.map((row) => [row.repoId, row.reason]),
       )
+      this.thumbnailUrlById = Object.fromEntries(
+        snapshot.thumbnails.map((row) => [
+          row.repoId,
+          convertFileSrc(row.path),
+        ]),
+      )
     }
     // After the first, the core says when the counts move (`repoGit`).
     if (!this.gitRead) {
@@ -62,6 +74,11 @@ export class ReposStore {
 
   getById(id: string) {
     return this.byId.get(id)
+  }
+
+  /** Where the repo's thumbnail loads from; null for one shown as its letter badge. */
+  thumbnailUrl(id: string | null | undefined): string | null {
+    return (id && this.thumbnailUrlById[id]) || null
   }
 
   /** The repo's default branch, as the core resolved it; '' for a repo that isn't registered. */
@@ -91,6 +108,7 @@ onSnapshot((snapshot) =>
     runCommands: snapshot.repoRunCommands,
     committedSetups: snapshot.repoCommittedSetups,
     removalBlocks: snapshot.repoRemovalBlocks,
+    thumbnails: snapshot.repoThumbnails,
   }),
 )
 onChange((change) => {

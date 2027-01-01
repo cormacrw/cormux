@@ -17,6 +17,8 @@ export function pluginHandlers(
       if (typeof args.value === 'string') document.title = args.value
       return null
     },
+    // The native file picker: what the scenario says was picked, else cancelled.
+    'plugin:dialog|open': () => runtime.scenario.pickedFile ?? null,
     'plugin:opener|open_url': (args) => {
       runtime.controls.opened.push(String(args.url))
       return null

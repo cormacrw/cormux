@@ -19,6 +19,7 @@
   } from '$lib/workspace/worktree-actions'
   import Pencil from '@lucide/svelte/icons/pencil'
   import OpenInEditorButton from './OpenInEditorButton.svelte'
+  import RepoBadge from '$lib/components/repo/RepoBadge.svelte'
 
   let {
     workspace,
@@ -102,7 +103,12 @@
         branch={workspace.branch}
       />
       {#if repo?.name}
-        <p class="truncate text-xs text-muted-foreground">{repo.name}</p>
+        <p
+          class="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground"
+        >
+          <RepoBadge repoId={repo.id} name={repo.name} size={14} />
+          <span class="truncate">{repo.name}</span>
+        </p>
       {/if}
       <EarlierThreadsPicker workspaceId={workspace.id} />
       {#if cost != null}

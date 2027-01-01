@@ -21,6 +21,7 @@ type ThreadListItem = {
   /** The workspace id, or the scratch id for a read-only scratch. */
   id: string
   title: string
+  repoId: string | null
   repoName: string | null
   branch: string | null
   urgency: ThreadUrgency
@@ -56,6 +57,7 @@ class ThreadList {
       return {
         id: workspace.id,
         title: workspace.name,
+        repoId: workspace.repoId,
         repoName: repos.getById(workspace.repoId)?.name || null,
         branch: workspace.branch,
         urgency: attention.needsYou(workspace.id)
@@ -71,6 +73,7 @@ class ThreadList {
     const legacy = scratches.items.map((scratch) => ({
       id: scratch.id,
       title: scratch.title,
+      repoId: scratch.repoId,
       repoName: repos.getById(scratch.repoId)?.name ?? scratch.repoId,
       branch: null,
       urgency: 'quiet' as const,

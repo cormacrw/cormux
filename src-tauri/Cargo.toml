@@ -42,6 +42,8 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "rus
 axum = { version = "0.8", features = ["ws"] }
 qrcode = { version = "0.15.0", default-features = false }
 tokio-util = { version = "0.7.20", features = ["io"] }
+# Already in the tree through tauri; these decode the formats a project thumbnail may be picked in.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 
 [dev-dependencies]
 futures-util = "0.3.34"

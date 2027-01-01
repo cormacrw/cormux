@@ -128,7 +128,7 @@ struct NewThreadView: View {
             }
         } label: {
             HStack(spacing: 6) {
-                if let repo = chosenRepo { RepoBadge(name: repo.name, size: 18) }
+                if let repo = chosenRepo { RepoBadge(name: repo.name, thumbnail: repo.thumbnail, size: 18) }
                 Text(chosenRepo?.name ?? "Repo")
                 Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
             }

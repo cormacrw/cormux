@@ -37,6 +37,7 @@
   } from '$lib/thread/conversation-motion'
   import { startThread } from '$lib/workspace/start-thread'
   import Folder from '@lucide/svelte/icons/folder'
+  import RepoBadge from '$lib/components/repo/RepoBadge.svelte'
 
   let repoId = $state('')
   let repoOpen = $state(false)
@@ -253,12 +254,17 @@
         )})"
         data-od-id="new-thread-repo"
       >
-        <Folder class="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
+        {#if repo}
+          <RepoBadge repoId={repo.id} name={repo.name} size={14} />
+        {:else}
+          <Folder class="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
+        {/if}
         <span class="truncate">{repo?.name ?? 'Pick a repository'}</span>
       </Select.Trigger>
       <Select.Content>
         {#each repos.items as row (row.id)}
           <Select.Item value={row.id} label={row.name}>
+            <RepoBadge repoId={row.id} name={row.name} size={14} />
             {row.name}
           </Select.Item>
         {/each}

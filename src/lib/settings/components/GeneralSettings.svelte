@@ -13,6 +13,7 @@
   import { workspaces } from '$lib/state/workspaces.svelte'
   import { Alert, AlertDescription } from '$lib/components/ui/alert'
   import type { SendAndNext } from '$lib/ipc/bindings'
+  import RepoBadge from '$lib/components/repo/RepoBadge.svelte'
 
   let reloadingEnv = $state(false)
   // Follows the saved setting, and holds edits until they're committed.
@@ -72,13 +73,23 @@
             class="w-[180px]"
             data-od-id="settings-default-repo"
           >
-            <span class="truncate">{defaultRepoName}</span>
+            <span class="flex min-w-0 items-center gap-1.5">
+              {#if defaultRepoName}
+                <RepoBadge
+                  repoId={defaultRepoId}
+                  name={defaultRepoName}
+                  size={14}
+                />
+              {/if}
+              <span class="truncate">{defaultRepoName}</span>
+            </span>
           </Select.Trigger>
           <Select.Content>
             {#each repos.items as repo (repo.id)}
-              <Select.Item value={repo.id} label={repo.name}
-                >{repo.name}</Select.Item
-              >
+              <Select.Item value={repo.id} label={repo.name}>
+                <RepoBadge repoId={repo.id} name={repo.name} size={14} />
+                {repo.name}
+              </Select.Item>
             {/each}
           </Select.Content>
         </Select.Root>
