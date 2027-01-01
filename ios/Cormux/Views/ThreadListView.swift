@@ -48,11 +48,7 @@ struct ThreadListView: View {
             .sheet(item: $denying) { target in
                 DenySheet(target: target)
             }
-            .alert("That didn’t go through", isPresented: .constant(failure != nil), presenting: failure) { _ in
-                Button("OK") { failure = nil }
-            } message: { text in
-                Text(text)
-            }
+            .failureAlert($failure)
     }
 
     @ToolbarContentBuilder
@@ -78,7 +74,7 @@ struct ThreadListView: View {
         if let home = client.home?.excluding(client.deleting).matching(query) {
             // Ticks so a snooze that runs out while the list is up brings its thread back.
             TimelineView(.periodic(from: .now, by: 30)) { context in
-                list(home, nowMs: context.date.timeIntervalSince1970 * 1000)
+                list(home, nowMs: context.date.epochMs)
             }
         } else if client.link == .connecting || client.link == .connected {
             ProgressView()
@@ -139,21 +135,7 @@ struct ThreadListView: View {
                         }
                     }
                 } header: {
-                    Button {
-                        withAnimation(.snappy) { workingOpen.toggle() }
-                    } label: {
-                        HStack(spacing: 6) {
-                            sectionTitle("Working", count: working.count)
-                            Spacer()
-                            Image(systemName: "chevron.down")
-                                .font(.subheadline.weight(.bold))
-                                .rotationEffect(.degrees(workingOpen ? 0 : -90))
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Working, \(working.count)")
-                    .accessibilityValue(workingOpen ? "Expanded" : "Collapsed")
+                    collapsibleTitle("Working", count: working.count, open: $workingOpen)
                 }
             }
             if !snoozed.isEmpty {
@@ -164,21 +146,7 @@ struct ThreadListView: View {
                         }
                     }
                 } header: {
-                    Button {
-                        withAnimation(.snappy) { snoozedOpen.toggle() }
-                    } label: {
-                        HStack(spacing: 6) {
-                            sectionTitle("Snoozed", count: snoozed.count)
-                            Spacer()
-                            Image(systemName: "chevron.down")
-                                .font(.subheadline.weight(.bold))
-                                .rotationEffect(.degrees(snoozedOpen ? 0 : -90))
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Snoozed, \(snoozed.count)")
-                    .accessibilityValue(snoozedOpen ? "Expanded" : "Collapsed")
+                    collapsibleTitle("Snoozed", count: snoozed.count, open: $snoozedOpen)
                 }
             }
         }
@@ -201,6 +169,25 @@ struct ThreadListView: View {
         }
         .textCase(nil)
         .accessibilityElement(children: .combine)
+    }
+
+    /// The header of a section that folds away when tapped.
+    private func collapsibleTitle(_ title: String, count: Int, open: Binding<Bool>) -> some View {
+        Button {
+            withAnimation(.snappy) { open.wrappedValue.toggle() }
+        } label: {
+            HStack(spacing: 6) {
+                sectionTitle(title, count: count)
+                Spacer()
+                Image(systemName: "chevron.down")
+                    .font(.subheadline.weight(.bold))
+                    .rotationEffect(.degrees(open.wrappedValue ? 0 : -90))
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(title), \(count)")
+        .accessibilityValue(open.wrappedValue ? "Expanded" : "Collapsed")
     }
 
     private func row(_ thread: ThreadSummary, snoozedUntilMs: Double? = nil) -> some View {
@@ -290,14 +277,7 @@ struct ThreadListView: View {
 
     private func approve(_ row: ApprovalRow) {
         Task {
-            guard await Biometrics.confirm("Approve what the agent wants to run") else { return }
-            do {
-                _ = try await client.approve(row.id)
-                Haptics.approved()
-            } catch {
-                Haptics.failed()
-                failure = error.localizedDescription
-            }
+            if let problem = await client.approveAfterConfirming(row.id) { failure = problem }
         }
     }
 }

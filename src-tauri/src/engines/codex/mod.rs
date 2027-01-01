@@ -47,7 +47,7 @@ use super::prompt::Prompt;
 use super::rpc::{Framing, Incoming, Rpc};
 use super::{
     EngineCommand, EngineHandle, EngineOutput, Engines, HostToolsConfig, LaunchConfig, Launching,
-    PermissionAnswer, PermissionRequest, ask_host,
+    PermissionAnswer, PermissionRequest, TurnTokens, ask_host,
 };
 use crate::error::{Error, Result};
 use crate::model::StopReason;
@@ -314,6 +314,9 @@ struct Session {
     /// The message or thought the last chunk belonged to.
     speaking: Option<String>,
     usage: Option<(u64, u64)>,
+    /// The session's running token total before the turn's first model call, and after its
+    /// latest; see `map::spent`.
+    spent: Option<(TurnTokens, TurnTokens)>,
 }
 
 /// Where the loop's own tasks report back: the user's answers, and the host's tool results.
@@ -349,6 +352,7 @@ impl Session {
             streamed: HashSet::new(),
             speaking: None,
             usage: None,
+            spent: None,
         }
     }
 
@@ -579,7 +583,13 @@ impl Session {
                 self.chunk(MessageRole::Thought, &speaker, text("delta"));
             }
             "turn/plan/updated" => self.say(map::plan(params)),
-            "thread/tokenUsage/updated" => self.usage = map::usage(params).or(self.usage),
+            "thread/tokenUsage/updated" => {
+                self.usage = map::usage(params).or(self.usage);
+                if let Some((before, total)) = map::spent(params) {
+                    let from = self.spent.map_or(before, |(from, _)| from);
+                    self.spent = Some((from, total));
+                }
+            }
             "turn/completed" => {
                 let turn = params.get("turn").cloned().unwrap_or(Value::Null);
                 self.turn_completed(&turn).await?;
@@ -610,11 +620,13 @@ impl Session {
         self.items.clear();
         // Codex stopped waiting on them, and the host drops their cards with the turn.
         self.waiting.clear();
+        let tokens = self.spent.take().map(|(from, to)| to.since(from));
         if let Some((used_tokens, context_size)) = self.usage.take() {
             let _ = self.output.send(EngineOutput::Usage {
                 used_tokens,
                 context_size,
                 turn_cost_usd: None,
+                tokens,
             });
         }
         let (stop_reason, error) = map::turn_end(turn);

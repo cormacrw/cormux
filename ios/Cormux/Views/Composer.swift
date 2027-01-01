@@ -32,6 +32,43 @@ struct ComposerPhoto: Identifiable, Equatable {
     }
 }
 
+extension View {
+    /// Reads each photo picked into `photos`, then empties the picker for the next pick.
+    func loadsPhotos(from picks: Binding<[PhotosPickerItem]>, into photos: Binding<[ComposerPhoto]>) -> some View {
+        onChange(of: picks.wrappedValue) { _, items in
+            guard !items.isEmpty else { return }
+            Task {
+                var loaded = photos.wrappedValue
+                for item in items {
+                    if let photo = await ComposerPhoto.load(item, index: loaded.count) { loaded.append(photo) }
+                }
+                photos.wrappedValue = loaded
+                picks.wrappedValue = []
+            }
+        }
+    }
+}
+
+/// The round arrow that sends what is in a message field.
+struct SendButton: View {
+    let label: String
+    let enabled: Bool
+    let action: () -> Void
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "arrow.up")
+                .font(.body.weight(.bold))
+                .foregroundStyle(enabled ? Color.white : theme.secondary)
+                .frame(width: 36, height: 36)
+                .background(enabled ? AnyShapeStyle(theme.fill) : AnyShapeStyle(.quaternary), in: Circle())
+        }
+        .disabled(!enabled)
+        .accessibilityLabel(label)
+    }
+}
+
 /// The strip of picked photos above a message field.
 struct PhotoStrip: View {
     @Binding var photos: [ComposerPhoto]
@@ -171,17 +208,7 @@ struct Composer: View {
                             }
                             .accessibilityLabel("Stop the agent")
                         } else {
-                            Button {
-                                send()
-                            } label: {
-                                Image(systemName: "arrow.up")
-                                    .font(.body.weight(.bold))
-                                    .foregroundStyle(canSend ? Color.white : theme.secondary)
-                                    .frame(width: 36, height: 36)
-                                    .background(canSend ? AnyShapeStyle(theme.fill) : AnyShapeStyle(.quaternary), in: Circle())
-                            }
-                            .disabled(!canSend)
-                            .accessibilityLabel("Send")
+                            SendButton(label: "Send", enabled: canSend, action: send)
                         }
                     }
                 }
@@ -202,20 +229,8 @@ struct Composer: View {
                 draft = ""
             }
         }
-        .onChange(of: picks) { _, items in
-            guard !items.isEmpty else { return }
-            Task {
-                var loaded = photos
-                for item in items {
-                    if let photo = await ComposerPhoto.load(item, index: loaded.count) { loaded.append(photo) }
-                }
-                photos = loaded
-                picks = []
-            }
-        }
-        .alert("Couldn’t send", isPresented: .constant(failure != nil), presenting: failure) { _ in
-            Button("OK") { failure = nil }
-        } message: { Text($0) }
+        .loadsPhotos(from: $picks, into: $photos)
+        .failureAlert($failure, title: "Couldn’t send")
     }
 
     private func send() {

@@ -4,8 +4,8 @@
 
 A **References** panel docked beside the conversation holds what a thread's work is tied to, so it stays one click away instead of scrolling past in the prose:
 
-- **Threads**: the thread that started this one, and the threads this one's agent started. Always on.
-- **Links**: the things the agent pinned (a pull request, an issue, a ticket, a doc). Behind the experimental flag below.
+- **Threads**: the thread that started this one, and the threads this one's agent started.
+- **Links**: the things the agent pinned (a pull request, an issue, a ticket, a doc).
 
 ## Threads
 
@@ -18,13 +18,6 @@ A thread an agent starts with `create_thread` shows in two places only: the side
 - The sidebar doesn't nest a started thread under its starter.
 
 The rows come from `threadLinks` (`src/lib/thread/thread-links.ts`), off `startedByThreadId` and `parentThreadId` in the snapshot's threads.
-
-## Experimental flag
-
-For links only. Off by default. **Settings › Experimental › References** turns it on, stored as the `experimentalReferences` setting.
-
-- Off: the panel lists no links, Claude sessions start with `mcp__cormux__attach_entity` in `--disallowedTools` and without the prompt sentence about it, and a call that still arrives is refused. Entities already saved are kept.
-- The panel follows the switch at once. The tool and prompt are fixed when a session starts, so an agent already running keeps what it started with until its next session.
 
 ## The tool
 
@@ -46,4 +39,4 @@ Entities live in `thread_entities` (migration 022), are deleted with their threa
 ## Not yet
 
 - No way to remove an entity, from the panel or by the agent.
-- No panel on narrow windows, and no toggle to hide it.
+- No panel on narrow windows.

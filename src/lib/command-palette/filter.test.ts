@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   filterCommands,
   groupFilteredCommands,
+  idleCommandGroups,
   matchedReference,
 } from './filter'
 import type { PaletteCommand } from './types'
@@ -91,6 +92,51 @@ describe('groupFilteredCommands', () => {
       'Actions',
       'Workspaces',
       'App',
+    ])
+  })
+})
+
+describe('idleCommandGroups', () => {
+  it('lists only recent threads, latest first, then core actions', () => {
+    const commands: PaletteCommand[] = [
+      {
+        id: 'settings',
+        group: 'Actions',
+        label: 'Open settings',
+        core: true,
+        run: () => {},
+      },
+      {
+        id: 'motion',
+        group: 'Actions',
+        label: 'Enable reduced motion',
+        run: () => {},
+      },
+      {
+        id: 'older',
+        group: 'Workspaces',
+        label: 'Open Older',
+        recentRank: 1,
+        run: () => {},
+      },
+      { id: 'quiet', group: 'Workspaces', label: 'Open Quiet', run: () => {} },
+      {
+        id: 'latest',
+        group: 'Workspaces',
+        label: 'Open Latest',
+        recentRank: 0,
+        run: () => {},
+      },
+      { id: 'run', group: 'App', label: 'Run app in Latest', run: () => {} },
+    ]
+    expect(
+      idleCommandGroups(commands).map(({ group, items }) => [
+        group,
+        items.map((c) => c.id),
+      ]),
+    ).toEqual([
+      ['Recent threads', ['latest', 'older']],
+      ['Actions', ['settings']],
     ])
   })
 })

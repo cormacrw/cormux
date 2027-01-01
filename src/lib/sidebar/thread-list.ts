@@ -38,10 +38,18 @@ export function latestThread<T extends { id: string; workspace: unknown }>(
   items: T[],
   currentId: string | null,
 ): T | null {
-  return (
-    items.find((item) => item.workspace != null && item.id !== currentId) ??
-    null
-  )
+  return recentThreads(items, currentId, 1)[0] ?? null
+}
+
+/** The `count` threads ⌘U would go to in turn: the latest first, by the same rules. */
+export function recentThreads<T extends { id: string; workspace: unknown }>(
+  items: T[],
+  currentId: string | null,
+  count: number,
+): T[] {
+  return items
+    .filter((item) => item.workspace != null && item.id !== currentId)
+    .slice(0, count)
 }
 
 export type SendAndNextMode = 'newestUnread' | 'oldest'
