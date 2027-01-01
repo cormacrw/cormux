@@ -165,7 +165,7 @@ pub fn run() {
                     log::warn!("shell env load failed: {error}");
                 }
             });
-            state.process.remove_stale_logs();
+            state.process.remove_stale_logs_later();
             let focus = app.handle().clone();
             workspace_git::start(&state, move || focus.state::<WindowActivity>().is_focused());
             github::start(&state);

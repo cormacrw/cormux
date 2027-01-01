@@ -181,7 +181,7 @@ fn stream_pty(
     tauri::async_runtime::spawn(async move {
         // From the start, so reopening the Output tab shows what already ran.
         let mut cursor = 0;
-        let activity = process.activity();
+        let activity = process.activity(&workspace_id);
         let mut sub = sub;
         'feed: while !sub.is_stopped() {
             // Armed first, so a line landing just after the read still wakes this loop.
