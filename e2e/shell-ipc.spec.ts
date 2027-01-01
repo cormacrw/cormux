@@ -59,3 +59,36 @@ test('a change made in the window fetches the snapshot once', async ({
     expect(await calls(page, 'get_snapshot')).toBe(before + 1)
   }
 })
+
+test('the first snapshot is read before the app mounts, after the listener is up', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const order: string[] = []
+    Object.assign(window, { ipcOrder: order })
+    let internals: { invoke: (cmd: string, args?: unknown) => unknown }
+    Object.defineProperty(window, '__TAURI_INTERNALS__', {
+      configurable: true,
+      get: () => internals,
+      set(value: typeof internals) {
+        const invoke = value.invoke
+        value.invoke = (cmd, args) => {
+          const event = (args as { event?: string } | undefined)?.event
+          const mounted = document.getElementById('app')!.childElementCount > 0
+          if (cmd === 'get_snapshot' || event === 'state-changed')
+            order.push(`${event ?? cmd}${mounted ? ' (mounted)' : ''}`)
+          return invoke(cmd, args)
+        }
+        internals = value
+      },
+    })
+  })
+  await page.goto('/')
+  await expect(
+    page.getByRole('button', { name: /^OAuth login,/ }),
+  ).toBeVisible()
+  const order = await page.evaluate(
+    () => (window as unknown as { ipcOrder: string[] }).ipcOrder,
+  )
+  expect(order.slice(0, 2)).toEqual(['state-changed', 'get_snapshot'])
+})

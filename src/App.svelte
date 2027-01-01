@@ -12,7 +12,7 @@
   import { bindNativeMenu } from '$lib/components/shell/menu'
   import { handleGlobalKeydown } from '$lib/components/shell/global-shortcuts'
   import { installOverlayFailsafe } from '$lib/overlay-failsafe'
-  import { listenForStateChanges, refreshSnapshot } from '$lib/core/sync'
+  import { startSync, stopSync } from '$lib/core/sync'
   import { nav, navigate } from '$lib/core/nav.svelte'
   import {
     NEW_THREAD,
@@ -52,9 +52,22 @@
       else stops.push(stop)
     }
 
+    const win = getCurrentWindow()
+    // Independent of each other and of the snapshot, so they register together, at once.
+    for (const binding of [
+      bindNativeMenu(),
+      bindFeedbackEvents(),
+      installSupervision(win),
+      installPrRefresh(win),
+    ]) {
+      binding.then(keep, (error: unknown) =>
+        console.warn('Could not bind a listener', error),
+      )
+    }
+
     void (async () => {
       try {
-        await refreshSnapshot()
+        await startSync().ready
       } catch (error) {
         console.warn('snapshot unavailable, using empty stores', error)
       }
@@ -68,7 +81,6 @@
       ]).then(() =>
         requestAnimationFrame(() =>
           requestAnimationFrame(() => {
-            const win = getCurrentWindow()
             void win
               .show()
               .then(() => win.setFocus())
@@ -82,18 +94,12 @@
       const idle = window.requestIdleCallback?.bind(window)
       if (idle) idle(preloadLazyViews, { timeout: 3000 })
       else window.setTimeout(preloadLazyViews, 1000)
-
-      const win = getCurrentWindow()
-      keep(await bindNativeMenu())
-      keep(await bindFeedbackEvents())
-      keep(await installSupervision(win))
-      keep(await installPrRefresh(win))
-      keep(await listenForStateChanges())
     })()
 
     return () => {
       disposed = true
       for (const stop of stops) stop()
+      stopSync()
     }
   })
 

@@ -107,6 +107,42 @@ const sync = createSync(fetchSnapshot)
 export const { refreshSnapshot, onSnapshot, onChange } = sync
 
 /** Listen for the core's state events; resolves to the function that stops listening. */
-export function listenForStateChanges() {
+function listenForStateChanges() {
   return events.stateChanged.listen((event) => sync.receive(event.payload))
+}
+
+type Session = {
+  /** Resolves once the first snapshot has landed; rejects if it couldn't be read. */
+  ready: Promise<void>
+  /** Resolves to the function that stops listening. */
+  listening: Promise<() => void>
+}
+
+let session: Session | null = null
+
+/**
+ * Starts listening for state events, then reads the first snapshot. boot.ts calls it before
+ * the app's code has even loaded, so the read overlaps that; the app's own call gets the same
+ * session. Listening first means no change can land between the read and the listener.
+ */
+export function startSync(): Session {
+  if (!session) {
+    const listening = listenForStateChanges()
+    const ready = listening
+      .catch((error: unknown) =>
+        console.warn('state events unavailable', error),
+      )
+      .then(() => refreshSnapshot())
+    // Whoever awaits `ready` sees a failure; this keeps one nobody awaits yet from being unhandled.
+    ready.catch(() => {})
+    session = { ready, listening }
+  }
+  return session
+}
+
+/** Stops listening; the next `startSync` starts over (after a hot reload, say). */
+export function stopSync() {
+  const stopping = session
+  session = null
+  void stopping?.listening.then((stop) => stop()).catch(() => {})
 }
