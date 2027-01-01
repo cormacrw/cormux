@@ -1,0 +1,137 @@
+<!doctype html>
+<!--
+  Source for the DMG installer window background (background.png / background.tiff).
+  Re-render with `node scripts/render-dmg-background.mjs` after editing.
+
+  The page is exactly the DMG window (660 x 400 points). The icon positions must match
+  bundle.macOS.dmg in tauri.conf.json: Cormux at (180, 170), Applications at (480, 170),
+  both as icon centres.
+
+-->
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        width: 660px;
+        height: 400px;
+        overflow: hidden;
+      }
+      svg {
+        display: block;
+      }
+      .hand {
+        font-family: 'Bradley Hand', 'Noteworthy', cursive;
+        font-weight: bold;
+      }
+    </style>
+  </head>
+  <body>
+    <svg
+      width="660"
+      height="400"
+      viewBox="0 0 660 400"
+      xmlns="http://www.w3.org/2000/svg"
+    >
+      <defs>
+        <linearGradient id="page" x1="0" y1="0" x2="0.35" y2="1">
+          <stop offset="0" stop-color="#FFE985" />
+          <stop offset="0.55" stop-color="#FFDC55" />
+          <stop offset="1" stop-color="#FFCC33" />
+        </linearGradient>
+        <radialGradient id="glow" cx="0.5" cy="0.42" r="0.62">
+          <stop offset="0" stop-color="#FFF6C8" stop-opacity="0.75" />
+          <stop offset="1" stop-color="#FFF6C8" stop-opacity="0" />
+        </radialGradient>
+
+        <!-- Paper grain. -->
+        <filter id="grain" x="0" y="0" width="100%" height="100%">
+          <feTurbulence
+            type="fractalNoise"
+            baseFrequency="0.9"
+            numOctaves="3"
+            seed="4"
+          />
+          <feColorMatrix
+            values="0 0 0 0 0.45
+                    0 0 0 0 0.3
+                    0 0 0 0 0
+                    0 0 0 0.09 0"
+          />
+        </filter>
+
+        <!-- Wobbles strokes so they read as marker on paper, not vector lines. -->
+        <filter id="marker" x="-10%" y="-30%" width="120%" height="160%">
+          <feTurbulence
+            type="fractalNoise"
+            baseFrequency="0.045"
+            numOctaves="2"
+            seed="7"
+            result="n"
+          />
+          <feDisplacementMap in="SourceGraphic" in2="n" scale="3.2" />
+        </filter>
+        <filter id="soft" x="-10%" y="-40%" width="120%" height="180%">
+          <feGaussianBlur stdDeviation="1.2" />
+        </filter>
+      </defs>
+
+      <rect width="660" height="400" fill="url(#page)" />
+      <rect width="660" height="400" fill="url(#glow)" />
+      <rect width="660" height="400" filter="url(#grain)" />
+
+      <!--
+        Soft pills behind Finder's icon labels (centred ~79pt below each icon centre).
+        Finder draws the labels black in light mode and white in dark mode, and this image
+        can't change with the theme, so the pills just deepen the yellow a little to give
+        white labels some footing without looking heavy in light mode.
+      -->
+      <g fill="#7A5200" opacity="0.26" filter="url(#soft)">
+        <rect x="121" y="238" width="118" height="26" rx="13" />
+        <rect x="413" y="238" width="134" height="26" rx="13" />
+      </g>
+
+      <!-- The hand-drawn arrow: a dashed marker shaft and a solid, slightly uneven head. -->
+      <g
+        filter="url(#marker)"
+        fill="none"
+        stroke="#3A2600"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        stroke-width="4.5"
+      >
+        <path
+          d="M 262 178 C 292 128, 360 118, 398 154"
+          stroke-dasharray="11 9"
+        />
+        <path d="M 379 149 L 406 163 L 402 133" />
+      </g>
+
+      <text
+        class="hand"
+        x="330"
+        y="104"
+        font-size="21"
+        fill="#3A2600"
+        text-anchor="middle"
+        transform="rotate(-4 330 104)"
+      >
+        drag me over!
+      </text>
+
+      <text
+        class="hand"
+        x="330"
+        y="360"
+        font-size="15"
+        fill="#6B4A00"
+        text-anchor="middle"
+        opacity="0.85"
+      >
+        Drop Cormux in Applications, then open it from there
+      </text>
+    </svg>
+  </body>
+</html>

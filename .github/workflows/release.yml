@@ -142,6 +142,9 @@ jobs:
         env:
           APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          # Tauri skips the Finder script that lays out the DMG window (yellow background,
+          # icon positions) whenever CI=true, which would ship a plain white window.
+          TAURI_BUNDLER_DMG_IGNORE_CI: 'true'
         with:
           args: --target universal-apple-darwin
 
