@@ -1,3 +1,5 @@
+import { groupBy } from '$lib/group-by'
+
 /**
  * Attention: the workspace needs you, by the core's rule (`attention.needsYou`). Quiet: it's
  * working, or it's a read-only leftover there's nothing to do with.
@@ -27,13 +29,9 @@ export function nestThreadList<
   T extends { id: string; parentId: string | null },
 >(items: T[]): (T & { nested: boolean })[] {
   const ids = new Set(items.map((item) => item.id))
-  const children = new Map<string, T[]>()
-  for (const item of items) {
-    if (item.parentId == null || !ids.has(item.parentId)) continue
-    const list = children.get(item.parentId)
-    if (list) list.push(item)
-    else children.set(item.parentId, [item])
-  }
+  const children = groupBy(items, (item) =>
+    item.parentId != null && ids.has(item.parentId) ? item.parentId : null,
+  )
   const nested: (T & { nested: boolean })[] = []
   for (const item of items) {
     if (item.parentId != null && ids.has(item.parentId)) continue
