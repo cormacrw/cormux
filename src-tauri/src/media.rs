@@ -237,6 +237,28 @@ pub fn image_data_url(path: &Path) -> Option<String> {
     ))
 }
 
+/// The image at `path`, decoded as the format its bytes say it is. `None` for anything else.
+pub fn decode_image(path: &Path) -> Option<image::DynamicImage> {
+    let format = image::ImageFormat::from_mime_type(sniff_image(path)?.mime)?;
+    let bytes = std::fs::read(path).ok()?;
+    image::load_from_memory_with_format(&bytes, format).ok()
+}
+
+/// The middle square of `picture`, at most `size` on a side, as PNG bytes.
+pub fn square_png(picture: &image::DynamicImage, size: u32) -> crate::error::Result<Vec<u8>> {
+    let (width, height) = (picture.width(), picture.height());
+    let side = width.min(height);
+    let mut square = picture.crop_imm((width - side) / 2, (height - side) / 2, side, side);
+    if side > size {
+        square = square.resize_exact(size, size, image::imageops::FilterType::Lanczos3);
+    }
+    let mut png = Vec::new();
+    square
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .map_err(|error| crate::error::Error::Workspace(error.to_string()))?;
+    Ok(png)
+}
+
 pub fn format_of(name: &str) -> Option<MediaFormat> {
     let extension = std::path::Path::new(name)
         .extension()?

@@ -20,6 +20,7 @@ mod media;
 mod menu;
 mod menu_bar;
 mod merge_cleanup;
+mod message_media;
 mod metrics;
 mod model;
 mod naming;

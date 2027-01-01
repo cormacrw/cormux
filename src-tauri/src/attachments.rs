@@ -11,6 +11,7 @@ use specta::Type;
 
 use crate::engines::prompt::{Prompt, PromptImage};
 use crate::error::{Error, Result};
+use crate::message_media::MessageMedia;
 
 /// What starts the line naming a message's attachments where the thread shows it. The browser
 /// harness gets it as `ATTACHED_LINE_PREFIX`.
@@ -73,20 +74,44 @@ fn file_for(dir: &Path, attachment: &PromptAttachment) -> Result<PathBuf> {
     Ok(path)
 }
 
+/// A message with its attachments read.
+#[derive(Debug)]
+pub struct BuiltMessage {
+    /// What the engine gets.
+    pub prompt: Prompt,
+    /// The text the conversation shows, with every attachment named after it.
+    pub shown: String,
+    /// The attached images and recordings, kept in `media_dir` for the thread to show.
+    pub media: Vec<MessageMedia>,
+}
+
 /// The prompt for the engine, and the message the conversation shows. Every attachment is
 /// listed by path so the agent can open it; images small enough are also shown to the model.
+/// Images and recordings are copied into `media_dir` with a thumbnail, so the message shows
+/// them after the files they came from are gone.
 pub fn build_prompt(
     dir: &Path,
+    media_dir: &Path,
     text: &str,
     attachments: &[PromptAttachment],
-) -> Result<(Prompt, String)> {
+) -> Result<BuiltMessage> {
     if attachments.is_empty() {
-        return Ok((text.to_string().into(), text.to_string()));
+        return Ok(BuiltMessage {
+            prompt: text.to_string().into(),
+            shown: text.to_string(),
+            media: Vec::new(),
+        });
     }
     let mut paths = Vec::new();
     let mut images = Vec::new();
+    let mut media = Vec::new();
     for attachment in attachments {
         let path = file_for(dir, attachment)?;
+        media.extend(crate::message_media::store(
+            media_dir,
+            &path,
+            &attachment.name,
+        ));
         if let Some(format) = crate::media::sniff_image(&path)
             && std::fs::metadata(&path)
                 .is_ok_and(|meta| meta.len() <= crate::media::INLINE_IMAGE_LIMIT)
@@ -115,13 +140,14 @@ pub fn build_prompt(
             format!("{text}\n\n{ATTACHED_LINE_PREFIX}{names}"),
         )
     };
-    Ok((
-        Prompt {
+    Ok(BuiltMessage {
+        prompt: Prompt {
             text: engine_text,
             images,
         },
         shown,
-    ))
+        media,
+    })
 }
 
 /// A thumbnail for an image attached by path, for the composer: one the model is shown inline.
@@ -181,8 +207,17 @@ mod tests {
                 data_base64: None,
             },
         ];
-        let (prompt, shown) = build_prompt(root, "Fix the layout", &attachments).unwrap();
+        let media_dir = root.join("media");
+        let BuiltMessage {
+            prompt,
+            shown,
+            media,
+        } = build_prompt(root, &media_dir, "Fix the layout", &attachments).unwrap();
         assert_eq!(shown, "Fix the layout\n\nAttached: shot.png, notes.txt");
+        // Only the image is kept for the thread to show; the notes are only named.
+        assert_eq!(media.len(), 1);
+        assert_eq!(media[0].name, "shot.png");
+        assert!(Path::new(&media[0].path).starts_with(&media_dir));
         assert_eq!(prompt.images.len(), 1);
         assert_eq!(prompt.images[0].media_type, "image/png");
         assert_eq!(prompt.images[0].data_base64, STANDARD.encode(PNG));
@@ -199,7 +234,7 @@ mod tests {
             path: Some(root.join("gone.txt").display().to_string()),
             data_base64: None,
         };
-        assert!(build_prompt(root, "", &[missing]).is_err());
+        assert!(build_prompt(root, &media_dir, "", &[missing]).is_err());
     }
 
     /// Bug: attachments went to the model as images by their extension alone, so JPEG data
@@ -212,7 +247,15 @@ mod tests {
             path: None,
             data_base64: Some(STANDARD.encode([0xFF, 0xD8, 0xFF, 0xE0])),
         };
-        let (prompt, _) = build_prompt(dir.path(), "Look", &[jpeg_as_png]).unwrap();
+        let built = build_prompt(
+            dir.path(),
+            &dir.path().join("media"),
+            "Look",
+            &[jpeg_as_png],
+        )
+        .unwrap();
+        let prompt = built.prompt;
+        assert!(built.media.is_empty());
         assert!(prompt.images.is_empty());
         assert!(prompt.text.ends_with("/x.png"));
     }

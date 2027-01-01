@@ -1,5 +1,6 @@
 import type {
   AgentQuestion,
+  MessageMedia,
   PlanStepStatus,
   TimelineStep,
   ToolCallStatus,
@@ -52,6 +53,8 @@ export type TimelineItem =
       atMs: number
       /** Sent mid-turn, and the agent hasn't read it yet: it takes it in at its next step. */
       queued?: true
+      /** The images and recordings sent with it, drawn as thumbnails. */
+      media?: MessageMedia[]
     }
   | {
       /** The timers and watches that went off for the thread, which its next turn starts on. */

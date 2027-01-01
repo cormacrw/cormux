@@ -84,17 +84,17 @@ pub async fn start_workspace(
     };
 
     // Read before anything is recorded, so an attachment that can't be read starts nothing.
-    let (prompt, shown) = if input.attachments.is_empty() {
-        (None, goal.clone())
+    let (prompt, shown, media) = if input.attachments.is_empty() {
+        (None, goal.clone(), Vec::new())
     } else {
-        let folder = state.data_dir.attachments();
+        let (folder, media_dir) = (state.data_dir.attachments(), state.data_dir.media());
         let (text, attachments) = (goal.clone(), input.attachments.clone());
-        let (prompt, shown) = tokio::task::spawn_blocking(move || {
-            crate::attachments::build_prompt(&folder, &text, &attachments)
+        let built = tokio::task::spawn_blocking(move || {
+            crate::attachments::build_prompt(&folder, &media_dir, &text, &attachments)
         })
         .await
         .map_err(|error| Error::Workspace(error.to_string()))??;
-        (Some(prompt), shown)
+        (Some(built.prompt), built.shown, built.media)
     };
 
     let branch = match input.branch.trim() {
@@ -136,7 +136,7 @@ pub async fn start_workspace(
             }
             state
                 .transcript
-                .record_user_message(&created.thread_id, &shown)
+                .record_user_message_with(&created.thread_id, &shown, media.clone())
                 .map(drop)
         },
     )

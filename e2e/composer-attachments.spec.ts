@@ -86,11 +86,12 @@ test('composer: paste and drop files, remove one, and send them with the message
   expect(sent.attachments[0]!.dataBase64).toBe(PNG_BASE64)
   expect(sent.attachments[1]!.dataBase64).toBe(btoa('hello'))
 
-  // The conversation shows what was attached.
+  // The conversation shows what was attached: the image as a thumbnail, the file by name.
   await expect(
-    page.getByText(
-      /Why is this layout broken\?\s+Attached: pasted-.*\.png, notes\.txt/,
-    ),
+    page.getByText(/Why is this layout broken\?\s+Attached: notes\.txt$/),
   ).toBeVisible()
+  await expect(
+    page.locator('[data-od-id="message-media"] button'),
+  ).toHaveAttribute('title', /^pasted-.*\.png$/)
   expect(errors).toEqual([])
 })
