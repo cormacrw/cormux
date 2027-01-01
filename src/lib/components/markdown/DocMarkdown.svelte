@@ -6,8 +6,7 @@
 </script>
 
 <script lang="ts">
-  import { onDestroy } from 'svelte'
-  import { CopyFeedback } from '$lib/primitives/copy-feedback.svelte'
+  import { copyFeedback } from '$lib/primitives/copy-feedback.svelte'
   import {
     addCopyButtons,
     copyClicked,
@@ -19,7 +18,7 @@
   let { text }: { text: string } = $props()
 
   const html = $derived(documents.rich(text))
-  const clipboard = new CopyFeedback()
+  const clipboard = copyFeedback()
   let root: HTMLDivElement | undefined = $state()
 
   $effect(() => {
@@ -31,8 +30,6 @@
     const copied = clipboard.copied
     if (root) showCopied(root, copied)
   })
-
-  onDestroy(() => clipboard.dispose())
 
   function handleClick(event: MouseEvent) {
     if (!copyClicked(event, clipboard)) openClickedLink(event)

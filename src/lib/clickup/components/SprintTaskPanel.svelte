@@ -1,7 +1,6 @@
 <script lang="ts">
   import { setTaskPoints } from '$lib/clickup/actions'
-  import { onDestroy } from 'svelte'
-  import { CopyFeedback } from '$lib/primitives/copy-feedback.svelte'
+  import { copyFeedback } from '$lib/primitives/copy-feedback.svelte'
   import { Button } from '$lib/components/ui/button'
   import DocMarkdown from '$lib/components/markdown/DocMarkdown.svelte'
   import { POINT_PRESETS, statusLabel, taskRef } from '$lib/clickup/board'
@@ -23,9 +22,8 @@
   const detail = $derived(task ? clickup.details[task.id] : undefined)
   const ref = $derived(task ? taskRef(task) : '')
 
-  const clipboard = new CopyFeedback()
+  const clipboard = copyFeedback()
   const copied = $derived(clipboard.copied === ref)
-  onDestroy(() => clipboard.dispose())
 
   let titleEl: HTMLHeadingElement | undefined = $state()
 
