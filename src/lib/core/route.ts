@@ -43,6 +43,7 @@ export type Route =
       field?: RepoField
     }
   | { view: 'sprint' }
+  | { view: 'usage' }
   | { view: 'repo'; repoId: string }
 
 export type View = Route['view']
@@ -57,6 +58,7 @@ const PAGE_TITLES: Record<Exclude<View, Subject>, string> = {
   newThread: 'New thread',
   settings: 'Settings',
   sprint: 'Sprint',
+  usage: 'Usage',
 }
 
 /**

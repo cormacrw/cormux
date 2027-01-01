@@ -18,6 +18,7 @@
   import { flip } from 'svelte/animate'
   import { fade, fly, slide } from 'svelte/transition'
   import ChevronRight from '@lucide/svelte/icons/chevron-right'
+  import ChartColumn from '@lucide/svelte/icons/chart-column'
   import Cpu from '@lucide/svelte/icons/cpu'
   import Kanban from '@lucide/svelte/icons/square-kanban'
   import Sparkle from '@lucide/svelte/icons/sparkle'
@@ -161,6 +162,17 @@
         {/if}
       </Button>
     {/if}
+
+    <Button
+      variant="ghost"
+      class="h-[30px] w-full justify-start gap-2 px-2 text-sm font-normal text-muted-foreground hover:text-foreground aria-[current=page]:bg-sidebar-accent aria-[current=page]:text-sidebar-foreground"
+      aria-current={nav.view === 'usage' ? 'page' : undefined}
+      data-od-id="nav-usage"
+      onclick={() => navigate({ view: 'usage' })}
+    >
+      <ChartColumn class="size-4 shrink-0 opacity-80" aria-hidden="true" />
+      <span class="flex-1 text-left">Usage</span>
+    </Button>
   </div>
 
   <ScrollArea.Root class="sidebar-scroll -mx-2 min-h-0 flex-1 px-2">

@@ -93,6 +93,13 @@ export function buildPaletteCommands(
         ] satisfies PaletteCommand[])
       : []),
     {
+      id: 'action-usage',
+      group: 'Actions',
+      label: 'Go to usage',
+      icon: 'usage',
+      run: () => navigate({ view: 'usage' }),
+    },
+    {
       id: 'action-settings',
       group: 'Actions',
       label: 'Open settings',

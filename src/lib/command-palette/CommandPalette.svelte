@@ -18,6 +18,7 @@
   import GitBranch from '@lucide/svelte/icons/git-branch'
   import Kanban from '@lucide/svelte/icons/square-kanban'
   import MessageSquare from '@lucide/svelte/icons/message-square'
+  import ChartColumn from '@lucide/svelte/icons/chart-column'
   import Play from '@lucide/svelte/icons/play'
   import RotateCw from '@lucide/svelte/icons/rotate-cw'
   import Search from '@lucide/svelte/icons/search'
@@ -35,6 +36,7 @@
     sprint: Kanban,
     stop: Square,
     thread: MessageSquare,
+    usage: ChartColumn,
     workspace: GitBranch,
   }
 
