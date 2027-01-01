@@ -2,7 +2,7 @@ import { isAgentWorking, workspaceStatusLine } from '$lib/state/activity'
 import type { Thread } from '$lib/state/threads.svelte'
 import type { Workspace } from '$lib/state/workspaces.svelte'
 
-/** Another thread tied to the open one by `create_thread`, as the References panel lists it. */
+/** Another thread tied to the open one by `create_thread`, as the Related threads card lists it. */
 export type ThreadLink = {
   threadId: string
   workspaceId: string
@@ -11,6 +11,8 @@ export type ThreadLink = {
   direction: 'starter' | 'started'
   /** How the two are tied, in words. */
   relation: string
+  /** Started with `sub_thread`, so it reports back here. The card doesn't spell it out. */
+  subThread: boolean
   status: string
   /** `attention` is stuck on an approval; `failed` never got set up. */
   tone: 'quiet' | 'working' | 'attention' | 'failed'
@@ -31,6 +33,7 @@ export function threadLinks(thread: Thread, lookup: Lookup): ThreadLink[] {
     other: Thread | undefined,
     direction: ThreadLink['direction'],
     relation: string,
+    subThread = false,
   ): ThreadLink[] => {
     const workspace = other && lookup.workspace(other.workspaceId)
     if (!other || !workspace || workspace.lifecycle === 'tearingDown') return []
@@ -43,6 +46,7 @@ export function threadLinks(thread: Thread, lookup: Lookup): ThreadLink[] {
         title: workspace.name,
         direction,
         relation,
+        subThread,
         // Otherwise the thread's own word for it, which the dot's tone is read from too.
         status: line.failed || waiting ? line.text : other.activity,
         tone: line.failed
@@ -60,16 +64,14 @@ export function threadLinks(thread: Thread, lookup: Lookup): ThreadLink[] {
     : undefined
   return [
     ...link(starter, 'starter', 'Started this thread'),
-    ...lookup
-      .startedBy(thread.id)
-      .flatMap((started) =>
-        link(
-          started,
-          'started',
-          started.parentThreadId === thread.id
-            ? 'Sub-thread'
-            : 'Started from here',
-        ),
-      ),
+    ...lookup.startedBy(thread.id).flatMap((started) => {
+      const sub = started.parentThreadId === thread.id
+      return link(
+        started,
+        'started',
+        sub ? 'Sub-thread' : 'Started from here',
+        sub,
+      )
+    }),
   ]
 }
