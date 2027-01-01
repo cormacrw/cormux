@@ -12,7 +12,7 @@ test('the composer gets focus back after the usual actions', async ({
 
   // Picking a model returns to the prompt, not the picker's button.
   await page.getByRole('button', { name: /^Model:/ }).click()
-  await page.getByRole('menuitemradio', { name: 'Opus' }).click()
+  await page.getByRole('menuitemradio', { name: 'Opus 5.6' }).click()
   await expect(composer).toBeFocused()
 
   // Back from a slide-out.

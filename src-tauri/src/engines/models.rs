@@ -65,9 +65,12 @@ impl EngineOptions {
 
 /// Claude Code's newest model of each family, strongest first, by the full id `--model` takes
 /// so the label's version is the one that runs. Bump both when a family gets a new version.
-const CLAUDE_MODELS: [(&str, &str, &str); 4] = [
+/// Opus 5.5 stays listed beside Opus 5.6 while the two are trialled; a family alias reads as
+/// the first entry that has it, so `opus` is still 5.6.
+const CLAUDE_MODELS: [(&str, &str, &str); 5] = [
     ("fable", "claude-fable-5-2", "Fable 5.2"),
     ("opus", "claude-opus-5-6", "Opus 5.6"),
+    ("opus", "claude-opus-5-5", "Opus 5.5"),
     ("sonnet", "claude-sonnet-5-5", "Sonnet 5.5"),
     ("haiku", "claude-haiku-5-5", "Haiku 5.5"),
 ];
@@ -158,6 +161,10 @@ mod tests {
         assert_eq!(
             claude.model(Some("claude-opus-5-6")).as_deref(),
             Some("claude-opus-5-6")
+        );
+        assert_eq!(
+            claude.model(Some("claude-opus-5-5")).as_deref(),
+            Some("claude-opus-5-5")
         );
         assert_eq!(
             claude.model(Some("claude-opus-4")).as_deref(),
