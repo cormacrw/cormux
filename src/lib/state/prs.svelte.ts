@@ -1,7 +1,7 @@
 import type { PrChecksState, PrReviewState } from '$lib/ipc/bindings'
 import type { PrRow } from '$lib/ipc/bindings'
 import { onSnapshot } from '$lib/core/sync'
-import { prForBranch } from './pr-lookup'
+import { prByFullName, prForBranch } from './pr-lookup'
 import { reuseRows } from './reuse-rows'
 
 export type { PrChecksState, PrReviewState }
@@ -37,9 +37,7 @@ export class PrsStore {
   }
 
   find(repoFullName: string, num: number) {
-    return this.items.find(
-      (pr) => pr.repoFullName === repoFullName && pr.num === num,
-    )
+    return prByFullName(this.items, repoFullName, num)
   }
 }
 
