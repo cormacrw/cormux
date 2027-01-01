@@ -18,13 +18,6 @@ use crate::shell_env::SharedEnv;
 pub use diff::{DiffTarget, LiveDiffEngine, WorktreeDiff};
 pub use queue::WorktreeQueue;
 
-/// A merge stopped on these paths, waiting for the user to resolve or abort it.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct GitConflictState {
-    pub paths: Vec<String>,
-}
-
 /// A new thread waits this long at most for its base branch to fetch.
 const BASE_FETCH_TIMEOUT: Duration = Duration::from_secs(20);
 const BACKGROUND_FETCH_TIMEOUT: Duration = Duration::from_secs(120);
@@ -338,18 +331,6 @@ impl Git {
             "worktree add",
         )
         .await
-    }
-
-    /// Outside the repo's queue, like `fetch`: new threads in this repo shouldn't wait on the
-    /// network.
-    pub async fn fetch_pull_ref(&self, repo: &Path, number: u64, local_branch: &str) -> Result<()> {
-        let refspec = format!("pull/{number}/head:{local_branch}");
-        let args = ["fetch", "origin", &refspec];
-        let fetch = self.run_unlocked(Some(repo), &args);
-        let output = tokio::time::timeout(BACKGROUND_FETCH_TIMEOUT, fetch)
-            .await
-            .map_err(|_| Error::Git("fetching the pull request timed out".into()))??;
-        Self::require_success(&output, "fetch pull ref")
     }
 
     /// The folders git ignores in `checkout`, relative to it, without looking inside them:
@@ -691,7 +672,8 @@ impl Git {
     }
 
     /// Merges `base` (as [`Self::freshest_ref`] picks it) into the checked-out branch.
-    /// Stopping on conflicts is `Error::GitConflict`, with the merge left in progress.
+    /// Stopping on conflicts is `Error::GitConflict`, with the merge backed out so the worktree
+    /// is never left mid-merge.
     pub async fn merge_base(&self, worktree: &Path, base: &str) -> Result<()> {
         self.require_clean_worktree(worktree, "merge").await?;
         let rev = self.freshest_ref(worktree, base).await?;
@@ -701,29 +683,11 @@ impl Git {
         }
         let paths = self.unmerged_paths(worktree).await?;
         if !paths.is_empty() {
+            self.exec(worktree, &["merge", "--abort"], "merge --abort")
+                .await?;
             return Err(Error::GitConflict { paths });
         }
         Err(Self::fail(&output, "merge"))
-    }
-
-    /// The paths a merge in progress is stopped on; `None` once it is committed, aborted, or
-    /// has every path resolved.
-    pub async fn merge_conflict(&self, worktree: &Path) -> Result<Option<GitConflictState>> {
-        if !merging(worktree) {
-            return Ok(None);
-        }
-        let paths = self.unmerged_paths(worktree).await?;
-        Ok((!paths.is_empty()).then_some(GitConflictState { paths }))
-    }
-
-    /// With no merge in progress, as when it was finished or aborted outside Cormux, there is
-    /// nothing to abort and that is the outcome wanted.
-    pub async fn abort_merge(&self, worktree: &Path) -> Result<()> {
-        if !merging(worktree) {
-            return Ok(());
-        }
-        self.exec(worktree, &["merge", "--abort"], "merge --abort")
-            .await
     }
 
     /// Local branch tips, newest commit first. `committed` is git's relative date.
@@ -1092,12 +1056,6 @@ pub fn worktree_git_dir(worktree: &Path) -> Option<PathBuf> {
 pub fn checked_out_branch(worktree: &Path) -> Option<String> {
     let head = std::fs::read_to_string(worktree_git_dir(worktree)?.join("HEAD")).ok()?;
     parse_head(&head)
-}
-
-/// Whether a merge is in progress in the worktree, read from its `MERGE_HEAD` without spawning
-/// git.
-pub fn merging(worktree: &Path) -> bool {
-    worktree_git_dir(worktree).is_some_and(|dir| dir.join("MERGE_HEAD").is_file())
 }
 
 fn parse_head(head: &str) -> Option<String> {
@@ -1596,42 +1554,6 @@ mod tests {
         run_ok(&clone, &["git", "config", "user.email", "cormux@test"]);
         run_ok(&clone, &["git", "config", "user.name", "Cormux"]);
         (dir, clone)
-    }
-
-    /// Bug: a PR review's checkout fetched inside the repo's queue with no timeout, so a stalled
-    /// network held up every new worktree in that repo.
-    #[tokio::test]
-    async fn fetching_a_pull_request_does_not_wait_on_the_repos_queue() {
-        let git = git_with_env().await;
-        let (_origin_dir, origin) = init_repo();
-        run_ok(&origin, &["git", "update-ref", "refs/pull/7/head", "HEAD"]);
-        let (_clone_dir, clone) = clone_of(&origin);
-
-        let (release, held) = tokio::sync::oneshot::channel::<()>();
-        let (started, queued) = tokio::sync::oneshot::channel::<()>();
-        let holder = {
-            let git = git.clone();
-            let clone = clone.clone();
-            tokio::spawn(async move {
-                git.queue()
-                    .run(&clone, || async {
-                        let _ = started.send(());
-                        let _ = held.await;
-                    })
-                    .await
-            })
-        };
-        queued.await.unwrap();
-
-        let fetch = git.fetch_pull_ref(&clone, 7, "cormux/review-7");
-        tokio::time::timeout(Duration::from_secs(20), fetch)
-            .await
-            .expect("waited on the queue")
-            .unwrap();
-
-        let _ = release.send(());
-        holder.await.unwrap();
-        assert!(git.ref_exists(&clone, "cormux/review-7").await.unwrap());
     }
 
     #[tokio::test]

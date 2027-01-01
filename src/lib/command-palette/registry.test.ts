@@ -26,7 +26,6 @@ function palette(state: Partial<PaletteState>) {
         runBlock: 'No run command for this workspace.',
         runCommand: '',
       }),
-    findingsAvailable: () => false,
     needsYou: () => false,
     ...state,
   })
@@ -58,14 +57,12 @@ describe('buildPaletteCommands', () => {
           runBlock: null,
           runCommand: 'pnpm dev',
         }),
-      findingsAvailable: () => true,
     }).map((c) => c.label)
 
     expect(labels).toContain('New thread')
     expect(labels).toContain('Open Auth')
     expect(labels).toContain('Run app in Auth')
     expect(labels).toContain('Pull 2 commits from main into Auth')
-    expect(labels).toContain('Open Findings in Auth')
   })
 
   it('marks the core actions and ranks the recent workspaces', () => {
@@ -100,26 +97,13 @@ describe('buildPaletteCommands', () => {
   it("offers a workspace's retired threads, not its live one", () => {
     const labels = palette({
       threadsOf: threadsOf([
-        threadFixture({ id: 'th-old', role: 'Reviewer', retired: true }),
+        threadFixture({ id: 'th-old', role: 'Helper', retired: true }),
         threadFixture(),
       ]),
     }).map((c) => c.label)
 
-    expect(labels).toContain('Open Reviewer in Auth')
+    expect(labels).toContain('Open Helper in Auth')
     expect(labels).not.toContain('Open Lead in Auth')
-  })
-
-  it('offers Findings only where the Findings tab is on offer', () => {
-    const labels = palette({
-      workspaces: [
-        workspaceFixture(),
-        workspaceFixture({ id: 'ws-2', name: 'Billing' }),
-      ],
-      findingsAvailable: (workspace) => workspace.id === 'ws-2',
-    }).map((c) => c.label)
-
-    expect(labels).toContain('Open Findings in Billing')
-    expect(labels).not.toContain('Open Findings in Auth')
   })
 
   it("puts a workspace's PR in its meta, and offers no PR review commands", () => {
@@ -151,7 +135,7 @@ describe('buildPaletteCommands', () => {
     const doc = { ...ticket, id: 2, threadId: 'th-old', name: 'Auth spec' }
     const commands = palette({
       threadsOf: threadsOf([
-        threadFixture({ id: 'th-old', role: 'Reviewer', retired: true }),
+        threadFixture({ id: 'th-old', role: 'Helper', retired: true }),
         threadFixture({ id: 'th-1' }),
       ]),
       referencesOf: (threadId) =>
@@ -165,7 +149,7 @@ describe('buildPaletteCommands', () => {
     ).toEqual(['CU-86b2 Session timeout'])
     expect(
       commands
-        .find((c) => c.label === 'Open Reviewer in Auth')
+        .find((c) => c.label === 'Open Helper in Auth')
         ?.references?.map((r) => r.name),
     ).toEqual(['Auth spec'])
   })

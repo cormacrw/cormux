@@ -119,7 +119,7 @@ The log follows new output while you're at the bottom (within 24px). If you scro
 The log keeps the last **500 lines**; older lines are dropped from the top.
 
 ### Switching tabs
-- `Ctrl+\`` (no dialog open): go to Output, or back to the previous tab (Findings if you came from there and it still exists, otherwise the thread, scrolled to the end).
+- `Ctrl+\`` (no dialog open): go to Output, or back to the previous tab (the thread, scrolled to the end).
 - Clicking the Output tab or arrowing onto it also remembers the previous tab.
 
 ### Across the app

@@ -14,11 +14,7 @@
   import { workspaceDiff } from '$lib/changes/diff-store.svelte'
   import { threadTimeline } from '$lib/thread/timeline-store.svelte'
   import { sidebarWorkspaces } from '$lib/sidebar/thread-list-store.svelte'
-  import {
-    openWorkspace,
-    openWorkspaceFindings,
-    revealFileInWorkspace,
-  } from '$lib/nav/open'
+  import { openWorkspace, revealFileInWorkspace } from '$lib/nav/open'
   import { scene } from '$lib/background/scene.svelte'
   import type { Thread } from '$lib/state/threads.svelte'
   import type { Workspace } from '$lib/state/workspaces.svelte'
@@ -68,7 +64,6 @@
       diffFile: (path) => diffFileByPath.get(path),
       revealFile: (path, line = null) =>
         revealFileInWorkspace(workspace.id, threadId, path, line),
-      openFindings: () => openWorkspaceFindings(workspace.id, threadId),
     },
   }
   const view = $derived(threadTimeline.threadView(threadId))

@@ -1,5 +1,4 @@
 export type PaletteIcon =
-  | 'findings'
   | 'pull'
   | 'restart'
   | 'run'

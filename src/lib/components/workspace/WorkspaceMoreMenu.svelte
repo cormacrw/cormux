@@ -8,14 +8,10 @@
   import { shortcutAria, shortcutLabel } from '$lib/keyboard/shortcuts'
   import { shellDialogs, workspaceUi } from '$lib/state'
   import type { Workspace } from '$lib/state/workspaces.svelte'
-  import {
-    openWorkspaceTerminal,
-    startBranchReview,
-  } from '$lib/workspace/worktree-actions'
+  import { openWorkspaceTerminal } from '$lib/workspace/worktree-actions'
   import Ellipsis from '@lucide/svelte/icons/ellipsis'
   import GitMerge from '@lucide/svelte/icons/git-merge'
   import Play from '@lucide/svelte/icons/play'
-  import ScanSearch from '@lucide/svelte/icons/scan-search'
   import Square from '@lucide/svelte/icons/square'
   import SquareTerminal from '@lucide/svelte/icons/square-terminal'
   import Terminal from '@lucide/svelte/icons/terminal'
@@ -24,13 +20,7 @@
   let { workspace }: { workspace: Workspace } = $props()
 
   const workspaceId = $derived(workspace.id)
-  // Whether Review may start is the core's `reviewBlock`; this only hides the item where it
-  // could never apply.
-  const showReview = $derived(workspace.kind !== 'review')
-  // A review workspace's branch is Cormux's own copy of someone's PR; it never merges.
-  const showDeleteWhenMerged = $derived(
-    workspace.kind !== 'review' && workspace.ownThreadId != null,
-  )
+  const showDeleteWhenMerged = $derived(workspace.ownThreadId != null)
 
   async function setDeleteWhenMerged(on: boolean) {
     const threadId = workspace.ownThreadId
@@ -135,19 +125,6 @@
         >{shortcutLabel('openTerminal')}</DropdownMenu.Shortcut
       >
     </DropdownMenu.Item>
-    {#if showReview}
-      <DropdownMenu.Item
-        disabled={workspace.reviewBlock != null}
-        title={workspace.reviewBlock ?? undefined}
-        onclick={() => closeAndRun(() => void startBranchReview(workspaceId))}
-      >
-        <ScanSearch class="size-4" aria-hidden="true" />
-        Review changes
-        <DropdownMenu.Shortcut
-          >{shortcutLabel('reviewBranch')}</DropdownMenu.Shortcut
-        >
-      </DropdownMenu.Item>
-    {/if}
     {#if showDeleteWhenMerged}
       <DropdownMenu.Separator />
       <DropdownMenu.CheckboxItem

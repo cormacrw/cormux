@@ -54,12 +54,6 @@ const STEP_ROW: Record<TimelineStep['kind'], 'divider' | 'run'> = {
   worktreeCreated: 'divider',
   worktreeReady: 'divider',
   prOpened: 'divider',
-  prCheckedOut: 'divider',
-  reviewSubmitted: 'divider',
-  reviewFindingsUnreadable: 'divider',
-  reviewFindingsReady: 'divider',
-  findingsReceived: 'run',
-  findingsFixed: 'run',
   legacy: 'divider',
 }
 
@@ -334,11 +328,6 @@ function foldEvent(
       break
     }
     case 'step': {
-      if (event.step.kind === 'reviewFindingsReady') {
-        flushRun(run, items, state.runSeq)
-        items.push({ kind: 'findings', id: event.id, seq })
-        break
-      }
       if (!joinsRun(event.step)) {
         flushRun(run, items, state.runSeq)
         items.push({

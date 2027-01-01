@@ -1,6 +1,4 @@
 import type {
-  GitConflictState,
-  ReviewStatus,
   ScheduledRow,
   Snapshot,
   WorkspaceAppStatus,
@@ -17,7 +15,6 @@ export type WorkspaceRuntime = {
   /** The app announced an `https://` URL. */
   https: boolean
   behind: number
-  conflict: GitConflictState | null
   exitCode: number | null
 }
 
@@ -26,7 +23,6 @@ export const IDLE_RUNTIME: WorkspaceRuntime = Object.freeze({
   port: null,
   https: false,
   behind: 0,
-  conflict: null,
   exitCode: null,
 })
 
@@ -52,16 +48,10 @@ export type Workspace = {
   setupFailure: { command: string; exitCode: number } | null
   /** Why its branch can't be switched now; null when it can. */
   branchLock: string | null
-  /** Why "Review changes" can't start now; null when it can. */
-  reviewBlock: string | null
   /** Why Run can't start the app now; null when it can. */
   runBlock: string | null
   /** What Run starts here (the workspace's own command, else its repo's), as the core resolved it. */
   run: Omit<WorkspaceRunCommand, 'workspaceId'> | null
-  /** Where a review of this workspace stands; null before one starts. */
-  reviewStatus: ReviewStatus | null
-  /** The review was posted to GitHub. */
-  reviewSubmitted: boolean
   /** Its own thread, if it has one. */
   ownThreadId: string | null
   /** Its own thread is deleted once its branch's pull request is merged. */
@@ -71,13 +61,10 @@ export type Workspace = {
   runtime: WorkspaceRuntime
 }
 
-/** The snapshot's live workspaces, each with its row, review, pending approvals and runtime. */
+/** The snapshot's live workspaces, each with its row, pending approvals and runtime. */
 export function workspacesFromSnapshot(snapshot: Snapshot): Workspace[] {
   const { persisted } = snapshot
   const rows = new Map(persisted.workspaces.map((row) => [row.id, row]))
-  const reviews = new Map(
-    persisted.reviews.map((row) => [row.workspaceId, row]),
-  )
   const git = new Map(
     snapshot.workspaceGit.map((row) => [row.workspaceId, row]),
   )
@@ -94,12 +81,6 @@ export function workspacesFromSnapshot(snapshot: Snapshot): Workspace[] {
     snapshot.workspaceBranchLocks.map((lock) => [
       lock.workspaceId,
       lock.reason,
-    ]),
-  )
-  const reviewBlocks = new Map(
-    snapshot.workspaceReviewBlocks.map((block) => [
-      block.workspaceId,
-      block.reason,
     ]),
   )
   const runBlocks = new Map(
@@ -125,14 +106,12 @@ export function workspacesFromSnapshot(snapshot: Snapshot): Workspace[] {
 
   return snapshot.workspaces.map((record) => {
     const row = rows.get(record.id)
-    const review = reviews.get(record.id)
     const gitRow = git.get(record.id)
     const app = apps.get(record.id)
     const ownThreadId = ownThreads.get(record.id) ?? null
     const runtime = { ...IDLE_RUNTIME }
     if (gitRow) {
       runtime.behind = gitRow.behind
-      runtime.conflict = gitRow.conflict
     }
     if (app) {
       runtime.appStatus = app.status
@@ -149,7 +128,7 @@ export function workspacesFromSnapshot(snapshot: Snapshot): Workspace[] {
       base: record.base,
       kind: record.kind,
       lifecycle: record.status,
-      activityText: workspaceActivity(record, review),
+      activityText: workspaceActivity(record),
       pendingApprovals: pending.get(record.id) ?? 0,
       createdAtMs: row?.createdAtMs ?? null,
       summary: row?.summary ?? null,
@@ -166,11 +145,8 @@ export function workspacesFromSnapshot(snapshot: Snapshot): Workspace[] {
             }
           : null,
       branchLock: branchLocks.get(record.id) ?? null,
-      reviewBlock: reviewBlocks.get(record.id) ?? null,
       runBlock: runBlocks.get(record.id) ?? null,
       run: runs.get(record.id) ?? null,
-      reviewStatus: review?.status ?? null,
-      reviewSubmitted: review?.submitted ?? false,
       ownThreadId,
       deleteWhenMerged:
         ownThreadId != null && deletingWhenMerged.has(ownThreadId),

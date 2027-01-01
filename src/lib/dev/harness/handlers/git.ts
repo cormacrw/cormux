@@ -3,7 +3,6 @@ import { CHANGE, type HarnessRuntime } from '../runtime'
 import type { HandlerSlice, Input, Unsupported } from '../types'
 
 export const gitUnsupported = [
-  'abort_workspace_git',
   'create_workspace_branch',
   'pull_workspace',
 ] as const satisfies Unsupported

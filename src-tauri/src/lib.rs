@@ -8,7 +8,6 @@ mod entities;
 mod environment;
 mod error;
 mod feedback;
-mod findings;
 mod git;
 mod github;
 mod harness_config;
@@ -33,7 +32,6 @@ mod provisioning;
 mod quit_guard;
 mod remote;
 mod repos;
-mod review;
 mod schedule;
 mod settings;
 mod shell_env;
@@ -73,19 +71,12 @@ use window_activity::WindowActivity;
 
 /// What each owner puts back after a quit, in order: owners that read which turns were in flight
 /// go before `workspaces::restore_after_quit` ends them.
-const ON_RESTART: &[state::OnRestart] = &[
-    approvals::on_restart,
-    review::on_restart,
-    findings::on_restart,
-    workspaces::restore_after_quit,
-];
+const ON_RESTART: &[state::OnRestart] = &[approvals::on_restart, workspaces::restore_after_quit];
 
 /// The features that react to what happens in the core; the bus hands each event to them in
 /// `bus::Listener` order.
 fn start_listeners(state: &AppState) {
     feedback::start(&state.bus, &state.out, &state.store);
-    review::start(state);
-    findings::start(state);
     orchestration::start(state);
 }
 
@@ -226,12 +217,9 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engines::{AgentEvent, EngineCommand, MessageRole};
     use crate::model::ApprovalStatus;
-    use crate::model::{ThreadRole, ThreadStatus, WorkspaceKind, WorkspaceLifecycle};
+    use crate::model::{ThreadStatus, WorkspaceLifecycle};
     use crate::store::Store;
-    use crate::store::fixtures;
-    use crate::store::types::{ThreadRow, WorkspaceRow};
 
     fn restart(store: &Store) {
         for on_restart in ON_RESTART {
@@ -299,182 +287,5 @@ mod tests {
             WorkspaceLifecycle::ProvisioningFailed
         );
         assert_eq!(status("torn-empty"), WorkspaceLifecycle::Ready);
-    }
-
-    /// Bug: a quit mid branch review left it running for good, so every later Lead turn was
-    /// read as its reply.
-    #[test]
-    fn a_restart_ends_a_branch_review_whose_turn_was_in_flight() {
-        let store = Store::in_memory().unwrap();
-        store.upsert_repo(&fixtures::repo("r1")).unwrap();
-        for (workspace, kind, thread, status) in [
-            (
-                "reviewing",
-                WorkspaceKind::Lead,
-                "lead",
-                ThreadStatus::Running,
-            ),
-            (
-                "asked-again",
-                WorkspaceKind::Lead,
-                "waiting",
-                ThreadStatus::Idle,
-            ),
-            (
-                "pr",
-                WorkspaceKind::PrReview,
-                "reviewer",
-                ThreadStatus::Running,
-            ),
-        ] {
-            store
-                .insert_workspace(&WorkspaceRow {
-                    kind,
-                    ..fixtures::workspace(workspace, WorkspaceLifecycle::Running)
-                })
-                .unwrap();
-            store.seed_thread(thread, workspace, status);
-            store
-                .set_review_status(workspace, review::ReviewStatus::Running)
-                .unwrap();
-        }
-
-        restart(&store);
-
-        let review = |id: &str| store.review(id).unwrap().unwrap().status;
-        assert_eq!(review("reviewing"), None);
-        assert_eq!(review("asked-again"), Some(review::ReviewStatus::Running));
-        assert_eq!(review("pr"), Some(review::ReviewStatus::Running));
-    }
-
-    /// Bug: findings held for a thread paused at a quit stayed sent to a message that never
-    /// reached it.
-    #[test]
-    fn a_restart_reopens_findings_a_paused_thread_held() {
-        let store = Store::in_memory().unwrap();
-        let transcript = transcript::Transcript::new(store.clone());
-        store.seed_workspace("w", WorkspaceLifecycle::Paused);
-        store.seed_thread("held", "w", ThreadStatus::Paused);
-        store.seed_thread("taken", "w", ThreadStatus::Paused);
-        let found = |title: &str| findings::ReviewFinding {
-            severity: findings::FindingSeverity::Blocking,
-            title: title.into(),
-            file: None,
-            line: None,
-            explanation: String::new(),
-        };
-        findings::record_review(&store, "w", vec![found("a"), found("b")]).unwrap();
-        let ids: Vec<String> = store
-            .findings_for_workspace("w")
-            .unwrap()
-            .into_iter()
-            .map(|finding| finding.id)
-            .collect();
-        let send = |thread: &str, id: &String| {
-            let seq = transcript.record_user_message(thread, "Fix").unwrap();
-            store
-                .mark_findings_sent(std::slice::from_ref(id), thread)
-                .unwrap();
-            store
-                .set_findings_batch(
-                    thread,
-                    Some(&findings::FindingsBatch {
-                        ids: vec![id.clone()],
-                        message_seq: seq,
-                    }),
-                )
-                .unwrap();
-        };
-        transcript
-            .record_step("held", timeline::TimelineStep::AgentPaused)
-            .unwrap();
-        send("held", &ids[0]);
-        send("taken", &ids[1]);
-        transcript
-            .record_step("taken", timeline::TimelineStep::AgentPaused)
-            .unwrap();
-
-        restart(&store);
-
-        let finding = |id: &String| store.finding_by_id(id).unwrap().unwrap().status;
-        assert_eq!(finding(&ids[0]), findings::FindingStatus::Open);
-        assert!(store.findings_batch("held").unwrap().is_none());
-        assert_eq!(finding(&ids[1]), findings::FindingStatus::Sent);
-        assert!(store.findings_batch("taken").unwrap().is_some());
-    }
-
-    /// The order the app starts its listeners in is the bus's: a Lead whose branch review ends
-    /// in the same turn a child's report waits for it has its findings read before the report
-    /// starts its next turn.
-    #[tokio::test]
-    async fn the_apps_listeners_read_a_turn_before_starting_the_next() {
-        let (state, _recording, fake) = AppState::faked(paths::DataDir::new(std::env::temp_dir()));
-        state.store.upsert_repo(&fixtures::repo("r1")).unwrap();
-        for (workspace, thread, parent) in [("w1", "t1", None), ("w2", "child", Some("t1"))] {
-            state
-                .store
-                .insert_workspace(&WorkspaceRow {
-                    worktree_path: std::env::temp_dir().display().to_string(),
-                    ..fixtures::workspace(workspace, WorkspaceLifecycle::Running)
-                })
-                .unwrap();
-            state
-                .store
-                .upsert_thread(&ThreadRow {
-                    parent_thread_id: parent.map(str::to_string),
-                    ..ThreadRow::new(thread, workspace, ThreadRole::Lead, "claude")
-                        .with_status(ThreadStatus::Running)
-                })
-                .unwrap();
-        }
-        state
-            .store
-            .set_review_status("w1", review::ReviewStatus::Running)
-            .unwrap();
-        let said = |thread: &str, text: &str| {
-            state
-                .transcript
-                .append(
-                    thread,
-                    AgentEvent::MessageChunk {
-                        role: MessageRole::Agent,
-                        text: text.into(),
-                    },
-                )
-                .unwrap();
-        };
-        let mut lead = fake.engine("t1");
-        state
-            .engines
-            .ensure(&state.engines.operation("t1").await, "w1")
-            .await
-            .unwrap();
-        start_listeners(&state);
-
-        said("child", "child done");
-        turn::end_turn(&state, "child").await;
-        state.bus.settled().await;
-        said("t1", "Clean.\n\n<cormux-findings>\n[]\n</cormux-findings>");
-        turn::end_turn(&state, "t1").await;
-
-        let prompt = loop {
-            match tokio::time::timeout(std::time::Duration::from_secs(5), lead.recv()).await {
-                Ok(Some(EngineCommand::Prompt(prompt))) => break prompt.text,
-                Ok(Some(_)) => {}
-                other => panic!("no report: {other:?}"),
-            }
-        };
-        let review = state.store.review("w1").unwrap().unwrap();
-        assert_eq!(review.status, Some(review::ReviewStatus::Ready));
-        assert!(prompt.contains("child done"), "{prompt}");
-        assert_eq!(
-            state.bus.listeners(),
-            [
-                bus::Listener::Feedback,
-                bus::Listener::Review,
-                bus::Listener::Findings,
-                bus::Listener::Orchestration,
-            ]
-        );
     }
 }

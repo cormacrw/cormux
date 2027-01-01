@@ -78,7 +78,6 @@ pub async fn notify_user(state: &AppState, thread_id: &str, message: String) -> 
         body: format!("{title}: {message}"),
         workspace_id: Some(thread.workspace_id.clone()),
         thread_id: Some(thread.id.clone()),
-        opens_findings: false,
     });
     state.out.toast(ToastRaisedPayload {
         tone: ToastTone::Default,
@@ -88,7 +87,6 @@ pub async fn notify_user(state: &AppState, thread_id: &str, message: String) -> 
         ],
         workspace_id: Some(thread.workspace_id),
         thread_id: Some(thread.id),
-        opens_findings: false,
     });
     Ok(json!({ "notified": true }))
 }

@@ -1,9 +1,7 @@
 <script lang="ts">
   import ChangeCounts from '$lib/components/workspace/ChangeCounts.svelte'
-  import { Badge } from '$lib/components/ui/badge'
   import { Button } from '$lib/components/ui/button'
   import { workspaceUi } from '$lib/state'
-  import { findings } from '$lib/findings/store.svelte'
   import { workspaceDiff } from '$lib/changes/diff-store.svelte'
   import type { Workspace } from '$lib/state/workspaces.svelte'
   import { cn } from '$lib/utils'
@@ -12,18 +10,14 @@
   import { appStatusView } from '$lib/run-app/status'
   import {
     changesTabAriaLabel,
-    findingsTabAriaLabel,
     outputTabAriaLabel,
   } from '$lib/workspace/thread-tabs'
   import GitBranch from '@lucide/svelte/icons/git-branch'
-  import List from '@lucide/svelte/icons/list'
   import LoaderCircle from '@lucide/svelte/icons/loader-circle'
   import Terminal from '@lucide/svelte/icons/terminal'
 
   let { workspace }: { workspace: Workspace } = $props()
 
-  const showFindings = $derived(findings.tabAvailable(workspace))
-  const openFindings = $derived(findings.openCount(workspace.id))
   const app = $derived(appStatusView(workspace))
   const changeCountLabel = $derived(
     formatChangeCounts(workspaceDiff.uncommitted(workspace.id)),
@@ -40,32 +34,6 @@
 </script>
 
 <div class="flex items-center gap-1" data-od-id="ws-trays">
-  {#if showFindings}
-    {@const open = workspaceUi.activeTab === 'findings'}
-    <Button
-      variant="ghost"
-      size="sm"
-      class={buttonClass(open)}
-      aria-pressed={open}
-      aria-label={findingsTabAriaLabel(openFindings)}
-      id="tray-findings"
-      data-od-id="tray-findings"
-      onclick={() => workspaceUi.toggleTray('findings')}
-    >
-      <List class="size-3.5 shrink-0" aria-hidden="true" />
-      <span aria-hidden="true">Findings</span>
-      {#if openFindings > 0}
-        <Badge
-          variant="secondary"
-          class="min-w-[18px] justify-center px-1 font-mono text-[10px]"
-          aria-hidden="true"
-        >
-          {openFindings}
-        </Badge>
-      {/if}
-    </Button>
-  {/if}
-
   <Button
     variant="ghost"
     size="sm"

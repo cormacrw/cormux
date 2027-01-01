@@ -39,7 +39,7 @@ pub struct WorkspaceRecord {
 }
 
 /// What a workspace is doing that only the running app knows: how far its setup got. The webview
-/// words it, by the workspace's kind; what a review came to is the stored `review_state`.
+/// words it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(
     tag = "kind",
@@ -50,7 +50,7 @@ pub enum WorkspaceActivity {
     /// Nothing beyond its lifecycle.
     #[default]
     None,
-    /// Making the worktree and running the repo's setup (a review: checking out the PR).
+    /// Making the worktree and running the repo's setup.
     SettingUp,
     /// Setup is done and the agent is launching with its first prompt.
     StartingAgent,
@@ -334,16 +334,6 @@ impl Workspaces {
         self.update(id, |store, record| {
             store.set_workspace_branch(id, branch)?;
             record.branch = branch.to_string();
-            Ok(())
-        })
-        .await
-    }
-
-    /// The branch the workspace is compared with, when its pull request was retargeted.
-    pub async fn set_base(&self, id: &str, base: &str) -> Result<WorkspaceRecord> {
-        self.update(id, |store, record| {
-            store.set_workspace_base(id, base)?;
-            record.base = base.to_string();
             Ok(())
         })
         .await
@@ -702,13 +692,6 @@ impl Store {
         self.execute(
             "UPDATE workspaces SET branch = ?1 WHERE id = ?2",
             rusqlite::params![branch, workspace_id],
-        )
-    }
-
-    pub fn set_workspace_base(&self, workspace_id: &str, base: &str) -> Result<()> {
-        self.execute(
-            "UPDATE workspaces SET base = ?1 WHERE id = ?2",
-            rusqlite::params![base, workspace_id],
         )
     }
 

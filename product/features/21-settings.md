@@ -32,7 +32,7 @@ Description: `How new agents start and what they can do without asking.`
 | --- | --- |
 | Claude Code | Edits files directly and asks before risky steps |
 
-Used as: the pre-selected engine in the New workspace dialog, and the engine for review workspaces.
+Used as: the pre-selected engine in the New workspace dialog.
 
 **Permissions** (`settings-agent-permissions`):
 - Switch **Auto-approve read-only tools**, `File reads and AST parsing run without asking. Edits and commands still need approval.` On by default.
@@ -94,6 +94,6 @@ state.settings = {
 - Engine configuration is missing: whether each CLI is installed, its path and version, sign-in status, model choice, and extra flags.
 - Permissions are a single switch. A real permission model (per engine, per repo, allowlists of commands) needs designing.
 - No GitHub account section (sign-in, which orgs, PR filters).
-- No notifications section (desktop notifications for approvals, finished reviews).
+- No notifications section (desktop notifications for approvals).
 - No keyboard shortcut reference.
 - Worktree location should probably be editable, with a warning about existing worktrees.

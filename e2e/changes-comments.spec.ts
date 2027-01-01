@@ -149,11 +149,8 @@ test("comments go to the workspace's live thread, not a retired one on screen", 
   await setScenario(page, { retiredThread: true })
   await page.goto('/')
   await page.getByRole('button', { name: /Search or run a command/ }).click()
-  await page.keyboard.type('Open Reviewer')
-  await page
-    .getByRole('dialog')
-    .getByText('Open Reviewer in OAuth login')
-    .click()
+  await page.keyboard.type('Open Lead')
+  await page.getByRole('dialog').getByText('Open Lead in OAuth login').click()
   await page.locator('#tray-changes').click()
   const panel = page.getByRole('region', { name: 'Git', exact: true })
   const diff = panel.getByRole('region', { name: 'Proposed changes' })

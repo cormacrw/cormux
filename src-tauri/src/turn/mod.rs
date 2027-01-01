@@ -96,16 +96,6 @@ impl Turns {
     }
 }
 
-/// Where a paused thread began holding what it's sent: the messages saved after its pause. None
-/// for a thread that isn't paused, which holds nothing. Holding is in memory, so after a quit
-/// this is what the last run held and never sent.
-pub fn holding_after(store: &crate::store::Store, thread: &ThreadRow) -> Result<Option<i64>> {
-    if thread.status != ThreadStatus::Paused {
-        return Ok(None);
-    }
-    store.last_step_seq(&thread.id, &TimelineStep::AgentPaused)
-}
-
 pub fn thread_row(state: &AppState, thread_id: &str) -> Result<ThreadRow> {
     state
         .store
@@ -200,21 +190,11 @@ async fn read_message(
     Ok(Some(built))
 }
 
-/// Starts a turn: `shown` goes in the thread for the user to read, `prompt` to the engine. The
-/// engine is started if it isn't running. A running thread's engine gets the prompt mid-turn; a
-/// paused thread holds it for its resume and stays paused. If this fails the thread keeps its
-/// status, though `shown` stays in the thread. Returns where `shown` was saved.
-pub async fn start(
-    state: &AppState,
-    thread: &ThreadRow,
-    shown: &str,
-    prompt: impl Into<Prompt>,
-) -> Result<i64> {
-    start_as(state, thread, TranscriptEvent::user_message(shown), prompt).await
-}
-
-/// `start`, for a turn the thread shows as something other than a message from the user:
-/// `shown` is the event saved in its place.
+/// Starts a turn: `shown`, the event the thread saves for it (a message from the user, or
+/// something standing in for one), goes in the thread, and `prompt` to the engine. The engine is
+/// started if it isn't running. A running thread's engine gets the prompt mid-turn; a paused
+/// thread holds it for its resume and stays paused. If this fails the thread keeps its status,
+/// though `shown` stays in the thread. Returns where `shown` was saved.
 pub async fn start_as(
     state: &AppState,
     thread: &ThreadRow,
@@ -641,6 +621,11 @@ mod tests {
     use crate::store::fixtures;
     use crate::store::types::WorkspaceRow;
     use tokio::sync::mpsc::UnboundedReceiver;
+
+    /// A turn started on a message from the user, as sending one does.
+    async fn start(state: &AppState, thread: &ThreadRow, shown: &str, prompt: &str) -> Result<i64> {
+        start_as(state, thread, TranscriptEvent::user_message(shown), prompt).await
+    }
 
     type Engine = UnboundedReceiver<EngineCommand>;
 

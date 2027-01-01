@@ -107,7 +107,7 @@ struct Warning {
 fn warning(threads: &[(ThreadRow, String)]) -> Option<Warning> {
     let mut lines: Vec<String> = Vec::new();
     for (thread, workspace) in threads {
-        // A workspace's own Lead or Reviewer is the thread the sidebar shows by its name.
+        // A workspace's own Lead is the thread the sidebar shows by its name.
         let name = if thread.is_own() {
             workspace.clone()
         } else {
@@ -242,7 +242,6 @@ mod macos {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::ThreadRole;
     use crate::store::fixtures::thread;
 
     fn helper(id: &str, title: &str, status: ThreadStatus) -> ThreadRow {
@@ -268,8 +267,7 @@ mod tests {
 
     #[test]
     fn sub_threads_are_named_under_their_workspace_and_says_what_each_is_doing() {
-        let mut reviewer = thread("r", "w", ThreadStatus::Paused);
-        reviewer.role = Some(ThreadRole::Reviewer);
+        let payments = thread("p", "w3", ThreadStatus::Paused);
         let found = warning(&[
             (
                 thread("lead", "w", ThreadStatus::Running),
@@ -279,7 +277,7 @@ mod tests {
                 helper("h", "Write tests", ThreadStatus::Running),
                 "Fix login".into(),
             ),
-            (reviewer, "Review #12".into()),
+            (payments, "Payments".into()),
             (
                 thread("new", "w2", ThreadStatus::Provisioning),
                 "New idea".into(),
@@ -289,7 +287,7 @@ mod tests {
         assert_eq!(found.title, "4 threads haven't finished");
         assert!(found.message.starts_with(
             "• Fix login (working)\n• Fix login › Write tests (working)\n\
-             • Review #12 (paused)\n• New idea (setting up)\n\n"
+             • Payments (paused)\n• New idea (setting up)\n\n"
         ));
         assert!(
             found
@@ -300,14 +298,13 @@ mod tests {
 
     #[test]
     fn a_workspace_named_twice_the_same_way_is_listed_once() {
-        let mut reviewer = thread("r", "w", ThreadStatus::Running);
-        reviewer.role = Some(ThreadRole::Reviewer);
+        let second = thread("old", "w", ThreadStatus::Running);
         let found = warning(&[
             (
                 thread("lead", "w", ThreadStatus::Running),
                 "Fix login".into(),
             ),
-            (reviewer, "Fix login".into()),
+            (second, "Fix login".into()),
         ])
         .unwrap();
         assert_eq!(found.title, "A thread hasn't finished");

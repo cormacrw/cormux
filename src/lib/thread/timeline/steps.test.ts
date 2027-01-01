@@ -57,7 +57,7 @@ describe('core steps in the timeline', () => {
     const items = render(
       toolCall('toolu_1', 'Thinking it over'),
       typed(
-        { kind: 'findingsReceived', count: 2, titles: ['A', 'B'] },
+        { kind: 'legacy', title: 'Got them', icon: 'list', run: true },
         'Got them',
         'A · B',
       ),

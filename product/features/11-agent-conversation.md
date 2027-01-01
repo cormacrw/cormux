@@ -2,7 +2,7 @@
 
 ## Summary
 
-The agent conversation is the main surface of a workspace. It shows everything a thread has done, in order: the user's messages, the agent's reasoning, grouped runs of tool calls and file edits, plans, approval requests, review summaries and a live indicator of what the agent is doing right now. It sits in a centred reading column with the composer pinned underneath.
+The agent conversation is the main surface of a workspace. It shows everything a thread has done, in order: the user's messages, the agent's reasoning, grouped runs of tool calls and file edits, plans, approval requests and a live indicator of what the agent is doing right now. It sits in a centred reading column with the composer pinned underneath.
 
 ## Why it exists
 
@@ -12,7 +12,7 @@ Principle 1: **The conversation is the product.** The user supervises by reading
 
 - `<section class="thread" id="thread-panel" role="tabpanel" data-od-id="thread">`.
 - Scroll container `#thread-scroll`, reading column `.thread-col` (about 760px wide), intro `#thread-intro`, message list `<ol id="timeline" aria-label="Conversation">`.
-- Hooks: `thread-intro`, `approval-<id>`, `findings-card`, `findings-card-open`.
+- Hooks: `thread-intro`, `approval-<id>`.
 
 ## Anatomy
 
@@ -41,7 +41,6 @@ When the speaker changes from the user to the agent, a small header row appears:
 | **Tool call / edit run** | Consecutive tool calls and edits are grouped into one compact card (a list of steps). See below. |
 | **Plan** | Card headed `Proposed plan` with a numbered list of steps. |
 | **Approval** | Card with a warning icon, title, a `Needs approval` chip, what and why, and two buttons. See [13](13-approvals.md). |
-| **Review findings** | Card headed `Review findings` showing counts per severity and an **Open findings** button. See [20](20-review-findings.md). |
 | **Live row** | Last item while the agent is working, background tasks included (subagents, shell commands, monitors, workflows): a spinner (or pause icon), a title and a rotating subtitle. Stop ends them too, and deleting the thread stops every process its agent started. |
 
 ### Steps inside a tool run
@@ -86,7 +85,6 @@ A hidden polite live region (`#thread-announce`) announces only the newest agent
 | Thought | `<role>: <text>` |
 | Edit | `<role> edited <path>` |
 | Approval | `<role> needs approval: <title>, <what>` |
-| Findings | `Review findings are ready` |
 | Plan | `<role> proposed a plan` |
 | Tool | `<role>: <title>` |
 
@@ -126,7 +124,6 @@ Each thread has `timeline[]` of items:
 { kind: 'edit',     path, t }                 // counts come from workspace.files
 { kind: 'plan',     t }                       // steps come from workspace.plan
 { kind: 'approval', id, title, what, why, ok, no, state, doneAt?, t }
-{ kind: 'findings', t }
 { kind: 'live' }                              // always last while working
 ```
 

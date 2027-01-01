@@ -25,7 +25,8 @@ enum ReplyParser {
         "m4v": .video, "mov": .video, "mp4": .video, "webm": .video,
     ]
 
-    /// The Reviewer's findings, which Cormux reads on the Mac and the conversation never shows.
+    /// How Reviewers from older builds ended their replies: findings as JSON, which the
+    /// conversation never shows.
     static let findingsTag = "cormux-findings"
 
     /// Local means no remote scheme: an absolute path, a relative path, or a file URL.

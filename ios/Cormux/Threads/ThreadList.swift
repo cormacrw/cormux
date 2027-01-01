@@ -196,8 +196,7 @@ struct HomeModel: Equatable {
                 need: need,
                 lastActivityMs: activity[thread.id] ?? created[workspace.id],
                 pendingApprovals: pending,
-                // A review workspace's branch is the Mac's copy of someone's PR; it never merges.
-                canDeleteWhenMerged: isOwn && workspace.kind != "review",
+                canDeleteWhenMerged: isOwn,
                 deleteWhenMerged: deletingWhenMerged.contains(thread.id),
                 pr: ThreadPr.find(
                     repoId: workspace.repoId,

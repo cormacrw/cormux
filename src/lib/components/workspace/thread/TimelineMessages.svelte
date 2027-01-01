@@ -4,7 +4,6 @@
   import type { RowContext, RowProps } from './rows/context'
   import ApprovalRow from './rows/ApprovalRow.svelte'
   import EventRow from './rows/EventRow.svelte'
-  import FindingsRow from './rows/FindingsRow.svelte'
   import PlanRow from './rows/PlanRow.svelte'
   import ReplyRow from './rows/ReplyRow.svelte'
   import ThoughtRow from './rows/ThoughtRow.svelte'
@@ -24,7 +23,6 @@
     plan: PlanRow,
     approval: ApprovalRow,
     event: EventRow,
-    findings: FindingsRow,
   } satisfies {
     [K in TimelineItem['kind']]: Component<RowProps<K>>
   }

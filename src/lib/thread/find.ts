@@ -52,8 +52,6 @@ function rowSearchText(row: TimelineRow): string {
           wakeup.output ?? '',
         ])
         .join('\n')
-    case 'findings':
-      return ''
   }
 }
 

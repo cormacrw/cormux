@@ -40,7 +40,6 @@ settings! {
     /// Approve every tool request without asking. Questions still wait for the user.
     run_everything: bool,
     notify_approvals: bool,
-    notify_review_finished: bool,
     default_engine: EngineKind,
     /// Where ⌘↵ in a thread's prompt goes once the message is sent.
     send_and_next: SendAndNext,
@@ -79,7 +78,6 @@ impl Default for Settings {
             reduce_motion: false,
             run_everything: false,
             notify_approvals: true,
-            notify_review_finished: true,
             default_engine: EngineKind::Claude,
             send_and_next: SendAndNext::NewestUnread,
             default_repo: String::new(),
@@ -271,7 +269,6 @@ mod tests {
         let settings = Settings::load(&store);
         assert!(settings.reduce_motion);
         assert!(!settings.notify_approvals);
-        assert!(settings.notify_review_finished);
         assert_eq!(settings.worktree_root, DEFAULT_WORKTREE_ROOT);
         assert_eq!(settings.default_engine(), EngineKind::Claude);
     }
@@ -309,7 +306,6 @@ mod tests {
             reduce_motion: true,
             run_everything: true,
             notify_approvals: false,
-            notify_review_finished: false,
             default_engine: EngineKind::Claude,
             send_and_next: SendAndNext::Oldest,
             default_repo: "r1".into(),

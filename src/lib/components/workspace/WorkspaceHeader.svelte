@@ -3,7 +3,6 @@
   import { repos, shellDialogs, threads } from '$lib/state'
   import { appControls, controlApp } from '$lib/run-app/actions'
   import type { Workspace } from '$lib/state/workspaces.svelte'
-  import GitConflictBanner from './GitConflictBanner.svelte'
   import WorkspaceBranchTag from './WorkspaceBranchTag.svelte'
   import WorkspaceMoreMenu from './WorkspaceMoreMenu.svelte'
   import WorkspacePrimaryAction from './WorkspacePrimaryAction.svelte'
@@ -14,7 +13,6 @@
   import {
     openWorkspaceEditor,
     openWorkspaceTerminal,
-    startBranchReview,
   } from '$lib/workspace/worktree-actions'
   import InlineEdit from '$lib/primitives/InlineEdit.svelte'
   import RepoBadge from '$lib/components/repo/RepoBadge.svelte'
@@ -40,7 +38,6 @@
   }
 
   const repo = $derived(repos.getById(workspace.repoId))
-  const runtime = $derived(workspace.runtime)
   const wsThreads = $derived(threads.forWorkspace(workspace.id))
   // What this work has cost, the threads it started included.
   const cost = $derived(
@@ -58,11 +55,6 @@
       event.preventDefault()
       const { start } = appControls(workspace.id)
       if (start) void controlApp(workspace.id, start.action)
-    } else if (shellDialogs.allows(event, 'reviewBranch')) {
-      event.preventDefault()
-      if (!workspace.reviewBlock) {
-        void startBranchReview(workspace.id)
-      }
     } else if (shellDialogs.allows(event, 'stopApp')) {
       event.preventDefault()
       void controlApp(workspace.id, 'stop')
@@ -143,12 +135,4 @@
       <WorkspacePrimaryAction {workspace} />
     </div>
   </div>
-  {#if runtime.conflict}
-    <GitConflictBanner
-      workspaceId={workspace.id}
-      branch={workspace.branch}
-      base={workspace.base}
-      conflict={runtime.conflict}
-    />
-  {/if}
 </header>

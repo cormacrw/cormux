@@ -66,6 +66,7 @@ impl ToastPart {
     }
 
     /// The parts as one line of plain text.
+    #[cfg(test)]
     pub fn plain(parts: &[Self]) -> String {
         parts
             .iter()
@@ -84,8 +85,6 @@ pub struct ToastRaisedPayload {
     pub workspace_id: Option<String>,
     /// With `workspace_id`, clicking the toast opens this thread's tab.
     pub thread_id: Option<String>,
-    /// With `workspace_id`, clicking the toast opens its Findings tab.
-    pub opens_findings: bool,
 }
 
 /// Something the user asked to hear about even while away: the webview shows it as a desktop
@@ -97,8 +96,6 @@ pub struct NotificationPayload {
     pub workspace_id: Option<String>,
     /// With `workspace_id`, opens this thread's tab.
     pub thread_id: Option<String>,
-    /// With `workspace_id`, opens its Findings tab.
-    pub opens_findings: bool,
 }
 
 pub trait UserOutput: Send + Sync {
@@ -142,7 +139,6 @@ fn notify_waiting(out: &Notifier, store: &Store, thread_id: &str) {
         body: waiting_text((out.0.pending_approvals)()),
         thread_id: workspace_id.is_some().then(|| thread_id.to_string()),
         workspace_id,
-        opens_findings: false,
     });
 }
 
@@ -248,7 +244,6 @@ impl Notifier {
             parts,
             workspace_id,
             thread_id: None,
-            ..Default::default()
         });
     }
 
@@ -456,7 +451,6 @@ mod tests {
                 body: "An agent is waiting for your approval.".into(),
                 workspace_id: Some("w1".into()),
                 thread_id: Some("t1".into()),
-                opens_findings: false,
             });
             assert_eq!(recording.notifications().into_iter().next(), expected);
         }

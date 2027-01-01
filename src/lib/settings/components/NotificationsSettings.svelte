@@ -9,10 +9,4 @@
     description="Desktop notification when an agent needs approval while Cormux is in the background"
     setting="notifyApprovals"
   />
-
-  <SettingsSwitchRow
-    title="Finished reviews"
-    description="Desktop notification when a review workspace finishes with findings"
-    setting="notifyReviewFinished"
-  />
 </SettingsPanel>

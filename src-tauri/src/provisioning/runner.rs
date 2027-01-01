@@ -15,7 +15,6 @@ use crate::provisioning::SetupRun;
 use crate::state::AppState;
 use crate::store::types::{StartedBy, ThreadPicks, ThreadRow, WorkspaceRow};
 use crate::timeline::TimelineStep;
-use crate::workspace_git::Checkout;
 use crate::workspaces::{WorkspaceActivity, WorkspaceRecord};
 
 /// A workspace to record: its row and its own thread.
@@ -49,7 +48,6 @@ type Intro = Box<dyn Fn(&WorkspaceRecord) -> String + Send + Sync>;
 pub struct ProvisionPlan {
     pub workspace_id: String,
     pub thread_id: String,
-    pub checkout: Checkout,
     /// The engine's first prompt. Without one the thread waits idle for the user.
     pub first_prompt: Option<Prompt>,
     /// What the workspace's intro says, from the workspace as setup leaves it.
@@ -227,7 +225,7 @@ async fn run_plan(state: &AppState, plan: &ProvisionPlan, run: &SetupRun) -> Res
         .await?;
     state.out.changed();
 
-    if let Err(error) = make_worktree(state, plan, run, &workspace).await {
+    if let Err(error) = make_worktree(state, run, &workspace).await {
         mark_failed(
             state,
             &run.workspace_id,
@@ -260,7 +258,6 @@ async fn run_plan(state: &AppState, plan: &ProvisionPlan, run: &SetupRun) -> Res
 /// run was over before it began. The thread hears about it once setup is done too.
 async fn make_worktree(
     state: &AppState,
-    plan: &ProvisionPlan,
     run: &SetupRun,
     workspace: &WorkspaceRecord,
 ) -> Result<()> {
@@ -268,7 +265,7 @@ async fn make_worktree(
         return Ok(());
     };
     if !workspace.worktree().exists() {
-        crate::workspace_git::add_worktree(state, workspace, plan.checkout).await?;
+        crate::workspace_git::add_worktree(state, workspace).await?;
     }
     // The Changes panel catches up on its next refresh; a watcher that can't start isn't a
     // reason to fail the thread's setup.
@@ -482,7 +479,6 @@ async fn finish_after_setup(
                 parts: parts.clone(),
                 workspace_id: Some(id.clone()),
                 thread_id: Some(plan.thread_id.clone()),
-                ..Default::default()
             });
         }
     } else {
@@ -516,12 +512,11 @@ fn record_ready(
             String::new()
         }
     };
-    let new_branch = matches!(plan.checkout, Checkout::NewBranch);
     let step = TimelineStep::WorktreeReady {
         repo,
         setup_commands: setup_count as u32,
-        branch: new_branch.then(|| workspace.branch.clone()),
-        base: new_branch.then(|| workspace.base.clone()),
+        branch: Some(workspace.branch.clone()),
+        base: Some(workspace.base.clone()),
     };
     if let Err(error) = state.transcript.record_step(&plan.thread_id, step) {
         log::warn!("recording the worktree step: {error}");
@@ -787,7 +782,6 @@ mod tests {
             ProvisionPlan {
                 workspace_id: id.clone(),
                 thread_id,
-                checkout: Checkout::NewBranch,
                 first_prompt: Some("Go".into()),
                 intro: None,
                 started_toast: None,
@@ -806,7 +800,6 @@ mod tests {
         ProvisionPlan {
             workspace_id: id.into(),
             thread_id: thread_id.into(),
-            checkout: Checkout::NewBranch,
             first_prompt: prompt.map(Into::into),
             intro: None,
             started_toast: None,

@@ -144,6 +144,7 @@ const MIGRATIONS: &[Migration] = migrations![
     "043_workspace_merged_pr",
     // Numbered by timestamp from here on: see `LAST_NUMBERED`.
     "20261231120000_repo_copy_paths",
+    "20270101053054_no_code_review",
     "20270101100000_scheduled_and_snoozes",
 ];
 
@@ -639,7 +640,8 @@ mod tests {
         );
         assert_eq!(
             workspace("review"),
-            ("develop".into(), "review".into(), "idle".into())
+            ("develop".into(), "lead".into(), "idle".into()),
+            "the code review migration made review workspaces Lead ones"
         );
         assert_eq!(
             workspace("other"),
@@ -657,7 +659,7 @@ mod tests {
             thread("l"),
             (Some("lead".into()), "Lead".into(), "idle".into())
         );
-        assert_eq!(thread("r").0.as_deref(), Some("reviewer"));
+        assert_eq!(thread("r").0.as_deref(), Some("lead"));
         assert_eq!(thread("h"), (None, "Agent 2".into(), "idle".into()));
     }
 
@@ -698,44 +700,6 @@ mod tests {
         assert_eq!(
             ids("SELECT id FROM visible_threads ORDER BY position"),
             ["open", "scratch"]
-        );
-    }
-
-    /// Older builds saved a findings batch as its ids alone, and every read decoded both forms.
-    #[test]
-    fn a_batch_saved_as_its_ids_alone_names_a_message() {
-        let conn = migrated_before(35);
-        conn.execute_batch(
-            r#"INSERT INTO repos (id, path, name) VALUES ('r', '/tmp/r', 'r');
-             INSERT INTO workspaces (id, repo_id, name, branch, worktree_path, status)
-                VALUES ('w', 'r', 'W', 'a', '/tmp/a', 'idle');
-             INSERT INTO threads (id, workspace_id, title, engine, status, findings_batch) VALUES
-                ('old', 'w', 'Lead', 'claude', 'idle', '["f1"]'),
-                ('new', 'w', 'Lead', 'claude', 'idle', '{"ids":["f2"],"messageSeq":4}');
-             INSERT INTO thread_events (thread_id, seq, kind, payload) VALUES
-                ('old', 1, 'message', '{}'), ('old', 2, 'message', '{}'), ('old', 3, 'tool', '{}');"#,
-        )
-        .unwrap();
-
-        run(&conn, &[]).unwrap();
-
-        let batch = |id: &str| -> serde_json::Value {
-            let raw: String = conn
-                .query_row(
-                    "SELECT findings_batch FROM threads WHERE id = ?1",
-                    [id],
-                    |row| row.get(0),
-                )
-                .unwrap();
-            serde_json::from_str(&raw).unwrap()
-        };
-        assert_eq!(
-            batch("old"),
-            serde_json::json!({"ids": ["f1"], "messageSeq": 2})
-        );
-        assert_eq!(
-            batch("new"),
-            serde_json::json!({"ids": ["f2"], "messageSeq": 4})
         );
     }
 
@@ -912,7 +876,7 @@ mod tests {
         )
         .unwrap();
 
-        run(&conn, &[]).unwrap();
+        apply_version(&conn, 28);
 
         assert!(!columns(&conn, "workspaces").contains(&"summary_source".to_string()));
         assert!(!columns(&conn, "review_state").contains(&"author".to_string()));
@@ -1002,31 +966,53 @@ mod tests {
     }
 
     #[test]
-    fn a_review_remembers_whether_it_found_anything() {
-        let conn = migrated_before(36);
+    fn code_reviews_data_goes_and_its_workspaces_stay_as_leads() {
+        let conn = migrated_before(20270101053054);
         conn.execute_batch(
             "INSERT INTO repos (id, path, name) VALUES ('r', '/tmp/r', 'r');
-             INSERT INTO workspaces (id, repo_id, name, branch, worktree_path, status)
-                VALUES ('found', 'r', 'F', 'f', '/tmp/f', 'idle'),
-                       ('clean', 'r', 'C', 'c', '/tmp/c', 'idle');
-             INSERT INTO review_state (workspace_id, status) VALUES
-                ('found', 'ready'), ('clean', 'ready');
+             INSERT INTO workspaces (id, repo_id, name, branch, worktree_path, status, kind)
+                VALUES ('pr', 'r', 'PR #7 Review', 'cormux/pr-7', '/tmp/pr', 'idle', 'review'),
+                       ('lead', 'r', 'Login', 'feat', '/tmp/l', 'idle', 'lead');
+             INSERT INTO threads (id, workspace_id, title, engine, status, role, findings_batch)
+                VALUES ('rt', 'pr', 'Reviewer', 'claude', 'idle', 'reviewer', NULL),
+                       ('lt', 'lead', 'Lead', 'claude', 'idle', 'lead', '{\"ids\":[\"f1\"],\"messageSeq\":1}');
+             INSERT INTO review_state (workspace_id, status) VALUES ('pr', 'ready');
              INSERT INTO findings (id, workspace_id, severity, title, explanation, status)
-                VALUES ('f1', 'found', 'nit', 'A', 'x', 'fixed');",
+                VALUES ('f1', 'pr', 'nit', 'A', 'x', 'open');
+             INSERT INTO settings (key, value) VALUES
+                ('notifyReviewFinished', 'false'), ('reduceMotion', 'true');",
         )
         .unwrap();
 
         run(&conn, &[]).unwrap();
 
-        let has = |id: &str| -> bool {
-            conn.query_row(
-                "SELECT has_findings FROM review_state WHERE workspace_id = ?1",
-                [id],
-                |row| row.get(0),
-            )
+        let tables = names(&conn, "table");
+        assert!(!tables.contains(&"findings".to_string()));
+        assert!(!tables.contains(&"review_state".to_string()));
+        assert!(!columns(&conn, "threads").contains(&"findings_batch".to_string()));
+        let kind: String = conn
+            .query_row("SELECT kind FROM workspaces WHERE id = 'pr'", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(kind, "lead");
+        let role: String = conn
+            .query_row("SELECT role FROM threads WHERE id = 'rt'", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(role, "lead");
+        let threads: i64 = conn
+            .query_row("SELECT COUNT(*) FROM visible_threads", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(threads, 2, "the view still reads");
+        let settings: Vec<String> = conn
+            .prepare("SELECT key FROM settings ORDER BY key")
             .unwrap()
-        };
-        assert!(has("found"));
-        assert!(!has("clean"));
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .map(|key| key.unwrap())
+            .collect();
+        assert_eq!(settings, ["reduceMotion"]);
     }
 }

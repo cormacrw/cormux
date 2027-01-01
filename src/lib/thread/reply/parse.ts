@@ -147,7 +147,7 @@ const streamingReplies = memoByText((text) => parse(text, true), 20)
 
 /**
  * A reply split into what it renders as: prose, block components, local media, and the tag
- * blocks the agent appended (hidden ones, like the Reviewer's findings, left out).
+ * blocks the agent appended (hidden ones, like an older Reviewer's findings, left out).
  */
 export function parseReply(
   text: string,

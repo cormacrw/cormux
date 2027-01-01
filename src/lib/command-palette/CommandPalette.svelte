@@ -18,12 +18,10 @@
   import ChartColumn from '@lucide/svelte/icons/chart-column'
   import Play from '@lucide/svelte/icons/play'
   import RotateCw from '@lucide/svelte/icons/rotate-cw'
-  import Search from '@lucide/svelte/icons/search'
   import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal'
   import Square from '@lucide/svelte/icons/square'
 
   const ICONS: Record<PaletteIcon, Component> = {
-    findings: Search,
     pull: Download,
     restart: RotateCw,
     run: Play,

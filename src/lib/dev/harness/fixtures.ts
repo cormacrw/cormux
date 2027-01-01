@@ -15,7 +15,7 @@ export const REPO_ID = 'my-app'
 const REPO_PATH = '/tmp/cormux-fixture/my-app'
 /** The one workspace the app starts with, "OAuth login". */
 export const WORKSPACE_ID = 'ws-auth'
-/** That workspace's own thread: its Lead, or its Reviewer once a scenario makes it a review. */
+/** That workspace's own thread, its Lead. */
 export const LEAD_THREAD_ID = 'th-lead'
 
 /**
@@ -135,7 +135,6 @@ export function createFixtures() {
     // The core's defaults.
     settings: defaultSettings(),
     persisted: {
-      reviews: [],
       repos: [
         {
           id: REPO_ID,
@@ -153,7 +152,6 @@ export function createFixtures() {
       threads: [leadThreadFixture(LEAD_THREAD_ID, WORKSPACE_ID)],
       threadActivity: [],
       approvals: [],
-      findings: [],
       entities: [],
       pullRequests: [],
       deleteWhenMerged: [],
@@ -177,7 +175,6 @@ export function createFixtures() {
     ],
     repoThumbnails: [],
     workspaceBranchLocks: [],
-    workspaceReviewBlocks: [],
     workspaceRunBlocks: [{ workspaceId: WORKSPACE_ID, reason: NO_RUN_COMMAND }],
     workspaceOwnThreads: [
       { workspaceId: WORKSPACE_ID, threadId: LEAD_THREAD_ID },

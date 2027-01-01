@@ -57,37 +57,30 @@ impl WorkspaceLifecycle {
     }
 }
 
-/// What a workspace is for. Stored as `lead` or `review`.
+/// What a workspace is for. Stored as `lead`; older builds also had `review` workspaces, which
+/// migration 20270101053054_no_code_review turned into Lead ones.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub enum WorkspaceKind {
     /// A Lead works on its own branch.
     #[serde(rename = "lead")]
     Lead,
-    /// A Reviewer reads somebody's pull request.
-    #[serde(rename = "review")]
-    PrReview,
 }
 
 impl WorkspaceKind {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Lead => "lead",
-            Self::PrReview => "review",
         }
     }
 
-    pub fn parse(raw: Option<&str>) -> Self {
-        match raw {
-            Some("review") => Self::PrReview,
-            _ => Self::Lead,
-        }
+    pub fn parse(_raw: Option<&str>) -> Self {
+        Self::Lead
     }
 
     /// The role of the thread the workspace starts with.
     pub fn own_role(self) -> ThreadRole {
         match self {
             Self::Lead => ThreadRole::Lead,
-            Self::PrReview => ThreadRole::Reviewer,
         }
     }
 }
@@ -98,21 +91,18 @@ impl WorkspaceKind {
 #[serde(rename_all = "camelCase")]
 pub enum ThreadRole {
     Lead,
-    Reviewer,
 }
 
 impl ThreadRole {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Lead => "lead",
-            Self::Reviewer => "reviewer",
         }
     }
 
     pub fn parse(raw: Option<&str>) -> Option<Self> {
         match raw {
             Some("lead") => Some(Self::Lead),
-            Some("reviewer") => Some(Self::Reviewer),
             _ => None,
         }
     }
@@ -121,7 +111,6 @@ impl ThreadRole {
     pub fn title(self) -> &'static str {
         match self {
             Self::Lead => "Lead",
-            Self::Reviewer => "Reviewer",
         }
     }
 }
@@ -503,15 +492,13 @@ mod tests {
 
     #[test]
     fn kinds_and_roles_keep_their_stored_words() {
-        for kind in [WorkspaceKind::Lead, WorkspaceKind::PrReview] {
-            assert_eq!(WorkspaceKind::parse(Some(kind.as_str())), kind);
-            assert_eq!(serde_json::to_value(kind).unwrap(), kind.as_str());
-        }
+        let kind = WorkspaceKind::Lead;
+        assert_eq!(WorkspaceKind::parse(Some(kind.as_str())), kind);
+        assert_eq!(serde_json::to_value(kind).unwrap(), kind.as_str());
         assert_eq!(WorkspaceKind::parse(None), WorkspaceKind::Lead);
-        for role in [ThreadRole::Lead, ThreadRole::Reviewer] {
-            assert_eq!(ThreadRole::parse(Some(role.as_str())), Some(role));
-            assert_eq!(serde_json::to_value(role).unwrap(), role.as_str());
-        }
+        let role = ThreadRole::Lead;
+        assert_eq!(ThreadRole::parse(Some(role.as_str())), Some(role));
+        assert_eq!(serde_json::to_value(role).unwrap(), role.as_str());
         assert_eq!(ThreadRole::parse(Some("Lead")), None);
     }
 
