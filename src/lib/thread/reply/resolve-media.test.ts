@@ -7,7 +7,7 @@ vi.mock('@tauri-apps/api/core', () => ({
   convertFileSrc: (path: string) => `asset://${path}`,
 }))
 
-const { resolveLocalMedia } = await import('./resolve-media')
+const { resolveLocalMedia, resolvedMediaNow } = await import('./resolve-media')
 
 const shot = {
   status: 'ok',
@@ -16,6 +16,8 @@ const shot = {
     name: 'shot.png',
     path: '/media/shot.png',
     previewUrl: null,
+    width: 1600,
+    height: 1000,
   },
 }
 
@@ -33,8 +35,13 @@ describe('resolveLocalMedia', () => {
       kind: 'image',
       name: 'shot.png',
       url: 'asset:///media/shot.png',
+      width: 1600,
+      height: 1000,
     })
     expect(again).toBe(first)
+    // Once resolved, a remount gets it without waiting, so it draws at its size at once.
+    expect(resolvedMediaNow('shot.png', '/wt-a')).toBe(first)
+    expect(resolvedMediaNow('shot.png', '/wt-b')).toBeUndefined()
     expect(resolveThreadMedia).toHaveBeenCalledTimes(1)
   })
 

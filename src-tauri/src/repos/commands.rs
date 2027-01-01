@@ -64,6 +64,16 @@ pub async fn set_repo_default_branch(
     super::set_default_branch(&state, input)
 }
 
+/// Makes the repo's thumbnail from the image at `path`, or clears it when `path` is `None`.
+#[tauri::command]
+#[specta::specta]
+pub async fn set_repo_thumbnail(
+    input: super::thumbnail::SetRepoThumbnailInput,
+    state: State<'_, AppState>,
+) -> Result<()> {
+    super::thumbnail::set(&state, input).await
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn get_repo_git(state: State<'_, AppState>) -> Result<Vec<RepoGitRuntime>> {

@@ -18,6 +18,9 @@ pub struct RepoRecord {
     pub run_command: Option<String>,
     /// Running the app in one workspace stops it in the repo's other workspaces.
     pub single_instance: bool,
+    /// The file in the media folder the repo shows as its thumbnail, picked in Settings; `None`
+    /// shows its letter badge. A paired phone loads it from `/v1/media/<thumbnail>`.
+    pub thumbnail: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -120,7 +123,7 @@ pub struct ThreadRow {
     pub cost_usd: Option<f64>,
     /// Kept to read but can't be continued: a workspace's older thread, or a scratch's.
     pub retired: bool,
-    /// The thread this one is a sub-thread of: listed under it, and reporting to it.
+    /// The thread this one is a sub-thread of, which it reports to.
     pub parent_thread_id: Option<String>,
     /// The thread that started this one through `create_thread`, as a sub-thread or not.
     pub started_by_thread_id: Option<String>,

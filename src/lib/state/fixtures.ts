@@ -47,6 +47,7 @@ export function threadFixture(patch: Partial<Thread> = {}): Thread {
     usage: NO_USAGE,
     retired: false,
     parentThreadId: null,
+    startedByThreadId: null,
     ...patch,
   }
 }

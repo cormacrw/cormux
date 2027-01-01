@@ -46,6 +46,7 @@
   import { freshHeroSeed } from '$lib/thread/conversations'
   import ChevronDown from '@lucide/svelte/icons/chevron-down'
   import Folder from '@lucide/svelte/icons/folder'
+  import RepoBadge from '$lib/components/repo/RepoBadge.svelte'
 
   let repoId = $state('')
   let repoOpen = $state(false)
@@ -258,12 +259,17 @@
       data-od-id="new-thread-repo"
     >
       {#snippet face()}
-        <Folder class="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
+        {#if repo}
+          <RepoBadge repoId={repo.id} name={repo.name} size={14} />
+        {:else}
+          <Folder class="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
+        {/if}
         <span class="truncate">{repo?.name ?? 'Pick a repository'}</span>
         <ChevronDown class="size-3 shrink-0" aria-hidden="true" />
       {/snippet}
       {#each repos.items as row (row.id)}
         <DropdownMenu.RadioItem value={row.id}>
+          <RepoBadge repoId={row.id} name={row.name} size={14} />
           <span class="truncate">{row.name}</span>
         </DropdownMenu.RadioItem>
       {/each}

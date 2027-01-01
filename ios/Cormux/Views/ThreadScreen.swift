@@ -22,10 +22,13 @@ struct ThreadScreen: View {
                             .font(.headline)
                             .lineLimit(1)
                         if let summary {
-                            Text(
-                                ([summary.repoName, EngineName.display(summary.engine)] + (model.map { [$0] } ?? []))
-                                    .joined(separator: " · ")
-                            )
+                            HStack(spacing: 4) {
+                                RepoBadge(name: summary.repoName, thumbnail: summary.repoThumbnail, size: 12)
+                                Text(
+                                    ([summary.repoName, EngineName.display(summary.engine)] + (model.map { [$0] } ?? []))
+                                        .joined(separator: " · ")
+                                )
+                            }
                                 .font(.caption)
                                 .foregroundStyle(theme.secondary)
                                 .lineLimit(1)
@@ -483,7 +486,12 @@ struct ThreadActionsSheet: View {
             Form {
                 Section {
                     LabeledContent("Agent", value: EngineName.display(thread.engine))
-                    LabeledContent("Repo", value: thread.repoName)
+                    LabeledContent("Repo") {
+                        HStack(spacing: 6) {
+                            RepoBadge(name: thread.repoName, thumbnail: thread.repoThumbnail, size: 18)
+                            Text(thread.repoName)
+                        }
+                    }
                     LabeledContent("Branch") {
                         Text(thread.branch).font(.subheadline.monospaced())
                     }

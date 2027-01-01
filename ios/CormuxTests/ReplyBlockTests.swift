@@ -153,6 +153,46 @@ final class ReplyBlockTests: XCTestCase {
         XCTAssertEqual(blocks("Inline $$x$$ in a sentence."), [], "only a paragraph that is all math")
     }
 
+    // MARK: HTML preview
+
+    func testAnHtmlPreviewIsItsOwnFence() {
+        XCTAssertEqual(fenced("html-preview", "<b>hi</b>"), .htmlPreview("<b>hi</b>"))
+        XCTAssertNil(fenced("html", "<b>hi</b>"), "a plain html fence stays code")
+        XCTAssertNil(fenced("html-preview", "  "))
+        XCTAssertEqual(blocks("```html-preview\n<b>hi</b>\n```", streaming: true), [], "it waits for the fence to close")
+    }
+
+    private let style = HtmlPreviewDocument.Style(dark: true, fontSize: 17, color: "rgb(1, 2, 3)")
+
+    func testAFragmentSitsOnATransparentPageInTheReplysType() {
+        let page = HtmlPreviewDocument.page("<button>Go</button>", style: style)
+        XCTAssertTrue(page.fragment)
+        XCTAssertTrue(page.html.hasPrefix("<!doctype html>"))
+        XCTAssertTrue(page.html.contains("content=\"dark\""))
+        XCTAssertTrue(page.html.contains("background:transparent"))
+        XCTAssertTrue(page.html.contains("color:rgb(1, 2, 3)"))
+        XCTAssertTrue(page.html.contains("<button>Go</button>"))
+    }
+
+    func testAWholeDocumentIsLeftAsWritten() {
+        let whole = "<!DOCTYPE html>\n<html><body>hi</body></html>"
+        XCTAssertEqual(HtmlPreviewDocument.page(whole, style: style).html, whole)
+        XCTAssertFalse(HtmlPreviewDocument.page("<html lang=\"en\">x</html>", style: style).fragment)
+        XCTAssertTrue(HtmlPreviewDocument.page("<htmlish>", style: style).fragment)
+    }
+
+    func testStyleValuesCantCloseTheirTag() {
+        let page = HtmlPreviewDocument.page("x", style: .init(dark: false, fontSize: 17, color: "</style><script>alert(1)</script>"))
+        XCTAssertFalse(page.html.contains("<script>alert"))
+    }
+
+    func testThePolicyIsTheMacs() throws {
+        let rust = try String(contentsOf: URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().appendingPathComponent("../../src-tauri/src/html_preview.rs").standardized, encoding: .utf8)
+        let flattened = rust.replacingOccurrences(of: #"\\\n\s*"#, with: "", options: .regularExpression)
+        XCTAssertTrue(flattened.contains(HtmlPreviewDocument.contentSecurityPolicy), "html_preview.rs and HtmlPreviewDocument.swift send the same CSP")
+    }
+
     // MARK: Placement
 
     func testOnlyTopLevelFencesBecomeBlocks() {

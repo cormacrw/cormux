@@ -35,6 +35,8 @@
   import { createEntryScope } from '$lib/thread/entering'
   import { buildTimelineRows } from '$lib/thread/timeline-rows'
   import { rowKey } from '$lib/thread/find'
+  import { estimateRowHeight } from '$lib/thread/row-estimate'
+  import { prefetchThreadMedia } from '$lib/thread/reply/prefetch-media'
   import type { TimelineRow } from '$lib/thread/timeline-types'
   import type { ConversationSource, RowContext } from './rows/context'
   import { runCollapses } from './rows/tool-run'
@@ -89,6 +91,15 @@
   let nowMs = $state(Date.now())
 
   $effect(() => threadTimeline.watch(threadId))
+
+  // Media resolves before its row draws, so rows come on screen at their full height.
+  $effect(() => {
+    prefetchThreadMedia(
+      view.items,
+      source.workspace?.workdir,
+      view.activeIds.reply,
+    )
+  })
 
   onMount(() => {
     const timer = setInterval(() => {
@@ -280,10 +291,19 @@
     if (shown) untrack(followEnd)
   })
 
+  // Keyed by row, not position: loading older messages shifts every index, and by position
+  // each row would inherit another's measured height and jump as it re-measured.
+  const rowKeyAt = (index: number) => {
+    const row = rows[index]
+    return row ? rowKey(row) : index
+  }
+  const estimateAt = (index: number) => estimateRowHeight(rows[index])
+
   const virtualizer = createVirtualizer<HTMLElement, Element>({
     count: 0,
     getScrollElement: () => scrollEl ?? null,
-    estimateSize: () => 96,
+    estimateSize: estimateAt,
+    getItemKey: rowKeyAt,
     overscan: 8,
   })
 
@@ -330,14 +350,23 @@
     for (const name of inputs) {
       scroller.addEventListener(name, onReaderInput, { passive: true })
     }
-    followObserver.observe(content)
     return () => {
       scroller.removeEventListener('scroll', onScroll)
       scroller.removeEventListener('wheel', onWheel)
       for (const name of inputs)
         scroller.removeEventListener(name, onReaderInput)
-      followObserver.unobserve(content)
     }
+  })
+
+  // A short thread grows as its content does. A long one is followed by its rows alone: the
+  // column holding them resizes in the same frame they re-measure, and observing both made
+  // the browser put off the column's notice to the next frame ("ResizeObserver loop"), which
+  // painted a frame at the old offset.
+  $effect(() => {
+    const content = contentEl
+    if (!content || useVirtual) return
+    followObserver.observe(content)
+    return () => followObserver.unobserve(content)
   })
 
   // Follows the end as content grows. Virtual rows are positioned absolutely, so a row that
@@ -389,10 +418,13 @@
   // Any upward move by the reader unpins, however small: trackpads scroll a few pixels per
   // event, and following would snap each one back before it added up to a real distance.
   function readerScrolledUp(scroller: HTMLElement) {
+    const top = scroller.scrollTop
     const byReader = performance.now() - readerInputAt < READER_INPUT_MS
-    if (byReader && scroller.scrollTop < lastScrollTop - 1) return true
-    const gap =
-      scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight
+    if (byReader && top < lastScrollTop - 1) return true
+    // Already reading further up and not moving down: still up. Skips reading the height,
+    // which made the browser lay out the rows the list had just drawn mid-scroll, every event.
+    if (!pinnedToBottom && top <= lastScrollTop) return true
+    const gap = scroller.scrollHeight - top - scroller.clientHeight
     if (gap < 80) return false
     return !pinnedToBottom
   }

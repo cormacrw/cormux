@@ -36,6 +36,7 @@ fn setup(engines: Arc<dyn Engines>) -> Setup {
             copy_paths: String::new(),
             run_command: None,
             single_instance: false,
+            thumbnail: None,
         })
         .unwrap();
     let worktree = std::env::temp_dir();

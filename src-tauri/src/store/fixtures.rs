@@ -15,6 +15,7 @@ pub fn repo(id: &str) -> RepoRecord {
         copy_paths: String::new(),
         run_command: None,
         single_instance: false,
+        thumbnail: None,
     }
 }
 

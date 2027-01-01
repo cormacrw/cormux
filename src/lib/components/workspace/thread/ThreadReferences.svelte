@@ -1,6 +1,7 @@
 <!--
   @component
-  The PRs, tickets and docs a thread's agent pinned with `attach_entity`, beside the conversation.
+  What a thread's work is tied to, beside the conversation: the thread that started it and the
+  threads it started, then the PRs, tickets and docs its agent pinned with `attach_entity`.
 -->
 <script lang="ts">
   import { fly } from 'svelte/transition'
@@ -8,14 +9,26 @@
   import type { Component } from 'svelte'
   import type { EntityRow } from '$lib/ipc/bindings'
   import { motionMs } from '$lib/motion'
+  import { openWorkspaceThread } from '$lib/nav/open'
   import { entityLook, type EntityKind } from '$lib/thread/entities'
+  import type { ThreadLink } from '$lib/thread/thread-links'
+  import CornerDownRight from '@lucide/svelte/icons/corner-down-right'
+  import CornerLeftUp from '@lucide/svelte/icons/corner-left-up'
   import CircleDot from '@lucide/svelte/icons/circle-dot'
   import FileText from '@lucide/svelte/icons/file-text'
   import GitPullRequest from '@lucide/svelte/icons/git-pull-request'
   import Link from '@lucide/svelte/icons/link'
   import Ticket from '@lucide/svelte/icons/ticket'
 
-  let { entities }: { entities: EntityRow[] } = $props()
+  let { threads, entities }: { threads: ThreadLink[]; entities: EntityRow[] } =
+    $props()
+
+  const TONE: Record<ThreadLink['tone'], string> = {
+    quiet: 'bg-muted-foreground/40',
+    working: 'animate-pulse bg-primary',
+    attention: 'bg-warning',
+    failed: 'bg-destructive',
+  }
 
   const ICONS: Record<EntityKind, Component> = {
     pullRequest: GitPullRequest,
@@ -41,9 +54,45 @@
     class="flex items-center justify-between px-3.5 pt-3 pb-1.5 text-[11px] font-medium tracking-wide text-muted-foreground uppercase"
   >
     References
-    <span class="tabular-nums">{entities.length}</span>
+    <span class="tabular-nums">{threads.length + entities.length}</span>
   </h2>
   <ul class="min-h-0 overflow-y-auto px-1.5 pb-1.5">
+    {#each threads as link (link.threadId)}
+      <!-- The arrow is the lineage: up to the thread that started this one, down to one it started. -->
+      {@const Arrow =
+        link.direction === 'starter' ? CornerLeftUp : CornerDownRight}
+      <li in:fly={{ y: 4, duration: motionMs(180) }}>
+        <button
+          type="button"
+          class="group flex w-full items-start gap-2.5 rounded-[10px] px-2 py-1.5 text-left hover:bg-foreground/5 focus-visible:bg-foreground/5 focus-visible:outline-none"
+          title="Open this thread"
+          data-od-id="thread-reference"
+          data-direction={link.direction}
+          data-tone={link.tone}
+          onclick={() => openWorkspaceThread(link.workspaceId, link.threadId)}
+        >
+          <Arrow
+            class="mt-0.5 size-3.5 shrink-0 text-muted-foreground group-hover:text-foreground"
+            aria-hidden="true"
+          />
+          <span class="min-w-0 flex-1">
+            <span
+              class="line-clamp-2 text-[13px] leading-snug font-medium text-foreground/90"
+              >{link.title}</span
+            >
+            <span
+              class="flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground"
+            >
+              <span class="truncate">{link.relation} · {link.status}</span>
+              <span
+                class={['size-1.5 shrink-0 rounded-full', TONE[link.tone]]}
+                aria-hidden="true"
+              ></span>
+            </span>
+          </span>
+        </button>
+      </li>
+    {/each}
     {#each entities as entity (entity.id)}
       {@const look = entityLook(entity.url)}
       {@const Icon = ICONS[look.kind]}

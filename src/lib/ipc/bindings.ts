@@ -670,6 +670,17 @@ async setRepoDefaultBranch(input: SetRepoDefaultBranchInput) : Promise<Result<nu
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * Makes the repo's thumbnail from the image at `path`, or clears it when `path` is `None`.
+ */
+async setRepoThumbnail(input: SetRepoThumbnailInput) : Promise<Result<null, Error>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("set_repo_thumbnail", { input }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async getRepoGit() : Promise<Result<RepoGitRuntime[], Error>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("get_repo_git") };
@@ -754,6 +765,12 @@ async resolveThreadMedia(source: string, workdir: string | null) : Promise<Resul
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
+},
+/**
+ * Keeps a preview document and returns the URL a sandboxed frame loads it from.
+ */
+async htmlPreviewUrl(html: string) : Promise<string> {
+    return await TAURI_INVOKE("html_preview_url", { html });
 },
 /**
  * Discards the scratch's conversation. The repo is not changed.
@@ -845,7 +862,7 @@ export const ATTACHED_LINE_PREFIX = "Attached: " as const;
 export const CONVERSATION_STEP_KINDS = ["sessionStarted","sessionResumed"] as const;
 export const DEFAULT_SETTINGS = {"bangs":[],"clickupFolderId":"","clickupHiddenStatuses":[],"clickupSpaceId":"","clickupWorkspaceId":"","defaultEngine":"claude","defaultRepo":"","editorApp":"","notifyApprovals":true,"notifyReviewFinished":true,"prPrompt":"","reduceMotion":false,"remoteBatteryFloor":30,"remoteEnabled":false,"remoteKeepAwake":true,"remotePort":47600,"runEverything":false,"sendAndNext":"newestUnread","terminalApp":"","worktreeRoot":"~/.harness/worktrees"} as const;
 export const ENGINE_EFFORTS = [{"id":"low","label":"Low"},{"id":"medium","label":"Medium"},{"id":"high","label":"High"},{"id":"xhigh","label":"Extra high"},{"id":"max","label":"Max"}] as const;
-export const ENGINE_MODELS = [{"id":"claude-fable-5-2","label":"Fable 5.2"},{"id":"claude-opus-5-6","label":"Opus 5.6"},{"id":"claude-sonnet-5-5","label":"Sonnet 5.5"},{"id":"claude-haiku-5-5","label":"Haiku 5.5"}] as const;
+export const ENGINE_MODELS = [{"id":"claude-fable-5-2","label":"Fable 5.2"},{"id":"claude-opus-5-6","label":"Opus 5.6"},{"id":"claude-opus-5-5","label":"Opus 5.5"},{"id":"claude-sonnet-5-5","label":"Sonnet 5.5"},{"id":"claude-haiku-5-5","label":"Haiku 5.5"}] as const;
 export const FINDINGS_BLOCK_TAG = "cormux-findings" as const;
 export const FIRST_CONVERSATION = "first" as const;
 export const MEDIA_EXTENSIONS = {"gif":"image","jpeg":"image","jpg":"image","m4v":"video","mov":"video","mp4":"video","png":"image","webm":"video","webp":"image"} as const;
@@ -1309,7 +1326,12 @@ copyPaths: string; runCommand: string | null;
 /**
  * Running the app in one workspace stops it in the repo's other workspaces.
  */
-singleInstance: boolean }
+singleInstance: boolean; 
+/**
+ * The file in the media folder the repo shows as its thumbnail, picked in Settings; `None`
+ * shows its letter badge. A paired phone loads it from `/v1/media/<thumbnail>`.
+ */
+thumbnail: string | null }
 /**
  * A repo the webview should offer no Remove for, and why.
  */
@@ -1319,6 +1341,10 @@ export type RepoRemovalBlock = { repoId: string; reason: string }
  * their own.
  */
 export type RepoRunCommand = { repoId: string; command: string; source: RunCommandSource }
+/**
+ * Where the webview loads a repo's thumbnail from, for repos with one.
+ */
+export type RepoThumbnail = { repoId: string; path: string }
 export type ResumeThreadSessionInput = { threadId: string; 
 /**
  * One of the thread's conversations; see [`crate::transcript::ThreadConversations`].
@@ -1402,6 +1428,11 @@ export type SetRepoDefaultBranchInput = { repoId: string; defaultBranch: string 
 export type SetRepoRunCommandInput = { repoId: string; runCommand: string | null }
 export type SetRepoSetupCommandsInput = { repoId: string; setupCommands: string }
 export type SetRepoSingleInstanceInput = { repoId: string; singleInstance: boolean }
+export type SetRepoThumbnailInput = { repoId: string; 
+/**
+ * The image to use; `None` goes back to the letter badge.
+ */
+path: string | null }
 export type Settings = { reduceMotion: boolean; 
 /**
  * Approve every tool request without asking. Questions still wait for the user.
@@ -1574,6 +1605,10 @@ workspaceRunCommands: WorkspaceRunCommand[];
  */
 repoRemovalBlocks: RepoRemovalBlock[]; 
 /**
+ * The file each repo with a thumbnail shows, for the webview's asset protocol.
+ */
+repoThumbnails: RepoThumbnail[]; 
+/**
  * Workspaces whose branch can't be switched now, and why.
  */
 workspaceBranchLocks: WorkspaceBranchLock[]; 
@@ -1692,9 +1727,15 @@ export type ThreadMedia = { kind: MediaKind; name: string;
  */
 path: string; 
 /**
- * A data URL for images small enough to show directly; `None` otherwise.
+ * A data URL for images small enough to show directly, for the phone; `None` otherwise,
+ * and always for the desktop webview, which loads `path`.
  */
-previewUrl: string | null }
+previewUrl: string | null; 
+/**
+ * An image's size in pixels, so its box is reserved before it loads; `None` for a
+ * recording or a header that couldn't be read.
+ */
+width: number | null; height: number | null }
 /**
  * The models or effort levels a thread can switch to, and the one it's on. A model is always
  * named; `None` for an effort is the engine's default, which only threads from before efforts
@@ -1738,7 +1779,7 @@ role: ThreadRole | null; engine: string; sessionId: string | null; status: Threa
  */
 retired: boolean; 
 /**
- * The thread this one is a sub-thread of: listed under it, and reporting to it.
+ * The thread this one is a sub-thread of, which it reports to.
  */
 parentThreadId: string | null; 
 /**

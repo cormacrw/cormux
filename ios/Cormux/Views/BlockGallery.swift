@@ -118,6 +118,26 @@ struct BlockGallery: View {
           MESSAGE ||--o{ MEDIA : references
         ```
         """),
+        ("html", """
+        Two buttons, as a fragment on the thread:
+
+        ```html-preview
+        <style>.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.pill{padding:6px 14px;border-radius:999px;background:#4f46e5;color:#fff;border:0;font:600 15px -apple-system;box-shadow:0 2px 8px rgba(79,70,229,.5)}.ghost{background:transparent;color:inherit;box-shadow:inset 0 0 0 1px currentColor}</style>
+        <div class="row"><button class="pill" onclick="this.textContent='Saved'">Save changes</button><button class="pill ghost">Cancel</button></div>
+        ```
+
+        A card, as a whole document:
+
+        ```html-preview
+        <!doctype html><html><head><style>body{margin:0;font-family:-apple-system;padding:20px;background:#f8fafc}.card{padding:18px;border-radius:14px;background:#fff;box-shadow:0 4px 20px rgba(0,0,0,.08)}h3{margin:0 0 6px}p{margin:0 0 14px;color:#64748b;font-size:14px}button{padding:8px 14px;border:0;border-radius:8px;background:#0f172a;color:#fff;font-weight:600}</style></head><body><div class="card"><h3>Upgrade to Pro</h3><p>Unlimited threads and priority support.</p><button onclick="this.textContent='Thanks!'">Upgrade</button></div></body></html>
+        ```
+
+        A plain html fence stays code:
+
+        ```html
+        <b>not run</b>
+        ```
+        """),
         ("math", """
         ```math
         \\int_0^\\infty e^{-x^2}\\,dx = \\frac{\\sqrt{\\pi}}{2}

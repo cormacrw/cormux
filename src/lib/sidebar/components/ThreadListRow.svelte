@@ -8,6 +8,7 @@
   import { nav } from '$lib/core/nav.svelte'
   import type { ThreadListRowItem } from '$lib/sidebar/thread-list-store.svelte'
   import { cn } from '$lib/utils'
+  import RepoBadge from '$lib/components/repo/RepoBadge.svelte'
   import LoaderCircle from '@lucide/svelte/icons/loader-circle'
   import AlarmClock from '@lucide/svelte/icons/alarm-clock'
   import AlarmClockOff from '@lucide/svelte/icons/alarm-clock-off'
@@ -94,7 +95,6 @@
       attention ? `needs attention, ${statusLine}` : statusLine,
       appPort ? `app running on port ${appPort}` : null,
       prLabel,
-      item.parentTitle ? `started by ${item.parentTitle}` : null,
       snoozedUntil
         ? `snoozed until ${formatSnoozeUntil(snoozedUntil, nowMs)}`
         : null,
@@ -125,7 +125,6 @@
       type="button"
       class={cn(
         'thread-row relative grid w-full grid-cols-[minmax(0,1fr)] overflow-hidden rounded-lg px-2.5 py-2 text-left transition-[background-color,transform,box-shadow] duration-(--dur-fast) ease-(--ease-out-snappy) outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 active:scale-[0.98] aria-[current=page]:bg-sidebar-accent dark:hover:bg-muted/50',
-        item.nested && 'pl-6',
         unread && 'font-bold',
       )}
       aria-current={isCurrent ? 'page' : undefined}
@@ -177,7 +176,14 @@
             class="flex min-w-0 items-center gap-1 text-[11px] text-muted-foreground"
           >
             {#if item.repoName}
-              <span class="max-w-[55%] shrink-0 truncate">{item.repoName}</span>
+              <span class="flex max-w-[55%] shrink-0 items-center gap-1">
+                <RepoBadge
+                  repoId={item.repoId}
+                  name={item.repoName}
+                  size={12}
+                />
+                <span class="truncate">{item.repoName}</span>
+              </span>
             {/if}
             {#if item.repoName && item.branch}
               <span class="opacity-60">·</span>
@@ -224,11 +230,6 @@
                 {/if}
               </span>
             {/if}
-          </span>
-        {/if}
-        {#if item.parentTitle && !item.nested}
-          <span class="truncate text-[11px] text-muted-foreground">
-            Started by {item.parentTitle}
           </span>
         {/if}
         {#if showStatus}

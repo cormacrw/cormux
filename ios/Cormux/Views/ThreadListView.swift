@@ -340,7 +340,7 @@ struct ThreadRowView: View {
             .foregroundStyle(theme.secondary)
             .padding(.top, 4)
             HStack(spacing: 6) {
-                RepoBadge(name: thread.repoName, size: 16)
+                RepoBadge(name: thread.repoName, thumbnail: thread.repoThumbnail, size: 16)
                 Text(thread.repoName)
                 Text("·").accessibilityHidden(true)
                 EngineMark(engine: thread.engine, size: 14)
@@ -361,10 +361,20 @@ struct ThreadRowView: View {
     }
 }
 
-/// The Mac sends no icon for a repo, so it gets a tile with its initial, coloured by its name.
+/// A repo's thumbnail, picked on the Mac, or until it has one (or while it loads) a tile with
+/// its initial coloured by its name. The Mac's sidebar colours the letter the same way: keep the
+/// hash and the palette's order in step with `src/lib/components/repo/repo-badge.ts`.
 struct RepoBadge: View {
     let name: String
+    /// The file in the Mac's media folder, from `RepoRecord.thumbnail`.
+    var thumbnail: String? = nil
     var size: CGFloat = 18
+
+    @Environment(RunnerClient.self) private var client: RunnerClient?
+    @State private var image: UIImage?
+
+    /// Decoded thumbnails by file name, so a list scrolling back to a row draws it at once.
+    @MainActor private static let decoded = NSCache<NSString, UIImage>()
 
     private var color: Color {
         let palette: [Color] = [.teal, .indigo, .pink, .orange, .green, .blue, .purple, .brown]
@@ -372,16 +382,51 @@ struct RepoBadge: View {
         return palette[sum % palette.count]
     }
 
+    private var shown: UIImage? {
+        guard let thumbnail else { return nil }
+        return image ?? Self.decoded.object(forKey: thumbnail as NSString)
+    }
+
     var body: some View {
-        RoundedRectangle(cornerRadius: size * 0.25, style: .continuous)
-            .fill(color.gradient)
-            .frame(width: size, height: size)
-            .overlay {
-                Text(name.prefix(1).uppercased())
-                    .font(.system(size: size * 0.6, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white)
+        let shape = RoundedRectangle(cornerRadius: size * 0.25, style: .continuous)
+        Group {
+            if let shown {
+                Image(uiImage: shown)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: size, height: size)
+                    .clipShape(shape)
+            } else {
+                shape
+                    .fill(color.gradient)
+                    .frame(width: size, height: size)
+                    .overlay {
+                        Text(name.prefix(1).uppercased())
+                            .font(.system(size: size * 0.6, weight: .bold, design: .rounded))
+                            .foregroundStyle(.white)
+                    }
             }
-            .accessibilityHidden(true)
+        }
+        .accessibilityHidden(true)
+        .task(id: thumbnail) { await load() }
+    }
+
+    private func load() async {
+        guard let thumbnail else {
+            image = nil
+            return
+        }
+        if let cached = Self.decoded.object(forKey: thumbnail as NSString) {
+            image = cached
+            return
+        }
+        image = nil
+        guard let client, let api = client.api,
+              let data = await client.media.fileData(name: thumbnail, api: api),
+              let decoded = UIImage(data: data)
+        else { return }
+        Self.decoded.setObject(decoded, forKey: thumbnail as NSString)
+        image = decoded
     }
 }
 

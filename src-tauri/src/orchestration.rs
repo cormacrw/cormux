@@ -217,7 +217,7 @@ pub struct NewThread {
     pub goal: String,
     pub base: Option<String>,
     pub model: Option<String>,
-    /// Listed under the caller and reporting to it. Otherwise the thread is its own, like one
+    /// Reporting to the caller. Otherwise the thread is its own, like one
     /// the user started, and the caller hears nothing more from it.
     pub sub_thread: bool,
 }

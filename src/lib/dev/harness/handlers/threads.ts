@@ -413,10 +413,17 @@ export function threadHandlers(runtime: HarnessRuntime) {
       return {
         kind,
         name,
-        path: `/fixtures/${name}`,
-        previewUrl: kind === 'image' ? PIXEL_PNG : null,
+        // The harness's convertFileSrc hands a path back as is, so an image's path is its pixels.
+        path: kind === 'image' ? PIXEL_PNG : `/fixtures/${name}`,
+        previewUrl: null,
+        // A screenshot's proportions, so the reserved box matches a real one.
+        width: kind === 'image' ? 1600 : null,
+        height: kind === 'image' ? 1000 : null,
       }
     },
+    // The core serves it on its own scheme; a browser has no app CSP to keep out of the frame.
+    html_preview_url: ({ html }: { html: string }) =>
+      `data:text/html;charset=utf-8,${encodeURIComponent(html)}`,
     // The core returns null for a file it can't decode, and the chip then goes without a thumbnail.
     image_preview: () => null,
   } satisfies HandlerSlice

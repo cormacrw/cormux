@@ -19,6 +19,7 @@
   import ExternalLink from '@lucide/svelte/icons/external-link'
   import GitPullRequest from '@lucide/svelte/icons/git-pull-request'
   import Trash2 from '@lucide/svelte/icons/trash-2'
+  import RepoBadge from './RepoBadge.svelte'
 
   let titleEl = $state<HTMLHeadingElement | null>(null)
   // Each repo's list starts over, so a Delete never names another repo's branch.
@@ -124,13 +125,16 @@
     <div class="mx-auto flex w-full max-w-[760px] flex-col gap-10 p-6">
       <!-- The title block is the page's title bar: empty space in it drags the window. -->
       <header class="grid gap-3" data-tauri-drag-region use:windowDrag>
-        <h1
-          bind:this={titleEl}
-          tabindex="-1"
-          class="text-2xl font-semibold tracking-tight outline-none"
-        >
-          {repo.name}
-        </h1>
+        <div class="flex min-w-0 items-center gap-3">
+          <RepoBadge repoId={repo.id} name={repo.name} size={36} />
+          <h1
+            bind:this={titleEl}
+            tabindex="-1"
+            class="min-w-0 truncate text-2xl font-semibold tracking-tight outline-none"
+          >
+            {repo.name}
+          </h1>
+        </div>
         <p
           class="w-fit max-w-full truncate rounded-md bg-muted px-2 py-1 font-mono text-xs text-muted-foreground select-text"
         >

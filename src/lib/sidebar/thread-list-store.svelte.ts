@@ -1,7 +1,6 @@
 import { nav } from '$lib/core/nav.svelte'
 import {
   latestThread,
-  nestThreadList,
   nextThreadAfterSend,
   recentThreads,
   sortThreadList,
@@ -23,20 +22,17 @@ type ThreadListItem = {
   /** The workspace id, or the scratch id for a read-only scratch. */
   id: string
   title: string
+  repoId: string | null
   repoName: string | null
   branch: string | null
   urgency: ThreadUrgency
   activityAtMs: number
   /** Null for a scratch, which is kept to read. */
   workspace: Workspace | null
-  /** The workspace whose thread started this one, and what it's called. */
-  parentId: string | null
-  parentTitle: string | null
 }
 
-/** A row in the list, which `nested` draws under its parent. */
+/** A row in the list. */
 export type ThreadListRowItem = ThreadListItem & {
-  nested: boolean
   /** When a snoozed thread comes back; null when it isn't snoozed. */
   snoozedUntilMs?: number | null
 }
@@ -50,14 +46,10 @@ class ThreadList {
     const activity = threadActivity.atMs
     const rows = workspaces.liveItems.map((workspace) => {
       const thread = threads.liveFor(workspace.id)
-      const parentThread = thread?.parentThreadId
-        ? threads.getById(thread.parentThreadId)
-        : undefined
-      const parent =
-        parentThread && workspaces.getById(parentThread.workspaceId)
       return {
         id: workspace.id,
         title: workspace.name,
+        repoId: workspace.repoId,
         repoName: repos.getById(workspace.repoId)?.name || null,
         branch: workspace.branch,
         urgency: attention.needsYou(workspace.id)
@@ -66,20 +58,17 @@ class ThreadList {
         activityAtMs:
           (thread && activity[thread.id]) || (workspace.createdAtMs ?? 0),
         workspace,
-        parentId: parent?.id ?? null,
-        parentTitle: parent?.name ?? null,
       }
     })
     const legacy = scratches.items.map((scratch) => ({
       id: scratch.id,
       title: scratch.title,
+      repoId: scratch.repoId,
       repoName: repos.getById(scratch.repoId)?.name ?? scratch.repoId,
       branch: null,
       urgency: 'quiet' as const,
       activityAtMs: activity[scratch.threadId] || (scratch.createdAtMs ?? 0),
       workspace: null,
-      parentId: null,
-      parentTitle: null,
     }))
     return sortThreadList([...rows, ...legacy])
   })
@@ -96,17 +85,15 @@ class ThreadList {
       nav.view === 'workspace' ? nav.workspaceId : null,
     )
     return {
-      threads: nestThreadList(threads),
-      working: nestThreadList(working),
+      threads,
+      working,
       // Soonest back first.
-      snoozed: nestThreadList(
-        [...snoozed].sort(
-          (a, b) => (snoozes.until[a.id] ?? 0) - (snoozes.until[b.id] ?? 0),
-        ),
-      ).map((item) => ({
-        ...item,
-        snoozedUntilMs: snoozes.until[item.id] ?? null,
-      })),
+      snoozed: [...snoozed]
+        .sort((a, b) => (snoozes.until[a.id] ?? 0) - (snoozes.until[b.id] ?? 0))
+        .map((item) => ({
+          ...item,
+          snoozedUntilMs: snoozes.until[item.id] ?? null,
+        })),
     }
   })
 

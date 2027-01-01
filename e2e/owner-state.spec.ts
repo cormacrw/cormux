@@ -91,7 +91,7 @@ test('the model picker shows nothing of the last thread’s pick while the next 
   await page.getByRole('button', { name: /^OAuth login,/ }).click()
   const model = page.locator('[data-od-id="composer-model"]')
   await model.click()
-  await page.getByRole('menuitemradio', { name: 'Opus' }).click()
+  await page.getByRole('menuitemradio', { name: 'Opus 5.6' }).click()
   await expect(model).toHaveText('Opus 5.6')
 
   await page.getByRole('button', { name: /^Billing fix,/ }).click()

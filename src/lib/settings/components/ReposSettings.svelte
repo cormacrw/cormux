@@ -5,7 +5,6 @@
   import { tick, untrack } from 'svelte'
   import { open } from '@tauri-apps/plugin-dialog'
   import ChevronDown from '@lucide/svelte/icons/chevron-down'
-  import Folder from '@lucide/svelte/icons/folder'
   import Plus from '@lucide/svelte/icons/plus'
   import Trash2 from '@lucide/svelte/icons/trash-2'
   import { Button } from '$lib/components/ui/button'
@@ -14,6 +13,8 @@
   import { Textarea } from '$lib/components/ui/textarea'
   import RepoDefaultBranchField from '$lib/settings/components/RepoDefaultBranchField.svelte'
   import RepoCopyPathsField from '$lib/settings/components/RepoCopyPathsField.svelte'
+  import RepoThumbnailField from '$lib/settings/components/RepoThumbnailField.svelte'
+  import RepoBadge from '$lib/components/repo/RepoBadge.svelte'
   import { commands } from '$lib/ipc'
   import { coreErrorText } from '$lib/core/core-error'
   import { toastCoreError } from '$lib/feedback/wire-feedback'
@@ -235,10 +236,7 @@
       data-od-id="settings-repo-{key}"
     >
       <div class="set-row flex flex-wrap items-center gap-2 px-4 py-3">
-        <Folder
-          class="size-4 shrink-0 text-muted-foreground"
-          aria-hidden="true"
-        />
+        <RepoBadge repoId={repo.id} name={repo.name} size={28} />
         <span class="txt min-w-0 flex-1">
           <span class="block text-sm font-medium">{repo.name}</span>
           <span
@@ -297,6 +295,7 @@
           id="repo-cfg-{key}"
           data-od-id="settings-repo-{key}-config"
         >
+          <RepoThumbnailField {repo} hintId="repo-thumbnail-hint-{key}" />
           <RepoDefaultBranchField
             {repo}
             hintId="repo-default-branch-hint-{key}"
