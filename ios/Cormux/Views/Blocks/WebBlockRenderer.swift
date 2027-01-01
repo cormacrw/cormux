@@ -39,22 +39,48 @@ final class WebBlockRenderer: NSObject {
     private var loading: Task<WKWebView?, Never>?
     private var tail: Task<Void, Never>?
     private var inFlight: [Request: Task<Outcome, Never>] = [:]
-    private let pictures = NSCache<NSString, UIImage>()
+    private let pictures = CostCache<Request, UIImage>(countLimit: 80, costLimit: WebBlockRenderer.picturesCostLimit)
     private var failures: Set<Request> = []
+    /// The size of every picture drawn, kept after the picture is let go, so a block drawn
+    /// again holds its place at the height it will come out rather than growing into it.
+    private let sizes = CostCache<Request, CGSize>(countLimit: 4000, costLimit: .max)
     private var pageLoaded: CheckedContinuation<Bool, Never>?
 
+    /// How much picture memory is kept for blocks off screen. A picture is drawn at the
+    /// screen's scale, so a tall diagram alone can be tens of megabytes.
+    static let picturesCostLimit = 48 << 20
+
     private override init() {
-        pictures.countLimit = 80
         super.init()
+        // Pictures can be drawn again; memory the system asks for back can't wait.
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.pictures.removeAll() }
+        }
     }
 
-    private func key(_ request: Request) -> NSString {
-        "\(request.kind.rawValue)|\(request.dark)|\(request.width)|\(request.fontSize)|\(request.background)|\(request.color)|\(request.source)" as NSString
+    /// What a picture costs to keep: its pixels, decoded.
+    static func cost(of image: UIImage) -> Int {
+        let width = Int((image.size.width * image.scale).rounded(.up))
+        let height = Int((image.size.height * image.scale).rounded(.up))
+        return width * height * 4
+    }
+
+    /// Keeps a picture for when the block comes back on screen.
+    func keep(_ image: UIImage, for request: Request) {
+        pictures.set(image, for: request, cost: Self.cost(of: image))
+        sizes.set(image.size, for: request)
+    }
+
+    /// How big the block's picture came out last time it was drawn, in points.
+    func drawnSize(_ request: Request) -> CGSize? {
+        sizes.value(for: request)
     }
 
     /// What's already drawn, so a block coming back on screen shows at once at its height.
     func cached(_ request: Request) -> Outcome? {
-        if let image = pictures.object(forKey: key(request)) { return .drawn(image) }
+        if let image = pictures.value(for: request) { return .drawn(image) }
         return failures.contains(request) ? .failed : nil
     }
 
@@ -72,7 +98,7 @@ final class WebBlockRenderer: NSObject {
         let outcome = await task.value
         inFlight[request] = nil
         switch outcome {
-        case .drawn(let image): pictures.setObject(image, forKey: key(request))
+        case .drawn(let image): keep(image, for: request)
         // Only the block's own failure is remembered; with no web view yet, the next ask tries again.
         case .failed: if webView != nil { failures.insert(request) }
         }
