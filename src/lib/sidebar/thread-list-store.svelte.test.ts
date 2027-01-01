@@ -5,16 +5,17 @@ import { createFixtures } from '$lib/dev/harness/fixtures'
 import { coreHandlers } from '$lib/dev/harness/handlers/core'
 import type { HarnessRuntime } from '$lib/dev/harness/runtime'
 
+// Hoisted with the mock below, which runs before this file's imports; filled in once they have.
+const core = vi.hoisted(() => ({ snapshot: (): unknown => null }))
+
 // The harness's own snapshot, so the stores see what the app does.
 const db = createFixtures()
 const { get_snapshot } = coreHandlers({
   db,
   emitStateChanged: () => {},
 } as unknown as HarnessRuntime)
-
 core.snapshot = () => get_snapshot() as Snapshot
 
-const core = vi.hoisted(() => ({ snapshot: (): unknown => null }))
 vi.mock('$lib/ipc/bindings', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   commands: {
