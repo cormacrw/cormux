@@ -140,8 +140,11 @@ function tokenPieces(token: Token, growing: boolean): Piece[] {
   return pieces
 }
 
-// Tokens whose blocks render differently apart than together; see `renderWhole`.
+// Tokens whose blocks render differently apart than together; see `renderWhole`. A definition
+// can also hide in another token (marked folds one into the paragraph before it) and come out
+// as one once media cuts that paragraph, so a line that looks like one counts too.
 const BINDS_OTHER_BLOCKS = new Set(['def', 'html'])
+const DEFINITION_LINE = /^ {0,3}\[[^\]\n]+\]:/m
 
 /**
  * Markdown split at what renders as components: fenced and math blocks, local media and
@@ -154,7 +157,10 @@ function segmentsOf(tokens: Token[], streaming: boolean): ReplySegment[] {
     : -1
   const segments: ReplySegment[] = []
   tokens.forEach((token, index) => {
-    const whole = BINDS_OTHER_BLOCKS.has(token.type)
+    // Only a finished text renders whole, so a growing one needn't look for definitions.
+    const whole =
+      BINDS_OTHER_BLOCKS.has(token.type) ||
+      (!streaming && DEFINITION_LINE.test(token.raw))
     for (const piece of tokenPieces(token, index === growing)) {
       if (piece.kind === 'text') {
         addText(segments, piece.raw, piece.isBlock, whole)

@@ -242,6 +242,12 @@ describe('parseProse', () => {
       streaming: false,
     })
     expect(html).toMatchObject({ kind: 'text', renderWhole: true })
+    // A definition marked folds into the paragraph before it, cut loose by the media there.
+    const folded = parseProse(
+      '![shot](/tmp/after.png)\n[a]: https://a.test\n* [a]',
+      { streaming: false },
+    ).find((segment) => segment.kind === 'text')
+    expect(folded).toMatchObject({ renderWhole: true })
     const [prose] = parseProse('One\n\n- two', { streaming: false })
     expect(prose).not.toHaveProperty('renderWhole')
   })
