@@ -63,7 +63,7 @@
     writeSidebarWidth(null)
   }
 
-  // On the root rather than the shell, so the backdrop's wordmark (outside the shell) follows it.
+  // On the root rather than the shell, so the backdrop's aurora (outside the shell) follows it.
   $effect(() => {
     const root = document.documentElement.style
     if (width == null) root.removeProperty('--sidebar-w')

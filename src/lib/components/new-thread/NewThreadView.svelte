@@ -28,7 +28,7 @@
   import { keyboardLayers } from '$lib/keyboard/layers.svelte'
   import { resolveDefaultRepoId } from '$lib/settings/default-repo'
   import { repos } from '$lib/state'
-  import { wordmark } from '$lib/background/wordmark.svelte'
+  import { scene } from '$lib/background/scene.svelte'
   import { nav } from '$lib/core/nav.svelte'
   import { settings } from '$lib/settings/store.svelte'
   import {
@@ -36,6 +36,7 @@
     firstPromptTransition,
   } from '$lib/thread/conversation-motion'
   import { startThread } from '$lib/workspace/start-thread'
+  import { freshHeroSeed } from '$lib/thread/conversations'
   import Folder from '@lucide/svelte/icons/folder'
 
   let repoId = $state('')
@@ -48,6 +49,8 @@
   let model = $state<string | null>(null)
   let effort = $state<string | null>(null)
   let titleEl: HTMLHeadingElement | undefined = $state()
+  /** Picks the greeting: a new one each time the page is opened. */
+  let heroSeed = $state(freshHeroSeed())
 
   const repo = $derived(repos.getById(repoId))
   const engine = $derived(pickedEngine ?? settings.values.defaultEngine)
@@ -84,6 +87,14 @@
       }
     })
   })
+
+  // Opening the page again, even from itself (⌘N), greets differently. Only a
+  // navigation does: the repos landing or changing keeps the line on screen.
+  onMount(() =>
+    nav.onNavigate((to) => {
+      if (to.view === 'newThread') heroSeed = freshHeroSeed(heroSeed)
+    }),
+  )
 
   $effect(() =>
     nav.onArrival(() => {
@@ -130,7 +141,7 @@
     // The greeting falls away and the conversation rises in, as on a first prompt in a thread.
     firstPromptTransition(
       () => openWorkspace(workspaceId),
-      () => wordmark.glide(),
+      () => scene.glide(),
       enterConversation,
     )
     return true
@@ -180,17 +191,13 @@
   aria-labelledby="new-thread-title"
   data-od-id="new-thread"
 >
+  <!-- No visible title: just room to drag the window by, with the heading kept for screen readers. -->
   <header
-    class="flex items-center px-4 py-3"
+    class="flex h-12 shrink-0 items-center px-4"
     data-tauri-drag-region
     use:windowDrag
   >
-    <h1
-      bind:this={titleEl}
-      id="new-thread-title"
-      tabindex="-1"
-      class="text-[15px] font-medium tracking-tight outline-none"
-    >
+    <h1 bind:this={titleEl} id="new-thread-title" tabindex="-1" class="sr-only">
       New thread
     </h1>
   </header>
@@ -199,7 +206,7 @@
     <div class="@container min-h-0 flex-1 overflow-y-auto">
       <div class={HERO_COLUMN}>
         {#if repos.items.length}
-          <ThreadHero greeting="new-thread:new" />
+          <ThreadHero greeting={heroSeed} />
         {:else}
           <div
             class="mt-auto flex flex-col items-start gap-3 pb-10"
