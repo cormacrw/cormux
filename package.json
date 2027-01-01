@@ -16,6 +16,8 @@
     "format": "prettier --write .",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "build:e2e": "VITE_E2E_HARNESS=1 vite build --outDir dist-e2e",
+    "test:e2e:perf": "E2E_PROD=1 playwright test e2e/thread-scroll-stability.spec.ts e2e/thread-motion.spec.ts",
     "tauri": "tauri",
     "build:dmg": "tauri build --bundles dmg",
     "clean": "rm -rf dist e2e/output test-results playwright-report && cargo clean --manifest-path src-tauri/Cargo.toml"
