@@ -191,13 +191,15 @@ fn copy_and_record(
     path: &Path,
     (modified_ms, size): (i64, i64),
 ) -> Result<Option<ThreadMedia>> {
-    let media = copy_in_with(media_dir, path)?;
-    if let Some(media) = &media
-        && let Err(error) = store.record_media_version(key, modified_ms, size, &media.path)
-    {
+    let Some(copied) = copy_version(media_dir, path)? else {
+        return Ok(None);
+    };
+    // The version copied, which is the one looked at unless the file changed since.
+    let (modified_ms, size) = copied.version.unwrap_or((modified_ms, size));
+    if let Err(error) = store.record_media_version(key, modified_ms, size, &copied.media.path) {
         log::warn!("recording a version of {key}: {error}");
     }
-    Ok(media)
+    Ok(Some(copied.media))
 }
 
 /// A copy already in the media folder, shown under the name it was referenced by.
@@ -230,6 +232,58 @@ pub fn copy_in(media_dir: &Path, path: &Path) -> Result<Option<ThreadMedia>> {
 }
 
 fn copy_in_with(media_dir: &Path, path: &Path) -> Result<Option<ThreadMedia>> {
+    Ok(copy_version(media_dir, path)?.map(|copied| copied.media))
+}
+
+struct Copied {
+    media: ThreadMedia,
+    /// The copied file's modified time in Unix ms and its size, as `media_versions` keys it.
+    version: Option<(i64, i64)>,
+}
+
+/// What a stored copy's name is keyed on besides the path: the size, and the modified and
+/// changed times to the nanosecond. `cp -p`, `touch -r` and `rsync -t` set a modified time back,
+/// so two contents at one path can share one; the changed time moves on every write and can't be
+/// set, so no two do. The runner tells the phone a stored name never changes, so a name must
+/// never be given other bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct FileVersion {
+    len: u64,
+    modified: (i64, i64),
+    changed: (i64, i64),
+}
+
+impl FileVersion {
+    fn of(metadata: &std::fs::Metadata) -> Self {
+        use std::os::unix::fs::MetadataExt;
+        Self {
+            len: metadata.len(),
+            modified: (metadata.mtime(), metadata.mtime_nsec()),
+            changed: (metadata.ctime(), metadata.ctime_nsec()),
+        }
+    }
+
+    fn as_recorded(self) -> Option<(i64, i64)> {
+        let ms = self.modified.0.checked_mul(1000)? + self.modified.1 / 1_000_000;
+        Some((ms, i64::try_from(self.len).ok()?))
+    }
+}
+
+/// Copies a file still being written are retried this many times before giving up.
+const COPY_ATTEMPTS: usize = 3;
+
+/// Changes the file being copied, for a test.
+#[cfg(test)]
+type Change = Box<dyn FnOnce(&Path)>;
+
+#[cfg(test)]
+thread_local! {
+    /// Runs once between a copy and the check after it, for a test to change the file there.
+    static WHILE_COPYING: std::cell::RefCell<Option<Change>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+fn copy_version(media_dir: &Path, path: &Path) -> Result<Option<Copied>> {
     if !path.is_file() {
         return Ok(None);
     }
@@ -240,50 +294,74 @@ fn copy_in_with(media_dir: &Path, path: &Path) -> Result<Option<ThreadMedia>> {
     let Some(format) = media::sniff(path) else {
         return Ok(None);
     };
-    let Ok(metadata) = std::fs::metadata(path) else {
-        return Ok(None);
-    };
-    if metadata.len() > format.kind.shown_limit() {
-        return Ok(None);
-    }
-
-    // One copy per file version: re-renders of a thread reuse it, an overwritten
-    // screenshot (new mtime or size) lands as a fresh copy.
-    let modified = metadata
-        .modified()
-        .ok()
-        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|duration| (duration.as_secs(), duration.subsec_nanos()))
-        .unwrap_or_default();
-    let mut hasher = DefaultHasher::new();
-    path.hash(&mut hasher);
-    metadata.len().hash(&mut hasher);
-    modified.hash(&mut hasher);
-    let stored_name = format!(
-        "{:016x}-{}.{}",
-        hasher.finish(),
-        safe_stem(&name),
-        format.canonical
-    );
     std::fs::create_dir_all(media_dir)
         .map_err(|error| crate::error::Error::Workspace(error.to_string()))?;
-    let stored = media_dir.join(&stored_name);
-    let already = std::fs::metadata(&stored).is_ok_and(|meta| meta.len() == metadata.len());
-    if !already {
-        media::put_whole(&stored, |temp| std::fs::copy(path, temp).map(|_| ()))
-            .map_err(|error| crate::error::Error::Workspace(error.to_string()))?;
-    }
+
+    // One copy per file version: re-renders of a thread reuse it, an overwritten screenshot
+    // lands as a fresh copy. The name is settled from the version before the copy, and the
+    // copy only takes it if the file is still that version after, so a file rewritten
+    // mid-copy can't leave another version's bytes, or a mix, under it.
+    let mut attempt = 0;
+    let (stored, version) = loop {
+        let Ok(metadata) = std::fs::metadata(path) else {
+            return Ok(None);
+        };
+        if metadata.len() > format.kind.shown_limit() {
+            return Ok(None);
+        }
+        let version = FileVersion::of(&metadata);
+        let mut hasher = DefaultHasher::new();
+        path.hash(&mut hasher);
+        version.hash(&mut hasher);
+        let stored = media_dir.join(format!(
+            "{:016x}-{}.{}",
+            hasher.finish(),
+            safe_stem(&name),
+            format.canonical
+        ));
+        if std::fs::metadata(&stored).is_ok_and(|meta| meta.len() == version.len) {
+            break (stored, version);
+        }
+        let copied = media::put_whole(&stored, |temp| {
+            std::fs::copy(path, temp)?;
+            #[cfg(test)]
+            if let Some(change) = WHILE_COPYING.with(|hook| hook.borrow_mut().take()) {
+                change(path);
+            }
+            let after = std::fs::metadata(path).map(|metadata| FileVersion::of(&metadata))?;
+            if after == version {
+                Ok(())
+            } else {
+                Err(std::io::Error::other("it changed while being copied"))
+            }
+        });
+        match copied {
+            Ok(()) => break (stored, version),
+            Err(error) => {
+                attempt += 1;
+                if attempt == COPY_ATTEMPTS {
+                    return Err(crate::error::Error::Workspace(format!(
+                        "copying {}: {error}",
+                        path.display()
+                    )));
+                }
+            }
+        }
+    };
     let size = match format.kind {
         MediaKind::Image => media::image_size(&stored),
         MediaKind::Video => None,
     };
-    Ok(Some(ThreadMedia {
-        preview_url: None,
-        width: size.map(|(width, _)| width),
-        height: size.map(|(_, height)| height),
-        kind: format.kind,
-        name,
-        path: stored.display().to_string(),
+    Ok(Some(Copied {
+        media: ThreadMedia {
+            preview_url: None,
+            width: size.map(|(width, _)| width),
+            height: size.map(|(_, height)| height),
+            kind: format.kind,
+            name,
+            path: stored.display().to_string(),
+        },
+        version: version.as_recorded(),
     }))
 }
 
@@ -624,6 +702,68 @@ mod tests {
                 .is_none(),
             "nothing was there yet"
         );
+    }
+
+    /// Bug: a stored copy's name was keyed on the path, size and modified time, which `cp -p`
+    /// or `touch -r` can repeat for other bytes. The second content then resolved to the first's
+    /// copy, and a phone told the name never changes kept the wrong picture.
+    #[test]
+    fn other_bytes_with_the_same_size_and_modified_time_get_their_own_copy() {
+        let (_dir, root) = root();
+        let media_dir = root.join("media");
+        let shot = root.join("shot.png");
+        let first = [PNG, b"first"].concat();
+        let other = [PNG, b"other"].concat();
+        write_at(&shot, &first, 1_000);
+        let one = resolve_with(&media_dir, shot.to_str().unwrap(), None)
+            .unwrap()
+            .unwrap();
+        write_at(&shot, &other, 1_000);
+        let two = resolve_with(&media_dir, shot.to_str().unwrap(), None)
+            .unwrap()
+            .unwrap();
+        assert_ne!(one.path, two.path);
+        assert_eq!(std::fs::read(&one.path).unwrap(), first);
+        assert_eq!(std::fs::read(&two.path).unwrap(), other);
+    }
+
+    /// Bug: a file rewritten while it was being copied left the new bytes under the name of
+    /// the version stat'd before the copy, and that version was recorded for them, so a reply
+    /// from before the rewrite could show the rewrite. The copy now only lands if the file is
+    /// the version it was named for, and what's recorded is the version copied.
+    #[test]
+    fn a_file_rewritten_mid_copy_is_stored_under_its_own_version() {
+        let (_dir, root) = root();
+        let store = Store::in_memory().unwrap();
+        let media_dir = root.join("media");
+        let shot = root.join("shot.png");
+        let source = shot.to_str().unwrap();
+        let first = [PNG, b"first"].concat();
+        let second = [PNG, b"second!"].concat();
+        write_at(&shot, &first, 1_000);
+        let rewrite = second.clone();
+        WHILE_COPYING.with(|hook| {
+            *hook.borrow_mut() = Some(Box::new(move |path: &Path| write_at(path, &rewrite, 3_000)));
+        });
+
+        let media = resolve_at(&store, &media_dir, source, None, None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(std::fs::read(&media.path).unwrap(), second);
+        assert_eq!(
+            store.media_version_at(source, 2_000).unwrap(),
+            None,
+            "the rewrite isn't recorded as the version from before it"
+        );
+        assert_eq!(
+            store.media_version_at(source, 3_000).unwrap(),
+            Some(media.path.clone())
+        );
+        let names: Vec<_> = std::fs::read_dir(&media_dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(names.len(), 1, "one copy, no temp: {names:?}");
     }
 
     #[test]

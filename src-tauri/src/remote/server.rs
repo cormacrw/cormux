@@ -526,8 +526,11 @@ async fn media(
     let headers = response.headers_mut();
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(mime));
     headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
-    // A name in the media folder is never reused for other bytes: a copy's is keyed on its
-    // source's size and modified time, a thumbnail's on what it shows.
+    // A name in the media folder is never given other bytes: a copy's is keyed on its source's
+    // path, size, and modified and changed times, and only lands if the source was still that
+    // version once copied (`thread_media::copy_version`); a thumbnail's is keyed on what it
+    // shows. Every file lands whole by rename (`media::put_whole`), and names starting with a
+    // dot, as the part-written ones do, are never served.
     headers.insert(
         header::CACHE_CONTROL,
         HeaderValue::from_static("private, max-age=31536000, immutable"),
