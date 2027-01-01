@@ -536,7 +536,8 @@ mod tests {
             (
                 "message",
                 json!({ "type": "messageChunk", "role": "user",
-                        "text": ThreadReport::prompt(&reports) }),
+                        "text": reports.iter().map(ThreadReport::render)
+                            .collect::<Vec<_>>().join("\n\n") }),
             ),
             (
                 "message",

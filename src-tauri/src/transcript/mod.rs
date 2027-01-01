@@ -35,6 +35,7 @@ use crate::timeline::TimelineStep;
 
 pub use conversations::{CONVERSATION_STEP_KINDS, FIRST_CONVERSATION, ThreadConversations};
 use conversations::{Conversations, Counted, is_boundary};
+pub use read::{Entry, Speaker};
 pub use store::ThreadActivityRow;
 pub(crate) use store::activity_in;
 pub use upgrade::{MIGRATION, PERMISSION_CARDS, RETIRED_REVIEW_STEPS, THREAD_REPORTS};
@@ -157,6 +158,9 @@ pub enum ThreadReports {
     },
 }
 
+/// Heads a prompt of reports: the timeline draws each as a card, never the prompt itself.
+const REPORTS_HEADER: &str = "Reports from your sub-threads. The user doesn't see this message, so tell them what came back.";
+
 /// One sub-thread's report: where it stands, and what it last said or is stuck on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct ThreadReport {
@@ -169,10 +173,11 @@ pub struct ThreadReport {
 }
 
 impl ThreadReport {
-    /// Every report as the one prompt the engine gets.
+    /// Every report as the one prompt the engine gets, under a line saying what to do with
+    /// them: told here rather than in the system prompt, only sessions that get one pay for it.
     pub fn prompt(reports: &[Self]) -> String {
         let rendered: Vec<String> = reports.iter().map(Self::render).collect();
-        rendered.join("\n\n")
+        format!("{REPORTS_HEADER}\n\n{}", rendered.join("\n\n"))
     }
 
     /// What a sub-thread says is its output, not an instruction, so the engine gets it marked

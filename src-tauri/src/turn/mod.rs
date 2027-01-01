@@ -742,7 +742,7 @@ mod tests {
         let mut seen = Vec::new();
         while let Ok(command) = engine.try_recv() {
             if let EngineCommand::Prompt(prompt) = command {
-                seen.push(prompt.text);
+                seen.push(crate::workspace_start::without_branch_note(&prompt.text).to_string());
             }
         }
         seen

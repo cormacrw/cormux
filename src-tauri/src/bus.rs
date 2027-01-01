@@ -58,6 +58,8 @@ pub struct TurnSpan {
 /// hears last.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Listener {
+    /// Records the media a turn showed, before anything reacts to the turn.
+    Media,
     Feedback,
     Orchestration,
 }
