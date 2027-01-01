@@ -1530,7 +1530,7 @@ role: ThreadRole | null; engine: string; sessionId: string | null; status: Threa
  */
 retired: boolean; 
 /**
- * The thread this one is a sub-thread of: listed under it, and reporting to it.
+ * The thread this one is a sub-thread of, which it reports to.
  */
 parentThreadId: string | null; 
 /**

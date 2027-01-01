@@ -121,7 +121,7 @@ pub struct ThreadRow {
     pub cost_usd: Option<f64>,
     /// Kept to read but can't be continued: a workspace's older thread.
     pub retired: bool,
-    /// The thread this one is a sub-thread of: listed under it, and reporting to it.
+    /// The thread this one is a sub-thread of, which it reports to.
     pub parent_thread_id: Option<String>,
     /// The thread that started this one through `create_thread`, as a sub-thread or not.
     pub started_by_thread_id: Option<String>,
