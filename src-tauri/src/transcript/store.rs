@@ -125,6 +125,33 @@ static ACTIVITY_SQL: LazyLock<String> = LazyLock::new(|| {
     )
 });
 
+/// A thread's session steps. The row condition must stay word for word what the
+/// `thread_events_session_steps` partial index declares, or SQLite reads every tool row of the
+/// thread to find them.
+static SESSION_STEPS_SQL: LazyLock<String> = LazyLock::new(|| {
+    let kinds = super::CONVERSATION_STEP_KINDS
+        .map(|kind| format!("'{kind}'"))
+        .join(", ");
+    format!(
+        "SELECT seq, payload FROM thread_events
+         WHERE thread_id = ?1 AND kind = '{TOOL}'
+           AND CASE WHEN json_valid(payload) THEN json_extract(payload, '$.step.kind') END
+               IN ({kinds})
+         ORDER BY seq"
+    )
+});
+
+/// The thread's messages whose role is the user's, through `thread_events_messages`. Only a
+/// user's message reads as one, so this holds every row that does, and maybe a few more.
+static USER_MESSAGES_SQL: LazyLock<String> = LazyLock::new(|| {
+    format!(
+        "SELECT seq, {AT_MS}, payload FROM thread_events
+         WHERE thread_id = ?1 AND kind = '{MESSAGE}'
+           AND CASE WHEN json_valid(payload) THEN json_extract(payload, '$.role') END = 'user'
+         ORDER BY seq"
+    )
+});
+
 pub(crate) fn activity_in(conn: &Connection) -> Result<Vec<ThreadActivityRow>> {
     query_all(conn, &ACTIVITY_SQL, |row| {
         Ok(ThreadActivityRow {
@@ -198,28 +225,70 @@ impl Store {
         })
     }
 
-    /// The thread's session steps as `(seq, payload)`, oldest first.
-    pub fn session_steps(&self, thread_id: &str) -> Result<Vec<(i64, String)>> {
-        let kinds = super::CONVERSATION_STEP_KINDS
-            .map(|kind| format!("'{kind}'"))
-            .join(", ");
+    /// How SQLite finds a thread's session steps, for checking it uses its index.
+    #[cfg(test)]
+    pub fn session_steps_query_plan(&self) -> Result<String> {
         self.with_read(|conn| {
-            query_rows(
-                conn,
-                &format!(
-                    "SELECT seq, payload FROM thread_events
-                 WHERE thread_id = ?1 AND kind = '{TOOL}'
-                   AND CASE WHEN json_valid(payload) THEN json_extract(payload, '$.step.kind') END
-                       IN ({kinds})
-                 ORDER BY seq"
-                ),
-                [thread_id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
+            let mut stmt = conn.prepare(&format!("EXPLAIN QUERY PLAN {}", *SESSION_STEPS_SQL))?;
+            let rows = stmt.query_map(["t1"], |row| row.get::<_, String>(3))?;
+            Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?.join("\n"))
         })
     }
 
-    /// Every row of the thread as `(seq, at_ms, payload if it is a message)`, oldest first.
+    /// The thread's session steps as `(seq, payload)`, oldest first.
+    pub fn session_steps(&self, thread_id: &str) -> Result<Vec<(i64, String)>> {
+        self.with_read(|conn| {
+            query_rows(conn, &SESSION_STEPS_SQL, [thread_id], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+        })
+    }
+
+    /// The rows a thread's conversation summaries depend on, oldest first, as `(seq, at_ms,
+    /// payload if it is a message)`: the first and last row between each pair of `boundaries`
+    /// (the session steps' seqs, oldest first) and every message from the user. A summary only
+    /// reads where each conversation starts and last moved, and what you asked in it, so these
+    /// summarise the same as every row does, without reading a long thread end to end.
+    pub fn conversation_rows(
+        &self,
+        thread_id: &str,
+        boundaries: &[i64],
+    ) -> Result<Vec<(i64, i64, Option<String>)>> {
+        self.with_read(|conn| {
+            let mut rows: Vec<(i64, i64, Option<String>)> =
+                query_rows(conn, &USER_MESSAGES_SQL, [thread_id], |row| {
+                    Ok((row.get(0)?, row.get(1)?, Some(row.get(2)?)))
+                })?;
+            let mut ends = conn.prepare_cached(
+                "SELECT MIN(seq), MAX(seq) FROM thread_events
+                 WHERE thread_id = ?1 AND seq > ?2 AND seq < ?3",
+            )?;
+            let mut at = conn.prepare_cached(&format!(
+                "SELECT {AT_MS} FROM thread_events WHERE thread_id = ?1 AND seq = ?2"
+            ))?;
+            let starts = std::iter::once(0).chain(boundaries.iter().copied());
+            let stops = boundaries.iter().copied().chain(std::iter::once(i64::MAX));
+            for (after, before) in starts.zip(stops) {
+                let (first, last): (Option<i64>, Option<i64>) = ends
+                    .query_row(rusqlite::params![thread_id, after, before], |row| {
+                        Ok((row.get(0)?, row.get(1)?))
+                    })?;
+                for seq in first.into_iter().chain(last) {
+                    let at_ms =
+                        at.query_row(rusqlite::params![thread_id, seq], |row| row.get(0))?;
+                    rows.push((seq, at_ms, None));
+                }
+            }
+            // A user message that is also a stretch's end is kept once, with its text.
+            rows.sort_by_key(|(seq, _, payload)| (*seq, payload.is_none()));
+            rows.dedup_by_key(|(seq, ..)| *seq);
+            Ok(rows)
+        })
+    }
+
+    /// Every row of the thread as `(seq, at_ms, payload if it is a message)`, oldest first:
+    /// what `conversation_rows` stands in for, which tests hold it to.
+    #[cfg(test)]
     pub fn message_rows(&self, thread_id: &str) -> Result<Vec<(i64, i64, Option<String>)>> {
         self.with_read(|conn| {
             query_rows(
