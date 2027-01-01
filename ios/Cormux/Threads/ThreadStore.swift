@@ -22,7 +22,8 @@ final class ThreadStore {
     private(set) var sending: String?
 
     @ObservationIgnored private weak var client: RunnerClient?
-    @ObservationIgnored private var events: [TimedEvent] = []
+    /// Every event read or streamed, in store order. Readable for tests.
+    @ObservationIgnored private(set) var events: [TimedEvent] = []
     @ObservationIgnored private var approvals: [ApprovalRow] = []
     @ObservationIgnored private var oldestSeq: Int?
     @ObservationIgnored private var newestSavedSeq: Int?
@@ -31,6 +32,11 @@ final class ThreadStore {
     @ObservationIgnored private var catchingUp = false
     @ObservationIgnored private var catchUpAgain = false
     @ObservationIgnored private var opens = 0
+    /// The conversation folded so far, kept so streamed events fold onto it rather than the
+    /// whole conversation being folded again for every batch.
+    @ObservationIgnored private var folder = TimelineFolder(approvals: [])
+    /// How many of `events` the folder has seen, and which conversation it folded them for.
+    @ObservationIgnored private var folded: (events: Int, conversation: String)?
 
     static let page = 300
 
@@ -60,6 +66,7 @@ final class ThreadStore {
 
     func reset() {
         events = []
+        folded = nil
         items = []
         currentTool = nil
         loaded = false
@@ -159,12 +166,14 @@ final class ThreadStore {
         }
     }
 
-    private func applyPending() {
+    /// Folds what has streamed in since the last batch. Internal so tests can run a batch now.
+    func applyPending() {
         flush = nil
         let batch = pending
         pending = []
         guard !batch.isEmpty else { return }
-        events = Timeline.appendStreamed(events, batch, atMs: Date().epochMs)
+        let next = Timeline.appendingStreamed(events, batch, atMs: Date().epochMs)
+        events = next.events
         if let newest = batch.compactMap(\.seq).max() {
             newestSavedSeq = max(newestSavedSeq ?? 0, newest)
         }
@@ -174,7 +183,7 @@ final class ThreadStore {
         }) {
             sending = nil
         }
-        rebuild()
+        rebuild(appended: next.appended)
     }
 
     private func adoptSaved(_ saved: [SavedEvent]) {
@@ -182,8 +191,9 @@ final class ThreadStore {
             if !loaded { rebuild() }
             return
         }
-        events = Timeline.mergeSaved(events, saved.map(TimedEvent.init))
-        rebuild()
+        let next = Timeline.mergingSaved(events, saved.map(TimedEvent.init))
+        events = next.events
+        rebuild(appended: next.appended)
     }
 
     func approvalsChanged(_ rows: [ApprovalRow]) {
@@ -192,8 +202,18 @@ final class ThreadStore {
         if loaded { rebuild() }
     }
 
-    private func rebuild() {
-        let fold = Timeline.fold(events: Timeline.currentConversation(events), approvals: approvals)
+    /// Folds the conversation again. `appended` says `events` only gained rows at its end since
+    /// the last fold, which then picks up where it was.
+    private func rebuild(appended: Bool = false) {
+        let conversation = events.last?.conversation
+        if appended, let folded, folded.conversation == conversation, folded.events <= events.count {
+            folder.append(events[folded.events...].lazy.filter { Timeline.shows($0, in: folded.conversation) })
+        } else {
+            folder = TimelineFolder(approvals: approvals)
+            folder.append(Timeline.currentConversation(events))
+        }
+        folded = conversation.map { (events.count, $0) }
+        let fold = folder.result()
         if fold.items != items { items = fold.items }
         if fold.currentTool != currentTool { currentTool = fold.currentTool }
     }

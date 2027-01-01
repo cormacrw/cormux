@@ -114,205 +114,20 @@ enum Timeline {
     /// The conversation showing now: the one the newest event is in, without the step that began it.
     static func currentConversation(_ events: [TimedEvent]) -> [TimedEvent] {
         guard let id = events.last?.conversation else { return [] }
-        return events.filter { row in
-            guard row.conversation == id else { return false }
-            if case .step(_, _, _, let step) = row.event, step.beginsConversation { return false }
-            return true
-        }
+        return events.filter { shows($0, in: id) }
     }
 
-    private struct Merged {
-        var entry: TimedEvent
-        var output: String?
-    }
-
-    /// Engines fill in a tool call after announcing it, so each update is folded into its call.
-    /// A step written twice keeps its first.
-    private static func mergeToolUpdates(_ events: [TimedEvent]) -> [Merged] {
-        var merged: [Merged] = []
-        var callIndex: [String: Int] = [:]
-        for entry in events {
-            switch entry.event {
-            case .toolCall(let call):
-                if callIndex[call.id] != nil { continue }
-                callIndex[call.id] = merged.count
-                merged.append(Merged(entry: entry))
-            case .step(let id, _, _, _):
-                if callIndex[id] != nil { continue }
-                callIndex[id] = merged.count
-                merged.append(Merged(entry: entry))
-            case .toolCallUpdate(let update):
-                guard let index = callIndex[update.id],
-                      case .toolCall(var call) = merged[index].entry.event
-                else { continue }
-                call.title = update.title ?? call.title
-                call.status = update.status ?? call.status
-                if !update.locations.isEmpty { call.locations = update.locations }
-                merged[index].entry.event = .toolCall(call)
-                merged[index].output = update.output ?? merged[index].output
-            default:
-                merged.append(Merged(entry: entry))
-            }
-        }
-        return merged
+    /// Whether the row is drawn in the conversation `id`.
+    static func shows(_ row: TimedEvent, in id: String) -> Bool {
+        guard row.conversation == id else { return false }
+        if case .step(_, _, _, let step) = row.event, step.beginsConversation { return false }
+        return true
     }
 
     static func fold(events: [TimedEvent], approvals: [ApprovalRow]) -> TimelineFold {
-        let approvalById = Dictionary(keepingFirst: approvals.map { ($0.id, $0) })
-        var items: [TimelineItem] = []
-        var run: [RunStep] = []
-        var runSeq = 0
-        var childrenOf: [String: [RunStep]] = [:]
-        var known: Set<String> = []
-        var autoApproved = false
-        var sealMessage = false
-        var runStartedAt: Double = 0
-        var currentTool: String?
-
-        func flushRun() {
-            guard let first = run.first else { return }
-            items.append(TimelineItem(id: "run-\(first.id)", seq: runSeq, atMs: 0, kind: .toolRun(run)))
-            run.removeAll()
-        }
-
-        func message(_ make: (String) -> TimelineItem.Kind, _ name: String, _ text: String, _ seq: Int, _ atMs: Double) {
-            if !sealMessage, let last = items.last {
-                switch (last.kind, name) {
-                // Each message from you is whole and its own; only the agent's stream in chunks.
-                case (.reply(let before), "reply"), (.thought(let before), "thought"):
-                    items[items.count - 1].kind = make(before + text)
-                    items[items.count - 1].seq = seq
-                    sealMessage = false
-                    return
-                default:
-                    break
-                }
-            }
-            items.append(TimelineItem(id: "\(name)-\(seq)", seq: seq, atMs: atMs, kind: make(text)))
-            sealMessage = false
-        }
-
-        for merged in mergeToolUpdates(events) {
-            let seq = merged.entry.seq
-            let atMs = merged.entry.atMs
-            let event = merged.entry.event
-            if event.endsTurn {
-                flushRun()
-                if runStartedAt > 0, atMs >= runStartedAt {
-                    items.append(TimelineItem(
-                        id: "run-worked-\(seq)", seq: seq, atMs: atMs,
-                        kind: .worked(startedAtMs: runStartedAt)
-                    ))
-                }
-                runStartedAt = 0
-                sealMessage = true
-                currentTool = nil
-                continue
-            }
-            switch event {
-            case .messageChunk(let role, let text, let attachments):
-                flushRun()
-                if role == "user" {
-                    if runStartedAt == 0, atMs > 0 { runStartedAt = atMs }
-                    message({ .user($0) }, "user", text, seq, atMs)
-                    items[items.count - 1].media = attachments
-                } else if role == "agent" {
-                    message({ .reply($0) }, "reply", text, seq, atMs)
-                } else {
-                    message({ .thought($0) }, "thought", text, seq, atMs)
-                }
-            case .threadReports(let reports):
-                flushRun()
-                if runStartedAt == 0, atMs > 0 { runStartedAt = atMs }
-                items.append(TimelineItem(id: "reports-\(seq)", seq: seq, atMs: atMs, kind: .reports(reports)))
-                sealMessage = true
-            case .step(let id, let title, let detail, let step):
-                if !step.joinsRun {
-                    flushRun()
-                    items.append(TimelineItem(id: id, seq: seq, atMs: atMs, kind: .event(title: title, detail: detail)))
-                    break
-                }
-                if run.isEmpty { runSeq = seq }
-                run.append(RunStep(id: id, role: nil, title: title, detail: detail, autoApproved: autoApproved))
-                autoApproved = false
-            case .toolCall(let call):
-                // A question or a plan asking to start shows as its approval card instead.
-                if call.hidden { break }
-                if run.isEmpty { runSeq = seq }
-                let step = RunStep(
-                    id: call.id, role: call.role, title: call.title, detail: call.detail,
-                    locations: call.locations, status: call.status, autoApproved: autoApproved
-                )
-                autoApproved = false
-                known.insert(call.id)
-                if let parent = call.parentId, known.contains(parent) {
-                    // A subagent's steps can land runs after the step that spawned them.
-                    childrenOf[parent, default: []].append(step)
-                    break
-                }
-                run.append(step)
-            case .plan(let steps):
-                flushRun()
-                // An agent re-sends its list as it works: that ticks the turn's plan off.
-                let lastUser = items.lastIndex {
-                    switch $0.kind {
-                    case .user, .reports: return true
-                    default: return false
-                    }
-                } ?? -1
-                let current = items.lastIndex {
-                    if case .plan = $0.kind { return true }
-                    return false
-                } ?? -1
-                if current > lastUser {
-                    items[current].kind = .plan(steps)
-                } else {
-                    items.append(TimelineItem(id: "plan-\(seq)", seq: seq, atMs: atMs, kind: .plan(steps)))
-                }
-            case .permission(let id, let card, let auto):
-                flushRun()
-                if auto {
-                    autoApproved = true
-                    break
-                }
-                items.append(TimelineItem(
-                    id: id, seq: seq, atMs: atMs,
-                    kind: .approval(approvalItem(id: id, card: card, row: approvalById[id]))
-                ))
-            case .currentTool(let title):
-                flushRun()
-                sealMessage = true
-                currentTool = title.isEmpty ? nil : title
-            case .sessionStarted, .usage:
-                flushRun()
-                sealMessage = true
-            case .toolCallUpdate, .streamLagged, .turnEnd, .engineExited, .other:
-                break
-            }
-        }
-        flushRun()
-
-        func withChildren(_ step: RunStep) -> RunStep {
-            guard let children = childrenOf[step.id] else { return step }
-            var step = step
-            step.children = children.map(withChildren)
-            return step
-        }
-        // A thought right before the reply can hold the answer too, so the reply stands alone.
-        var shown: [TimelineItem] = []
-        for (index, item) in items.enumerated() {
-            if case .thought = item.kind, index + 1 < items.count, case .reply = items[index + 1].kind {
-                continue
-            }
-            if case .toolRun(let steps) = item.kind, !childrenOf.isEmpty {
-                var item = item
-                item.kind = .toolRun(steps.map(withChildren))
-                shown.append(item)
-            } else {
-                shown.append(item)
-            }
-        }
-        return TimelineFold(items: shown, currentTool: currentTool)
+        var folder = TimelineFolder(approvals: approvals)
+        folder.append(events)
+        return folder.result()
     }
 
     /// The row is the card as answered; until it arrives, the request's own.
@@ -336,19 +151,35 @@ enum Timeline {
 
     /// Saved rows laid in among what's shown, in store order, skipping any already there.
     static func mergeSaved(_ shown: [TimedEvent], _ rows: [TimedEvent]) -> [TimedEvent] {
+        mergingSaved(shown, rows).events
+    }
+
+    /// `mergeSaved`, and whether it only added rows after the ones shown, which a fold already
+    /// under way can take from where it is.
+    static func mergingSaved(_ shown: [TimedEvent], _ rows: [TimedEvent]) -> (events: [TimedEvent], appended: Bool) {
         let have = Set(shown.filter { !$0.signal }.map(\.seq))
         let fresh = rows.filter { !have.contains($0.seq) }
-        guard let first = fresh.first else { return shown }
+        guard let first = fresh.first else { return (shown, true) }
         let merged = shown + fresh
-        if first.seq > (shown.last?.seq ?? 0) { return merged }
+        if first.seq > (shown.last?.seq ?? 0) { return (merged, true) }
         // A stable sort: a signal stays after the saved row it followed.
-        return merged.enumerated()
+        let sorted = merged.enumerated()
             .sorted { ($0.element.seq, $0.offset) < ($1.element.seq, $1.offset) }
             .map(\.element)
+        return (sorted, false)
     }
 
     /// Streamed events added to what's shown; one a read of the store already brought is skipped.
     static func appendStreamed(_ shown: [TimedEvent], _ batch: [StreamedEvent], atMs: Double) -> [TimedEvent] {
+        appendingStreamed(shown, batch, atMs: atMs).events
+    }
+
+    /// `appendStreamed`, and whether it only added rows after the ones shown.
+    static func appendingStreamed(
+        _ shown: [TimedEvent],
+        _ batch: [StreamedEvent],
+        atMs: Double
+    ) -> (events: [TimedEvent], appended: Bool) {
         var newest = shown.last?.seq ?? 0
         var added: [TimedEvent] = []
         var late: [TimedEvent] = []
@@ -369,7 +200,7 @@ enum Timeline {
             }
         }
         let next = added.isEmpty ? shown : shown + added
-        return late.isEmpty ? next : mergeSaved(next, late)
+        return late.isEmpty ? (next, true) : mergingSaved(next, late)
     }
 }
 
