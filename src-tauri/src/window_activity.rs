@@ -52,6 +52,14 @@ pub fn focus_changed(app: &AppHandle, focused: bool) {
     });
 }
 
+/// Whether the main window could be seen: shown and not minimized, focused or not (a window
+/// left open on a second display still shows branches changing).
+pub fn on_screen(app: &AppHandle) -> bool {
+    app.get_webview_window("main").is_some_and(|window| {
+        window.is_visible().unwrap_or(true) && !window.is_minimized().unwrap_or(false)
+    })
+}
+
 impl WindowActivity {
     pub fn new() -> Self {
         Self {

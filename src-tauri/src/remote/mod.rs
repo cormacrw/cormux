@@ -120,6 +120,9 @@ struct Inner {
     epoch: watch::Sender<u64>,
     shown: watch::Sender<Shown>,
     wake: Arc<Notify>,
+    /// Told each time the runner comes on, so work that slows down while nobody could be
+    /// looking (the branch watcher) speeds up at once.
+    turned_on: Notify,
     power: Power,
     power_wake: Arc<Notify>,
     /// Supervisor passes made, for tests to count.
@@ -212,6 +215,7 @@ impl Remote {
             epoch: watch::Sender::new(0),
             shown: watch::Sender::new(Shown::default()),
             wake: Arc::default(),
+            turned_on: Notify::new(),
             power: Power::default(),
             power_wake: Arc::default(),
             #[cfg(test)]
@@ -286,9 +290,25 @@ impl Remote {
     }
 
     /// Stores what the supervisor managed, and says whether what the user sees of it moved.
+    /// Returns once the runner next comes on (at once if it came on since the last call).
+    pub async fn turned_on(&self) {
+        self.0.turned_on.notified().await;
+    }
+
+    /// Turns the runner on or off as the supervisor would, without binding anything.
+    #[cfg(test)]
+    pub(crate) fn set_on(&self, on: bool) {
+        let listening = lock(&self.0.listening).clone();
+        self.set_listening(on, listening);
+    }
+
     fn set_listening(&self, enabled: bool, listening: Listening) -> bool {
-        if self.0.enabled.swap(enabled, Ordering::SeqCst) && !enabled {
+        let was = self.0.enabled.swap(enabled, Ordering::SeqCst);
+        if was && !enabled {
             self.0.epoch.send_modify(|epoch| *epoch += 1);
+        }
+        if !was && enabled {
+            self.0.turned_on.notify_one();
         }
         let mut current = lock(&self.0.listening);
         let moved = *current != listening;

@@ -66,7 +66,7 @@ pub struct WorkspaceGit {
     /// Kept after the last guard drops: the count started is how the branch watcher sees an
     /// operation that came and went between its reads.
     moves: Arc<Mutex<MovesByWorkspace>>,
-    /// Has the branch watcher look now: the window came to the front.
+    /// Has the branch watcher look now: the window came to the front or was shown.
     look_now: Arc<tokio::sync::Notify>,
     /// One fetch of every repo at a time: launch asks from the timer and the first focus.
     fetching: crate::sync::SingleFlight,
@@ -144,7 +144,7 @@ impl WorkspaceGit {
     }
 }
 
-pub fn start(state: &AppState, focused: impl Fn() -> bool + Send + 'static) {
+pub fn start(state: &AppState, on_screen: impl Fn() -> bool + Send + 'static) {
     let fetching = state.clone();
     tauri::async_runtime::spawn(async move {
         let mut interval = tokio::time::interval(FETCH_INTERVAL);
@@ -155,16 +155,18 @@ pub fn start(state: &AppState, focused: impl Fn() -> bool + Send + 'static) {
         }
     });
 
-    tauri::async_runtime::spawn(watch_branches(state.clone(), focused));
+    tauri::async_runtime::spawn(watch_branches(state.clone(), on_screen));
 }
 
 /// The diff watcher only runs for the workspace on screen, so a checkout from a terminal or by
 /// an agent in any other worktree would go unnoticed. Reading `HEAD` costs no process. Every few
-/// seconds while someone could be looking (the window is focused, or the runner is on for a
-/// phone), else every half minute, and at once when the window comes to the front.
-async fn watch_branches(state: AppState, focused: impl Fn() -> bool) {
+/// seconds while someone could be looking (the window is on screen, focused or not, or the
+/// runner is on for a phone), else every half minute. At once when the window comes to the
+/// front, when the runner comes on, and when the diff watcher sees the open worktree's `HEAD`
+/// move, so the header never trails the diff.
+async fn watch_branches(state: AppState, on_screen: impl Fn() -> bool) {
     loop {
-        let every = if focused() || state.remote.is_on() {
+        let every = if on_screen() || state.remote.is_on() {
             BRANCH_WATCH_INTERVAL
         } else {
             BRANCH_WATCH_BACKGROUND
@@ -172,6 +174,8 @@ async fn watch_branches(state: AppState, focused: impl Fn() -> bool) {
         tokio::select! {
             () = tokio::time::sleep(every) => {}
             () = state.workspace_git.look_now.notified() => {}
+            () = state.diffs.head_moved() => {}
+            () = state.remote.turned_on() => {}
         }
         #[cfg(test)]
         state
@@ -892,6 +896,51 @@ mod tests {
         let before = passes(&state);
         tokio::time::sleep(Duration::from_secs(9) + Duration::from_millis(1)).await;
         assert_eq!(passes(&state) - before, 3, "every 3s while focused");
+    }
+
+    /// Bug: turning the runner on left a background watcher asleep for the rest of its 30s, so
+    /// a phone could see a branch up to half a minute late.
+    #[tokio::test(start_paused = true)]
+    async fn the_runner_coming_on_wakes_a_sleeping_branch_watcher() {
+        use std::sync::atomic::Ordering;
+        let dir = tempfile::tempdir().unwrap();
+        let (state, _repo) = workspace_in_a_repo(dir.path()).await;
+        let passes = |state: &AppState| state.workspace_git.watch_passes.load(Ordering::SeqCst);
+        tokio::spawn(watch_branches(state.clone(), || false));
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(passes(&state), 0);
+
+        state.remote.set_on(true);
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        assert_eq!(passes(&state), 1, "looks as the runner comes on");
+        let before = passes(&state);
+        tokio::time::sleep(Duration::from_secs(9) + Duration::from_millis(1)).await;
+        assert_eq!(passes(&state) - before, 3, "then every 3s");
+    }
+
+    /// Bug: with the window in the background (say on a second display) and the runner off,
+    /// a `git switch` in a terminal updated the open workspace's diff at once but its header's
+    /// branch, PR and stack only on the branch watcher's next 30s pass. The diff watcher now
+    /// wakes the branch watcher when the worktree's own `HEAD` moves.
+    #[tokio::test]
+    async fn an_outside_checkout_in_the_open_workspace_is_adopted_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let (state, repo) = workspace_in_a_repo(dir.path()).await;
+        git(&repo, &["branch", "feat/b"]);
+        tokio::spawn(watch_branches(state.clone(), || false));
+        state.diffs.watch("w", &repo).unwrap();
+        let _subscription = state.diffs.subscribe("w");
+        tokio::time::sleep(Duration::from_millis(500)).await;
+
+        git(&repo, &["switch", "-q", "feat/b"]);
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        while state.workspaces.get("w").await.unwrap().branch != "feat/b" {
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "still on feat/a 10s after the switch"
+            );
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
     }
 
     #[tokio::test]

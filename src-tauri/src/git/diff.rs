@@ -153,6 +153,9 @@ pub struct LiveDiffEngine {
     computing: Arc<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>>,
     tx: mpsc::UnboundedSender<String>,
     rx: Arc<Mutex<Option<mpsc::UnboundedReceiver<String>>>>,
+    /// Told when a watched worktree's own `HEAD` moves (a checkout from a terminal), so the
+    /// branch watcher can adopt the new branch now rather than on its next pass.
+    head_moved: Arc<tokio::sync::Notify>,
 }
 
 pub struct DiffSubscription {
@@ -181,7 +184,13 @@ impl LiveDiffEngine {
             computing: Arc::new(Mutex::new(HashMap::new())),
             tx,
             rx: Arc::new(Mutex::new(Some(rx))),
+            head_moved: Arc::default(),
         }
+    }
+
+    /// Returns once a watched worktree's `HEAD` moves (at once if one moved since the last call).
+    pub async fn head_moved(&self) {
+        self.head_moved.notified().await;
     }
 
     pub fn set_diff_target(&self, workspace_id: &str, target: Option<DiffTarget>) {
@@ -340,11 +349,19 @@ impl LiveDiffEngine {
         let state_dirs = git_dirs.clone();
         let event_root = canonical_root.clone();
         let targets = self.diff_target.clone();
+        let head_moved = self.head_moved.clone();
         let mut watcher = notify::recommended_watcher(move |result: notify::Result<Event>| {
             let Ok(event) = result else {
                 return;
             };
             let target = || targets.lock().unwrap().get(&id).cloned().flatten();
+            if event
+                .paths
+                .iter()
+                .any(|changed| moves_own_head(&state_dirs, changed))
+            {
+                head_moved.notify_one();
+            }
             if event.paths.iter().any(|changed| {
                 should_refresh(&root, changed, &gitignore)
                     || should_refresh(&event_root, changed, &gitignore)
@@ -494,6 +511,13 @@ fn git_dirs(root: &Path) -> Vec<PathBuf> {
 /// is the worktree's; the shared one's `HEAD` and index belong to the main checkout. A ref only
 /// counts when the diff reads it: a commit in a sibling worktree moves a branch in the shared
 /// refs, and shouldn't recompute this one's diff.
+fn moves_own_head(git_dirs: &[PathBuf], path: &Path) -> bool {
+    git_dirs
+        .first()
+        .and_then(|own| path.strip_prefix(own).ok())
+        .is_some_and(|relative| relative == Path::new("HEAD"))
+}
+
 fn moves_git_state(
     git_dirs: &[PathBuf],
     path: &Path,
