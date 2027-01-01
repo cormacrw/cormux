@@ -77,6 +77,12 @@ cp -R skills/cormux-task-cards ~/.claude/skills/
 
 The skill pairs with whatever skill or workflow you already use to draft and create tasks. It only controls presentation, and creating the tasks still happens with the agent in chat. Nothing is installed automatically, and without the skill conversations render exactly as before; a reply that contains no block, or a malformed one, is shown as plain prose.
 
+## Live HTML in the thread
+
+For quick iteration on a small component or layout, an agent can put HTML, CSS and JavaScript in a fenced `html-preview` block, and the thread runs it in place, sized to its content. A fragment sits right in the reply, in its type and colours; a whole document is drawn on white with a thin edge. Hover a preview for **Copy code** and **Show code**; on the iPhone app, long-press it. Ask for a change and the next reply carries a new preview. An ordinary `html` fence is still shown as code.
+
+The preview runs sandboxed with no origin, served on a scheme of its own (by the core on the Mac, by the web view itself on iPhone), so it can't reach the app, its files or other previews. It can load resources over https (a CDN stylesheet, fonts, images) but nothing over plain http, including `localhost`. Agents are told about the block when their session starts.
+
 ## Screenshots and recordings in the thread
 
 Agents can show their work visually: a local image or recording referenced in a reply's markdown (`![caption](/path/to/shot.png)`, `[caption](/path/to/flow.webm)`) renders inline in the thread, which is how a screenshot from a browser tool becomes something you can actually look at. Cormux copies the file into its own media folder first, so it survives worktree teardown, and only that folder is served to the webview. No skill or setup is needed: the agent is told once, when its session starts, that the thread renders media this way, so agents embed captures instead of only naming the path in prose.
