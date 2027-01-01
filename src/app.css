@@ -190,6 +190,9 @@
   --tint-k: 1;
   --primary: var(--brand-light, oklch(0.56 0.19 257));
   --primary-foreground: var(--brand-on-light, oklch(0.985 0 0));
+  /* The accent as text (links, file references, accent icons). In light mode the fill
+    reads on the window as it is; in dark mode the fill is too dark, so it has its own. */
+  --primary-ink: var(--primary);
   --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: var(--primary-foreground);
 }
@@ -197,6 +200,7 @@
 :root.dark {
   --primary: var(--brand-dark, oklch(0.64 0.17 257));
   --primary-foreground: var(--brand-on-dark, oklch(0.985 0 0));
+  --primary-ink: var(--brand-ink-dark, oklch(0.7 0.15 257));
 }
 
 @theme inline {
@@ -215,6 +219,7 @@
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-primary-ink: var(--primary-ink);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
@@ -367,7 +372,7 @@
 }
 
 .agent-markdown a {
-  color: var(--primary);
+  color: var(--primary-ink);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
@@ -654,7 +659,7 @@
   border-radius: calc(var(--radius) * 0.6);
   background: var(--muted);
   padding: 0.1em 0.3em;
-  color: var(--primary);
+  color: var(--primary-ink);
   font-family: var(--code-font-family);
   font-size: var(--code-font-size);
   transition: background-color var(--dur-fast) var(--ease-out-snappy);

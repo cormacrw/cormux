@@ -10,7 +10,7 @@
 <style>
   /* Only transform and opacity animate, so the beat stays on the compositor. */
   .agent-spinner {
-    --color-1: var(--primary);
+    --color-1: var(--primary-ink);
     /* A lighter shade of the same hue, so the beat reads as a glow, not a flash. */
     --color-2: color-mix(in oklch, var(--color-1) 70%, white);
     --size: 0.5px;

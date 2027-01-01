@@ -229,7 +229,7 @@
           {#each agents.slice(0, AGENTS_SHOWN) as agent (agent.id)}
             <li class="flex min-w-0 items-center gap-1.5">
               <Bot
-                class="size-3 shrink-0 animate-pulse text-primary"
+                class="size-3 shrink-0 animate-pulse text-primary-ink"
                 aria-hidden="true"
               />
               <span class="shrink-0 font-medium text-foreground/85"

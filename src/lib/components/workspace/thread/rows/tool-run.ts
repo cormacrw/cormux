@@ -84,7 +84,8 @@ export function iconTone(step: RunStep, live: boolean): string {
   if (step.kind === 'tool' && step.status === 'failed') {
     return 'text-destructive'
   }
-  if (stepRunning(step, live)) return 'animate-pulse text-primary'
-  if (step.kind === 'tool' && step.role.kind === 'edit') return 'text-primary'
+  if (stepRunning(step, live)) return 'animate-pulse text-primary-ink'
+  if (step.kind === 'tool' && step.role.kind === 'edit')
+    return 'text-primary-ink'
   return 'text-muted-foreground/80'
 }

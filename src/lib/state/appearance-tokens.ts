@@ -19,15 +19,23 @@ export const APPEARANCE_KEYS = {
  * which is also why there's no red or amber swatch to be mistaken for them.
  *
  * Each swatch is tuned by hand rather than derived from its hue: the primary for light and
- * dark, the text on it (dark on the light fills, where white wouldn't read), and the three
- * hues the aurora drifts through, with `vivid` scaling their chroma.
+ * dark, the text on it, the ink for accent-coloured text in dark mode, and the three hues
+ * the aurora drifts through, with `vivid` scaling their chroma.
+ *
+ * Every pair must pass WCAG AA (4.5:1): the fill against the text on it, and the ink (in
+ * light mode, the fill itself) against the window and a card. In dark mode one colour can't
+ * do both, since white text needs a dark fill and accent text needs a light one, so the
+ * fills are dark enough for white text and `inkDark` is the lighter tone for links, file
+ * references and accent icons. Graphite keeps a light fill with dark text instead.
+ * appearance-tokens.test.ts checks the ratios.
  */
 export const ACCENTS = [
   {
     id: 'blue',
     label: 'Blue',
-    light: ['oklch(0.56 0.19 257)', 'oklch(0.985 0 0)'],
-    dark: ['oklch(0.64 0.17 257)', 'oklch(0.985 0 0)'],
+    light: ['oklch(0.54 0.19 257)', 'oklch(0.985 0 0)'],
+    dark: ['oklch(0.52 0.17 257)', 'oklch(0.985 0 0)'],
+    inkDark: 'oklch(0.7 0.15 257)',
     aurora: [257, 305, 205],
     vivid: 1,
   },
@@ -35,7 +43,8 @@ export const ACCENTS = [
     id: 'violet',
     label: 'Violet',
     light: ['oklch(0.52 0.2 292)', 'oklch(0.985 0 0)'],
-    dark: ['oklch(0.66 0.17 292)', 'oklch(0.985 0 0)'],
+    dark: ['oklch(0.53 0.18 292)', 'oklch(0.985 0 0)'],
+    inkDark: 'oklch(0.72 0.15 292)',
     aurora: [292, 340, 250],
     vivid: 1,
   },
@@ -43,15 +52,17 @@ export const ACCENTS = [
     id: 'pink',
     label: 'Pink',
     light: ['oklch(0.56 0.2 345)', 'oklch(0.985 0 0)'],
-    dark: ['oklch(0.7 0.17 350)', 'oklch(0.2 0.02 350)'],
+    dark: ['oklch(0.54 0.18 350)', 'oklch(0.985 0 0)'],
+    inkDark: 'oklch(0.74 0.15 350)',
     aurora: [345, 15, 295],
     vivid: 1,
   },
   {
     id: 'orange',
     label: 'Orange',
-    light: ['oklch(0.58 0.16 50)', 'oklch(0.985 0 0)'],
-    dark: ['oklch(0.76 0.15 60)', 'oklch(0.22 0.03 60)'],
+    light: ['oklch(0.54 0.14 50)', 'oklch(0.985 0 0)'],
+    dark: ['oklch(0.53 0.13 50)', 'oklch(0.985 0 0)'],
+    inkDark: 'oklch(0.76 0.15 60)',
     aurora: [55, 80, 330],
     vivid: 0.9,
   },
@@ -59,7 +70,8 @@ export const ACCENTS = [
     id: 'green',
     label: 'Green',
     light: ['oklch(0.52 0.13 160)', 'oklch(0.985 0 0)'],
-    dark: ['oklch(0.74 0.15 160)', 'oklch(0.2 0.03 160)'],
+    dark: ['oklch(0.5 0.11 160)', 'oklch(0.985 0 0)'],
+    inkDark: 'oklch(0.74 0.15 160)',
     aurora: [160, 200, 255],
     vivid: 0.8,
   },
@@ -67,7 +79,8 @@ export const ACCENTS = [
     id: 'teal',
     label: 'Teal',
     light: ['oklch(0.53 0.1 205)', 'oklch(0.985 0 0)'],
-    dark: ['oklch(0.74 0.12 200)', 'oklch(0.2 0.03 200)'],
+    dark: ['oklch(0.51 0.085 200)', 'oklch(0.985 0 0)'],
+    inkDark: 'oklch(0.74 0.12 200)',
     aurora: [200, 160, 250],
     vivid: 0.9,
   },
@@ -76,6 +89,7 @@ export const ACCENTS = [
     label: 'Graphite',
     light: ['oklch(0.32 0.01 265)', 'oklch(0.985 0 0)'],
     dark: ['oklch(0.9 0.005 265)', 'oklch(0.2 0.01 265)'],
+    inkDark: 'oklch(0.9 0.005 265)',
     aurora: [255, 285, 215],
     vivid: 0.25,
   },
@@ -107,6 +121,7 @@ export function accentVars(id: string | null): Record<string, string> {
     '--brand-on-light': accent.light[1],
     '--brand-dark': accent.dark[0],
     '--brand-on-dark': accent.dark[1],
+    '--brand-ink-dark': accent.inkDark,
     '--aurora-h1': String(accent.aurora[0]),
     '--aurora-h2': String(accent.aurora[1]),
     '--aurora-h3': String(accent.aurora[2]),

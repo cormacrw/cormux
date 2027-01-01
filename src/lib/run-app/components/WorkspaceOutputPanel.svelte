@@ -173,7 +173,7 @@
     {#if app.port}
       <button
         type="button"
-        class="inline-flex items-center gap-1 font-mono text-xs text-primary hover:underline"
+        class="inline-flex items-center gap-1 font-mono text-xs text-primary-ink hover:underline"
         onclick={openAppUrl}
       >
         localhost:{app.port}
