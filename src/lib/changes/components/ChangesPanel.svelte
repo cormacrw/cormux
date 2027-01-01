@@ -107,7 +107,7 @@
     }
   }
 
-  // A file link (conversation, findings) expands that file and scrolls to it, or to its line.
+  // A file link (from the conversation) expands that file and scrolls to it, or to its line.
   $effect(() => {
     const reveal = nav.route.view === 'workspace' ? nav.route.reveal : null
     const target = reveal && files.find((file) => file.path === reveal.path)

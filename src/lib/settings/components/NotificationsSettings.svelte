@@ -21,19 +21,4 @@
       />
     {/snippet}
   </SettingsRow>
-
-  <SettingsRow
-    title="Finished reviews"
-    description="Desktop notification when a review workspace finishes with findings"
-  >
-    {#snippet control()}
-      <Switch
-        bind:checked={
-          () => settings.values.notifyReviewFinished,
-          (next) => void updateSettings({ notifyReviewFinished: next })
-        }
-        aria-label="Finished reviews"
-      />
-    {/snippet}
-  </SettingsRow>
 </SettingsPanel>

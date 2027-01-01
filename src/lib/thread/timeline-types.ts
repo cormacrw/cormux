@@ -29,7 +29,7 @@ export type ToolStep = {
   children?: ToolStep[]
 }
 
-/** Something the core did that sits among the agent's tool steps (findings sent or fixed). */
+/** Something the core did that sits among the agent's tool steps (a legacy step saved as one). */
 type CoreStep = {
   kind: 'step'
   id: string
@@ -97,12 +97,6 @@ export type TimelineItem =
       detail: string | null
       seq: number
       atMs: number
-    }
-  | {
-      /** The review this thread ran found something to look at. */
-      kind: 'findings'
-      id: string
-      seq: number
     }
 
 /** A subagent still working, with the last thing it did. */

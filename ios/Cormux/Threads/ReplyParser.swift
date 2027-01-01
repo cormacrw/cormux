@@ -25,7 +25,8 @@ enum ReplyParser {
         "m4v": .video, "mov": .video, "mp4": .video, "webm": .video,
     ]
 
-    /// The Reviewer's findings, which Cormux reads on the Mac and the conversation never shows.
+    /// How Reviewers from older builds ended their replies: findings as JSON, which the
+    /// conversation never shows.
     static let findingsTag = "cormux-findings"
     /// Scoped work, which shows as its hierarchy after the prose.
     static let tasksTag = "cormux-tasks"

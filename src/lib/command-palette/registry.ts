@@ -6,16 +6,11 @@ import type { AppControls } from '$lib/run-app/controls'
 import { appControls, controlApp } from '$lib/run-app/actions'
 import { bangPreview, isUsableBang, type Bang } from '$lib/bangs/bangs'
 import { navigate } from '$lib/core/nav.svelte'
-import {
-  openWorkspace,
-  openWorkspaceFindings,
-  openWorkspaceThread,
-} from '$lib/nav/open'
+import { openWorkspace, openWorkspaceThread } from '$lib/nav/open'
 import { updateSettings } from '$lib/settings/actions'
 import { openSettings } from '$lib/settings/open'
 import { settings } from '$lib/settings/store.svelte'
 import { clickup } from '$lib/clickup/store.svelte'
-import { findings } from '$lib/findings/store.svelte'
 import { workspacePr } from '$lib/changes/workspace-pr'
 import { attention } from '$lib/state/attention.svelte'
 import { entities } from '$lib/state/entities.svelte'
@@ -43,7 +38,6 @@ export type PaletteState = {
   /** What a thread's agent pinned with `attach_entity`: the PRs, tickets and docs it worked on. */
   referencesOf: (threadId: string) => EntityRow[]
   appControlsFor: (workspaceId: string) => AppControls
-  findingsAvailable: (workspace: Workspace) => boolean
   needsYou: (workspaceId: string) => boolean
 }
 
@@ -59,7 +53,6 @@ function storeState(): PaletteState {
     prNumberOf: (workspace) => workspacePr(workspace)?.number ?? null,
     referencesOf: (threadId) => entities.forThread(threadId),
     appControlsFor: appControls,
-    findingsAvailable: (workspace) => findings.tabAvailable(workspace),
     needsYou: (workspaceId) => attention.needsYou(workspaceId),
   }
 }
@@ -193,15 +186,6 @@ export function buildPaletteCommands(
         icon: 'thread',
         references: state.referencesOf(thread.id),
         run: () => openWorkspaceThread(workspace.id, thread.id),
-      })
-    }
-    if (state.findingsAvailable(workspace)) {
-      cmds.push({
-        id: `findings-${workspace.id}`,
-        group: 'Threads',
-        label: `Open Findings in ${workspace.name}`,
-        icon: 'findings',
-        run: () => openWorkspaceFindings(workspace.id),
       })
     }
   }

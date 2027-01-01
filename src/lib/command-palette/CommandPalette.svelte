@@ -20,14 +20,12 @@
   import MessageSquare from '@lucide/svelte/icons/message-square'
   import Play from '@lucide/svelte/icons/play'
   import RotateCw from '@lucide/svelte/icons/rotate-cw'
-  import Search from '@lucide/svelte/icons/search'
   import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal'
   import Square from '@lucide/svelte/icons/square'
   import Zap from '@lucide/svelte/icons/zap'
 
   const ICONS: Record<PaletteIcon, Component> = {
     bang: Zap,
-    findings: Search,
     pull: Download,
     restart: RotateCw,
     run: Play,

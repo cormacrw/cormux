@@ -47,8 +47,6 @@ function rowSearchText(row: TimelineRow): string {
       return item.reports
         .flatMap((report) => [reportHeading(report), report.body])
         .join('\n')
-    case 'findings':
-      return ''
   }
 }
 

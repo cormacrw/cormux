@@ -4,7 +4,8 @@
 //! steps; tool calls and permission requests get the role their Claude tool name meant; replayed
 //! tool calls are dropped; a review's untyped briefing gets its type (024); a permission request
 //! saved with a title gets its card (037); a sub-thread's report saved as a message from the user
-//! becomes a report, and the step that announced it goes (039). The rules are the ones the timeline drew these rows
+//! becomes a report, and the step that announced it goes (039); code review's steps become
+//! untyped ones (042). The rules are the ones the timeline drew these rows
 //! by, so they look the same afterwards.
 
 use std::collections::{HashMap, HashSet};
@@ -214,25 +215,21 @@ fn session_step(title: &str, detail: Option<&str>) -> Option<TimelineStep> {
 /// A step the timeline drew among the agent's tool steps.
 fn finding_step(id: &str, title: &str, detail: Option<&str>) -> TranscriptEvent {
     let lower = title.to_lowercase();
-    let step = if let Some(count) = number_after(&lower, "received ", " findings from the review") {
-        TimelineStep::FindingsReceived {
-            count,
-            titles: Vec::new(),
-        }
-    } else if let Some(count) = lower
+    let icon = if number_after(&lower, "received ", " findings from the review").is_some() {
+        StepIcon::List
+    } else if lower
         .strip_prefix("fixed ")
         .and_then(|rest| number_after(rest, "", " findings"))
+        .is_some()
     {
-        TimelineStep::FindingsFixed {
-            count,
-            files: Vec::new(),
-        }
+        StepIcon::Check
     } else {
-        TimelineStep::Legacy {
-            title: title.to_string(),
-            icon: tool_icon(&lower),
-            run: true,
-        }
+        tool_icon(&lower)
+    };
+    let step = TimelineStep::Legacy {
+        title: title.to_string(),
+        icon,
+        run: true,
     };
     step_event(id, title, detail, step)
 }
@@ -353,6 +350,50 @@ pub const THREAD_REPORTS: RustMigration = RustMigration {
         )
     },
 };
+
+/// Code review's steps (a PR checked out, a review submitted, its findings found, sent and
+/// fixed) went with code review. Each keeps the title and detail it was saved with and draws as
+/// an older untyped step, with the icon it had, where it was.
+pub const RETIRED_REVIEW_STEPS: RustMigration = RustMigration {
+    name: "042_retired_review_steps",
+    run: |conn| {
+        rewrite_rows(
+            conn,
+            |_, _, kind, payload| as_legacy_review_step(kind, payload),
+            |_| None,
+        )
+    },
+};
+
+fn as_legacy_review_step(kind: &str, payload: &str) -> Rewrite {
+    let Ok(Value::Object(mut row)) = serde_json::from_str::<Value>(payload) else {
+        return Rewrite::Keep;
+    };
+    if row.get("type").and_then(Value::as_str) != Some("step") {
+        return Rewrite::Keep;
+    }
+    let (icon, run) = match row["step"]["kind"].as_str() {
+        Some("prCheckedOut" | "reviewSubmitted") => (StepIcon::Pr, false),
+        Some("reviewFindingsUnreadable") => (StepIcon::Tool, false),
+        Some("reviewFindingsReady") => (StepIcon::List, false),
+        Some("findingsReceived") => (StepIcon::List, true),
+        Some("findingsFixed") => (StepIcon::Check, true),
+        _ => return Rewrite::Keep,
+    };
+    let title = row
+        .get("title")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let Ok(step) = serde_json::to_value(TimelineStep::Legacy { title, icon, run }) else {
+        return Rewrite::Keep;
+    };
+    row.insert("step".into(), step);
+    Rewrite::Replace {
+        kind: kind.to_string(),
+        payload: Value::Object(row).to_string(),
+    }
+}
 
 fn as_thread_reports(kind: &str, payload: &str) -> Rewrite {
     let Ok(Value::Object(row)) = serde_json::from_str::<Value>(payload) else {
@@ -590,20 +631,8 @@ mod tests {
             earlier(StepIcon::Download, false)
         );
         assert_eq!(look(step_of(&rows[5].1).3), earlier(StepIcon::Check, false));
-        assert_eq!(
-            step_of(&rows[6].1).3,
-            &TimelineStep::FindingsReceived {
-                count: 2,
-                titles: Vec::new(),
-            }
-        );
-        assert_eq!(
-            step_of(&rows[7].1).3,
-            &TimelineStep::FindingsFixed {
-                count: 2,
-                files: Vec::new(),
-            }
-        );
+        assert_eq!(look(step_of(&rows[6].1).3), earlier(StepIcon::List, true));
+        assert_eq!(look(step_of(&rows[7].1).3), earlier(StepIcon::Check, true));
         assert_eq!(look(step_of(&rows[8].1).3), earlier(StepIcon::Branch, true));
         let (id, title, detail, step) = step_of(&rows[9].1);
         assert_eq!(
@@ -713,6 +742,62 @@ mod tests {
         let (_, _, saved) = store.thread_events_after("t1", 0, 1).unwrap().remove(0);
         let saved: Value = serde_json::from_str(&saved).unwrap();
         assert!(saved.get("title").is_none(), "{saved}");
+    }
+
+    #[test]
+    fn retired_review_steps_keep_their_text_and_look() {
+        let step = |kind: Value, title: &str, detail: Value| {
+            (
+                "step",
+                json!({ "type": "step", "id": "s", "title": title, "detail": detail, "step": kind }),
+            )
+        };
+        let store = store_with(&[
+            step(
+                json!({ "kind": "prCheckedOut", "number": 4, "head": "h", "base": "main", "files_changed": 2 }),
+                "Checked out #4",
+                json!("h → main · 2 files changed"),
+            ),
+            step(
+                json!({ "kind": "reviewFindingsReady", "count": 3 }),
+                "Review found 3 findings",
+                Value::Null,
+            ),
+            step(
+                json!({ "kind": "findingsFixed", "count": 2, "files": ["a.rs"] }),
+                "Fixed 2 findings",
+                json!("a.rs"),
+            ),
+            step(
+                json!({ "kind": "agentPaused" }),
+                "You paused the agent",
+                Value::Null,
+            ),
+        ]);
+        store.with_conn(RETIRED_REVIEW_STEPS.run).unwrap();
+        store.with_conn(RETIRED_REVIEW_STEPS.run).unwrap();
+        let rows = events(&store);
+
+        let legacy = |title: &str, icon, run| TimelineStep::Legacy {
+            title: title.into(),
+            icon,
+            run,
+        };
+        let (_, title, detail, step) = step_of(&rows[0].1);
+        assert_eq!(
+            (title, detail),
+            ("Checked out #4", Some("h → main · 2 files changed"))
+        );
+        assert_eq!(step, &legacy("Checked out #4", StepIcon::Pr, false));
+        assert_eq!(
+            step_of(&rows[1].1).3,
+            &legacy("Review found 3 findings", StepIcon::List, false)
+        );
+        assert_eq!(
+            step_of(&rows[2].1).3,
+            &legacy("Fixed 2 findings", StepIcon::Check, true)
+        );
+        assert_eq!(step_of(&rows[3].1).3, &TimelineStep::AgentPaused);
     }
 
     #[test]

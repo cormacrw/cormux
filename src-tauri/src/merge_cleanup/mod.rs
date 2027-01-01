@@ -21,7 +21,6 @@ use serde::Deserialize;
 use crate::error::{Error, Result};
 use crate::feedback::{ToastPart, ToastRaisedPayload, ToastTone};
 use crate::github::{Gh, RepoSlug};
-use crate::model::WorkspaceKind;
 use crate::state::AppState;
 
 pub(crate) use store::live_in;
@@ -169,9 +168,6 @@ async fn consider(state: &AppState, prs: &impl MergedPrs, thread_id: &str) -> Re
         return Ok(Outcome::Untouched);
     }
     let record = state.workspaces.get(&thread.workspace_id).await?;
-    if record.kind == WorkspaceKind::PrReview {
-        return Ok(Outcome::Untouched);
-    }
     if !record.status.is_settled() || thread.status.is_working() {
         return Ok(Outcome::Waiting);
     }
@@ -277,7 +273,6 @@ async fn report(state: &AppState, thread_id: &str, outcome: Outcome) {
                 }],
                 thread_id: workspace_id.as_ref().map(|_| thread_id.to_string()),
                 workspace_id,
-                ..Default::default()
             });
         }
     }
@@ -336,7 +331,7 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
-    use crate::model::{ThreadRole, ThreadStatus, WorkspaceLifecycle};
+    use crate::model::{ThreadRole, ThreadStatus, WorkspaceKind, WorkspaceLifecycle};
     use crate::store::types::{RepoRecord, ThreadRow, WorkspaceRow};
 
     /// GitHub, as a fixed list of merged pull requests per branch.

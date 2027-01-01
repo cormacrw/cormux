@@ -3,7 +3,7 @@
 
 mod runner;
 
-pub use runner::{ProvisionPlan, WorkspaceSpec, create, retry, run, skip_setup, start};
+pub use runner::{ProvisionPlan, WorkspaceSpec, create, retry, run, skip_setup};
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};

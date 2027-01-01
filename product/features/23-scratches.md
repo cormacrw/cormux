@@ -455,7 +455,7 @@ _shown       set true the first time the card renders, so the entrance animation
 
 Reads: `REPOS` (id, path), `state.settings.defaultEngine`, `ENGINES`.
 
-Does not read or write: branches, worktrees, `behind`, app/terminal state, findings, PRs, or the workspace list.
+Does not read or write: branches, worktrees, `behind`, app/terminal state, PRs, or the workspace list.
 
 Local UI flag `sessNameEdited` lives outside the scratch object and resets each time the dialog opens.
 

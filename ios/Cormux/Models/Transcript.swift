@@ -65,8 +65,7 @@ struct TimelineStep: Decodable, Equatable {
 
     /// `STEP_ROW` in the desktop's `timeline/fold.ts`: these sit among the tool steps.
     var joinsRun: Bool {
-        if kind == "legacy" { return run ?? false }
-        return kind == "findingsReceived" || kind == "findingsFixed"
+        kind == "legacy" && run == true
     }
 }
 

@@ -30,8 +30,6 @@ function announcementForItem(item: TimelineItem, role: string): string | null {
             `${reportHeading(report)}: ${reportStanding(report).label}`,
         )
         .join('. ')
-    case 'findings':
-      return 'Review findings are ready'
     case 'plan':
       return `${role} proposed a plan`
   }

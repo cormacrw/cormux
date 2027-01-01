@@ -11,7 +11,7 @@ test('toasts are filled green, red or yellow by tone', async ({ page }) => {
     show({
       tone: 'ok',
       parts: [
-        { type: 'text', value: 'Reviewer started on ' },
+        { type: 'text', value: 'Opened a pull request ' },
         { type: 'code', value: '#482' },
       ],
     })

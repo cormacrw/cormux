@@ -65,9 +65,9 @@ describe('stack helpers', () => {
     expect(isDiffTargetOf(target, 'b', 'a', 'a')).toBe(true)
     expect(isDiffTargetOf(target, 'b', 'main', 'a')).toBe(false)
     expect(isDiffTargetOf(null, 'b', 'a', 'b')).toBe(false)
-    // Review workspaces diff HEAD, the checked-out branch.
-    const review = { head: 'HEAD', base: 'main' }
-    expect(isDiffTargetOf(review, 'pr-7', 'main', 'pr-7')).toBe(true)
+    // A diff of HEAD is of the checked-out branch.
+    const checkedOut = { head: 'HEAD', base: 'main' }
+    expect(isDiffTargetOf(checkedOut, 'pr-7', 'main', 'pr-7')).toBe(true)
     expect(diffTargetLabel(target)).toBe('b vs a')
     expect(diffTargetLabel(null)).toBe('Uncommitted changes')
   })

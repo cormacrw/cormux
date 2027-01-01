@@ -210,31 +210,6 @@ const TOOLS: &[HostTool] = &[
         },
     },
     HostTool {
-        name: "mark_finding_fixed",
-        description: "Mark one of the review findings you were sent to fix as fixed, once its fix is committed.",
-        input_schema: || {
-            json!({
-                "type": "object",
-                "properties": {
-                    "finding_id": { "type": "string", "description": "The id the finding was sent with." },
-                    "commit_sha": { "type": "string", "description": "The commit that fixes it." },
-                },
-                "required": ["finding_id", "commit_sha"],
-            })
-        },
-        needs_approval: false,
-        unavailable: always,
-        instruction: None,
-        handler: |state, call| {
-            Box::pin(async move {
-                let finding = call.required("finding_id")?;
-                let commit = call.required("commit_sha")?;
-                crate::findings::mark_fixed(state, call.caller, &finding, &commit).await?;
-                Ok(json!({ "fixed": true }))
-            })
-        },
-    },
-    HostTool {
         name: "attach_entity",
         description: "Pin something this thread's work is about to its References panel, beside the conversation: a pull request, issue, ticket, doc, design or dashboard. Attach it as soon as you find, open or create it. Attaching the same url again renames it.",
         input_schema: || {
@@ -410,8 +385,7 @@ fn web_url(url: &str) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::findings::FindingRow;
-    use crate::model::{ThreadRole, ThreadStatus, WorkspaceKind};
+    use crate::model::{ThreadRole, WorkspaceKind};
     use crate::store::types::{RepoRecord, WorkspaceRow};
     use std::sync::Arc;
 
@@ -558,7 +532,6 @@ mod tests {
     async fn only_the_tools_that_change_nothing_run_without_asking() {
         let config = session_config(&Settings::default(), &lead());
         assert!(config.allowed.contains(&"read_thread".to_string()));
-        assert!(config.allowed.contains(&"mark_finding_fixed".to_string()));
         assert!(!config.allowed.contains(&"create_thread".to_string()));
         assert!(!config.allowed.contains(&"send_to_thread".to_string()));
         let listed = listed(&state()).await;
@@ -628,65 +601,6 @@ mod tests {
             let reply = handle_message(&state, "t1", &attach(bad)).await;
             assert_eq!(reply["result"]["isError"], true);
         }
-    }
-
-    #[tokio::test]
-    async fn mark_finding_fixed_closes_only_findings_sent_to_the_caller() {
-        let state = state();
-        state
-            .store
-            .upsert_thread(&ThreadRow::new("t2", "w1", ThreadRole::Lead, "claude"))
-            .unwrap();
-        state
-            .store
-            .upsert_finding(&FindingRow {
-                id: "f1".into(),
-                workspace_id: "w1".into(),
-                severity: crate::findings::FindingSeverity::Blocking,
-                title: "Leak".into(),
-                file: None,
-                line: None,
-                explanation: "wrong".into(),
-                status: crate::findings::FindingStatus::Open,
-                commit_sha: None,
-                sent_to_thread_id: None,
-            })
-            .unwrap();
-        state
-            .store
-            .set_thread_status("t1", ThreadStatus::Running)
-            .unwrap();
-        crate::findings::record_batch(&state, "t1", &["f1".to_string()], 1).unwrap();
-        let fixed = |caller| {
-            let state = state.clone();
-            async move {
-                let message = call(
-                    "mark_finding_fixed",
-                    json!({ "finding_id": "f1", "commit_sha": "abc123" }),
-                );
-                handle_message(&state, caller, &message).await
-            }
-        };
-
-        assert_eq!(fixed("t2").await["result"]["isError"], true);
-        assert_eq!(
-            state.store.finding_by_id("f1").unwrap().unwrap().status,
-            crate::findings::FindingStatus::Sent
-        );
-
-        assert!(fixed("t1").await["result"].get("isError").is_none());
-        let finding = state.store.finding_by_id("f1").unwrap().unwrap();
-        assert_eq!(finding.status, crate::findings::FindingStatus::Fixed);
-        assert_eq!(finding.commit_sha.as_deref(), Some("abc123"));
-        assert!(
-            state.store.findings_batch("t1").unwrap().is_none(),
-            "the last fix ends the batch"
-        );
-        assert_eq!(
-            state.store.thread_by_id("t1").unwrap().unwrap().status,
-            ThreadStatus::Running,
-            "the agent's turn goes on"
-        );
     }
 
     /// Needs a signed-in `claude` on PATH, and spends one small Haiku turn.

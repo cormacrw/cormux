@@ -1,6 +1,5 @@
 import type {
   ApprovalRow,
-  FindingRow,
   RunCommandSource,
   MenuCommand,
   RemoteStatus,
@@ -46,8 +45,6 @@ export type HarnessScenario = {
   timeline?: StoredEventRow[]
   /** Approvals to go with `timeline`. */
   approvals?: ApprovalRow[]
-  /** Review findings; this makes the fixture workspace a finished review. */
-  reviewFindings?: FindingRow[]
   /** Settings as a returning user has them. */
   settings?: Partial<Snapshot['settings']>
   /** The fixture repo's run command, which Run then starts in its workspaces. */
@@ -60,7 +57,6 @@ export type HarnessScenario = {
   decisions?: Partial<
     Pick<
       Snapshot,
-      | 'workspaceReviewBlocks'
       | 'workspaceCreatePrBlocks'
       | 'workspaceBranchLocks'
       | 'workspaceRunBlocks'
@@ -112,7 +108,7 @@ export type HarnessScenario = {
   fullscreen?: boolean
   /** Another Lead workspace, "Billing fix" (`ws-billing`), for anything across workspaces. */
   secondWorkspace?: boolean
-  /** An older Reviewer thread in the fixture workspace, retired behind the Lead. */
+  /** An older Lead thread in the fixture workspace, retired behind the live one. */
   retiredThread?: boolean
 }
 

@@ -156,7 +156,6 @@ async fn run_teardown_steps(
             }],
             workspace_id: None,
             thread_id: None,
-            ..Default::default()
         });
     }
     Ok(())

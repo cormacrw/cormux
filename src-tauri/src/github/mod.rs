@@ -5,7 +5,6 @@ pub mod create;
 pub mod gh;
 mod r#match;
 mod rest;
-pub mod review;
 mod store;
 pub mod sync;
 pub mod types;

@@ -7,9 +7,9 @@ pub mod subscriptions;
 use tauri_specta::Builder;
 
 use crate::{
-    app, approvals, attachments, changes, clickup, create_pr, environment, findings, menu,
-    merge_cleanup, remote, repos, review, scratch, settings, skills, snapshot, stack, teardown,
-    terminal, thread_media, transcript, turn, workspace_git, workspace_start,
+    app, approvals, attachments, changes, clickup, create_pr, environment, menu, merge_cleanup,
+    remote, repos, scratch, settings, skills, snapshot, stack, teardown, terminal, thread_media,
+    transcript, turn, workspace_git, workspace_start,
 };
 
 /// The one list of commands: registers them with Tauri and names them for the allowlist test.
@@ -65,9 +65,6 @@ commands![
     repos::commands::list_repo_local_branches,
     repos::commands::delete_local_branch,
     workspace_start::commands::create_workspace,
-    review::commands::create_review_workspace,
-    review::commands::submit_workspace_review,
-    review::commands::start_branch_review,
     skills::commands::list_thread_skills,
     skills::commands::list_repo_skills,
     workspace_start::commands::retry_workspace_provisioning,
@@ -100,8 +97,6 @@ commands![
     repos::commands::remove_repo,
     repos::commands::test_repo_setup,
     settings::commands::update_settings,
-    findings::commands::send_workspace_findings,
-    findings::commands::dismiss_workspace_findings,
     attachments::image_preview,
     thread_media::resolve_thread_media,
     scratch::end_scratch,
@@ -114,7 +109,6 @@ pub fn builder() -> Builder {
         .commands(commands())
         .constant("DEFAULT_SETTINGS", settings::Settings::default())
         .constant("MEDIA_EXTENSIONS", crate::media::extension_kinds())
-        .constant("FINDINGS_BLOCK_TAG", crate::review::FINDINGS_BLOCK_TAG)
         .constant("OUTPUT_LINE_CAP", crate::process::OUTPUT_LINE_CAP)
         .constant("FIRST_CONVERSATION", crate::transcript::FIRST_CONVERSATION)
         .constant(

@@ -1,12 +1,8 @@
 <script lang="ts">
-  import { Button } from '$lib/components/ui/button'
-  import ShortcutKbd from '$lib/primitives/ShortcutKbd.svelte'
-  import { shortcutAria } from '$lib/keyboard/shortcuts'
   import type { Workspace } from '$lib/state/workspaces.svelte'
   import { workspacePr } from '$lib/changes/workspace-pr'
   import { shellDialogs } from '$lib/state'
   import { openExternal } from '$lib/feedback/open-external'
-  import GitPullRequest from '@lucide/svelte/icons/git-pull-request'
 
   let {
     workspace,
@@ -14,16 +10,10 @@
     workspace: Workspace
   } = $props()
 
-  const reviewSubmitted = $derived(
-    workspace.kind === 'review' && workspace.reviewSubmitted,
-  )
-
   const branchPr = $derived(workspacePr(workspace))
   const prUrl = $derived(branchPr?.url ?? null)
 
-  const primaryDisabled = $derived(
-    workspace.kind === 'review' ? reviewSubmitted : Boolean(branchPr && !prUrl),
-  )
+  const primaryDisabled = $derived(Boolean(branchPr && !prUrl))
 
   function onKeydown(event: KeyboardEvent) {
     if (!shellDialogs.allows(event, 'primaryAction')) return
@@ -32,10 +22,6 @@
   }
 
   function onPrimaryClick() {
-    if (workspace.kind === 'review') {
-      shellDialogs.open('submitReview', { workspaceId: workspace.id })
-      return
-    }
     if (branchPr && prUrl) {
       void openExternal(prUrl)
       return
@@ -46,22 +32,6 @@
   }
 </script>
 
-<!-- A Lead workspace has no button here: its PR shows in the sidebar row and in Stack, and ⌘P
-     still opens it, or starts one. -->
+<!-- No button here: the workspace's PR shows in the sidebar row and in Stack, and ⌘P still
+     opens it, or starts one. -->
 <svelte:window onkeydown={onKeydown} />
-
-{#if workspace.kind === 'review'}
-  <Button
-    variant="default"
-    size="default"
-    class="gap-2 shrink-0 max-md:flex-1"
-    disabled={reviewSubmitted}
-    aria-keyshortcuts={shortcutAria('primaryAction')}
-    data-od-id="ws-submit-review"
-    onclick={onPrimaryClick}
-  >
-    <GitPullRequest class="size-4" aria-hidden="true" />
-    Submit review
-    <ShortcutKbd id="primaryAction" />
-  </Button>
-{/if}

@@ -1,6 +1,5 @@
 export type PaletteIcon =
   | 'bang'
-  | 'findings'
   | 'pull'
   | 'restart'
   | 'run'

@@ -424,32 +424,6 @@ describe('the timeline fold', () => {
     ])
   })
 
-  it('shows the findings card where the core recorded it, and nowhere else', () => {
-    const fold = new TimelineBuilder().build({
-      events: [
-        {
-          seq: 7,
-          event: {
-            type: 'step',
-            id: 'step-ready',
-            title: 'Review found 2 findings',
-            detail: null,
-            step: { kind: 'reviewFindingsReady', count: 2 },
-          },
-        },
-        {
-          seq: 8,
-          event: { type: 'messageChunk', role: 'agent', text: 'Fixing them' },
-        },
-      ],
-      approvals: [],
-    })
-    expect(fold.items.filter((item) => item.kind === 'findings')).toEqual([
-      { kind: 'findings', id: 'step-ready', seq: 7 },
-    ])
-    expect(fold.items.at(-1)?.kind).toBe('reply')
-  })
-
   it('leaves a hidden call out', () => {
     expect(
       items([

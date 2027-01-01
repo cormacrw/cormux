@@ -47,10 +47,6 @@ impl PullRequestPayload {
         format!("{}#{}", self.repo_full_name, self.num)
     }
 
-    pub fn authored_by_viewer(&self) -> bool {
-        self.author == VIEWER_AUTHOR
-    }
-
     /// A draft the signed-in user just opened, cached before the next sync reads it from GitHub,
     /// stamped in GitHub's form so it sorts and ages like the synced ones.
     pub fn opened_by_viewer(opened: OpenedPullRequest) -> Self {

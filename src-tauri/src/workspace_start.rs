@@ -14,7 +14,6 @@ use crate::state::AppState;
 use crate::store::Store;
 use crate::store::types::{StartedBy, ThreadPicks};
 use crate::transcript::Transcript;
-use crate::workspace_git::Checkout;
 use crate::workspaces::WorkspaceRecord;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -174,9 +173,8 @@ fn given(value: Option<&str>) -> Option<&str> {
 const BRANCH_INSTRUCTION: &str = "This thread starts on a new branch cut from the repo's default branch, with a worktree of its own. If the user's first message names another branch to start from, or asks to pick up earlier work, run `git reset --hard <branch>` (`origin/<branch>` if it only exists there) before anything else, while this branch has no commits of its own, and say which branch you started from. Ignore this for later messages, and don't do it for a branch the user only mentions.";
 
 /// What an agent is told about its workspace when a session starts. The branch instruction only
-/// holds for a Lead's first session on a branch cut from the repo's default branch: a Reviewer
-/// sits on a pull request's branch, and a workspace started from another base was started there
-/// on purpose. A session that resumes one, or follows New session or a resumed conversation,
+/// holds for a Lead's first session on a branch cut from the repo's default branch: a workspace
+/// started from another base was started there on purpose. A session that resumes one, or follows New session or a resumed conversation,
 /// isn't the first: by then the worktree can hold work the reset would throw away.
 pub fn session_brief(
     store: &Store,
@@ -186,7 +184,7 @@ pub fn session_brief(
     resuming: bool,
 ) -> String {
     let media = crate::media::instruction();
-    if resuming || workspace.kind != WorkspaceKind::Lead {
+    if resuming {
         return media;
     }
     match transcript.on_first_conversation(thread_id) {
@@ -223,7 +221,6 @@ fn lead_plan(
     ProvisionPlan {
         workspace_id: workspace_id.to_string(),
         thread_id: thread_id.to_string(),
-        checkout: Checkout::NewBranch,
         first_prompt,
         intro: Some(Box::new(|workspace: &WorkspaceRecord| {
             format!(
@@ -306,7 +303,6 @@ pub mod commands {
     use tauri::State;
 
     use crate::error::Result;
-    use crate::model::WorkspaceKind;
     use crate::provisioning::ProvisionPlan;
     use crate::state::AppState;
 
@@ -373,10 +369,7 @@ pub mod commands {
 
     async fn resume_plan(state: &AppState, workspace_id: &str) -> Result<ProvisionPlan> {
         let workspace = state.workspaces.get(workspace_id).await?;
-        match workspace.kind {
-            WorkspaceKind::Lead => super::resume_plan(state, &workspace),
-            WorkspaceKind::PrReview => crate::review::resume_plan(state, &workspace),
-        }
+        super::resume_plan(state, &workspace)
     }
 }
 
@@ -898,14 +891,6 @@ esac
             !told(&lead, true),
             "a resumed session already had its first message"
         );
-        let reviewer = WorkspaceRecord {
-            kind: WorkspaceKind::PrReview,
-            ..lead.clone()
-        };
-        assert!(
-            !told(&reviewer, false),
-            "a Reviewer sits on the PR's branch"
-        );
         let stacked = WorkspaceRecord {
             base: "feat/base".into(),
             ..lead.clone()
@@ -914,7 +899,7 @@ esac
             !told(&stacked, false),
             "started from another base on purpose"
         );
-        for workspace in [&lead, &reviewer, &stacked] {
+        for workspace in [&lead, &stacked] {
             assert!(
                 session_brief(&store, &transcript, workspace, "t1", true)
                     .contains(&crate::media::instruction())

@@ -13,9 +13,9 @@ For anything bigger than a small fix, agreeing on the approach before code is wr
 ## Where it lives
 
 - **Plan** toggle in the composer footer, after the model picker (`composer-plan-mode`). Claude threads only; scratches are always read-only, so they don't show it.
-- Tab `thread-tab-plan` in the tab bar, right after the thread tabs and before Findings (see [10](10-thread-tabs.md)).
+- Tab `thread-tab-plan` in the tab bar, right after the thread tabs (see [10](10-thread-tabs.md)).
 - Panel `#plan-panel` (`data-od-id="plan"`), with body `#plan-body` and action bar `#plan-bar`.
-- In the conversation, the plan shows as a slim row like the findings one (see [13](13-approvals.md)): `Plan ready for review · <plan title>` with a **Review plan** link that opens the tab. Once decided it reads `Plan approved` or `Plan sent back`, with **Open plan**.
+- In the conversation, the plan shows as a slim row (see [13](13-approvals.md)): `Plan ready for review · <plan title>` with a **Review plan** link that opens the tab. Once decided it reads `Plan approved` or `Plan sent back`, with **Open plan**.
 - Hooks: `plan-markdown`, `plan-status`, `plan-thread`, `plan-comment-start`, `plan-comment-form`, `plan-comments`, `plan-comment`, `plan-note`, `plan-send-feedback`, `plan-approve`.
 
 ## Anatomy

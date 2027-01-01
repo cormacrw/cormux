@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { findingsTabAriaLabel, outputTabAriaLabel } from './thread-tabs'
+import { outputTabAriaLabel } from './thread-tabs'
 import { appStatusView } from '$lib/run-app/status'
 import { IDLE_RUNTIME } from '$lib/state/workspace-model'
 
 describe('thread tab labels', () => {
-  it('formats findings and output labels', () => {
-    expect(findingsTabAriaLabel(3)).toBe('Review findings, 3 open findings')
+  it('formats output labels', () => {
     const runtime = {
       ...IDLE_RUNTIME,
       appStatus: 'running' as const,

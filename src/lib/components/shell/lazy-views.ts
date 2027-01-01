@@ -19,7 +19,5 @@ export async function loadView(
 export const SHELL_DIALOGS: Record<ShellDialogId, Loader> = {
   teardown: () => import('../workspace/TeardownDialog.svelte'),
   createPr: () => import('$lib/create-pr/components/CreatePrDialog.svelte'),
-  submitReview: () =>
-    import('$lib/review/components/SubmitReviewDialog.svelte'),
   endScratch: () => import('../scratch/EndScratchDialog.svelte'),
 }

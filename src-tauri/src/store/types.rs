@@ -108,7 +108,7 @@ pub struct ThreadRow {
     pub workspace_id: String,
     /// Display text. What the thread does is its `role`.
     pub title: String,
-    /// The workspace's own Lead or Reviewer; none for any other thread.
+    /// The workspace's own Lead; none for any other thread.
     pub role: Option<ThreadRole>,
     pub engine: String,
     pub session_id: Option<String>,
@@ -149,7 +149,7 @@ impl ThreadRow {
         }
     }
 
-    /// Could be its workspace's own thread, the Lead or Reviewer it still talks to: a role, not
+    /// Could be its workspace's own thread, the Lead it still talks to: a role, not
     /// retired. Which one is [`own_threads`]'s to say.
     pub fn is_own(&self) -> bool {
         self.role.is_some() && !self.retired

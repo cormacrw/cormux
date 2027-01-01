@@ -27,11 +27,10 @@ Every spec follows the same outline:
 | --- | --- |
 | Repo | A local folder containing a git repository, registered in Settings. |
 | Workspace | One git worktree on its own branch, created from a repo, holding one or more threads. Named in plain language ("Auth session timeout"). |
-| Thread | One agent conversation inside a workspace. The first thread is the **Lead** (or **Reviewer** / **Planner**). |
+| Thread | One agent conversation inside a workspace. The first thread is the **Lead** (or **Planner**). |
 | Engine | The agent CLI a thread runs on: Claude Code, Codex or Antigravity. |
 | Homebase | The overview screen: workspace cards and open pull requests. |
 | Approval | A request from an agent to perform a risky action, which the user approves or denies. |
-| Findings | The output of a review: issues grouped as Blocking, Suggestions and Nits. |
 | Teardown | Removing a workspace's worktree, optionally deleting its branch. |
 
 ## Specs
@@ -67,10 +66,6 @@ Every spec follows the same outline:
 - [18 · Create PR](18-create-pr.md)
 - [25 · Branch stacks](25-branch-stacks.md)
 
-### Review
-- [19 · Review workspaces](19-review-workspaces.md)
-- [20 · Review findings](20-review-findings.md)
-
 ### Settings
 - [21 · Settings page](21-settings.md)
 - [22 · Repos and repo config](22-repos.md)
@@ -83,7 +78,7 @@ Every spec follows the same outline:
 These apply to every feature and are not repeated in each spec.
 
 - **Everything is simulated.** No git, GitHub, agent or shell process runs. Timers stand in for work. Each spec has a "Simulated in the prototype" section describing what a real build must do.
-- **Sample data is placeholder.** The three workspaces, five PRs, their findings and the four repos are invented. They must not be presented as real users, metrics or GitHub data.
+- **Sample data is placeholder.** The three workspaces, five PRs and the four repos are invented. They must not be presented as real users, metrics or GitHub data.
 - **Copy style.** Sentence case, plain and specific, no em-dashes, at most one separator (`·`) per metadata line, American spelling.
 - **Workspace name versus branch.** The workspace name is always the plain-language title. The branch is shown separately in monospace and never stands in for the name.
 - **One primary button per surface.** Each screen and dialog has at most one solid primary button.

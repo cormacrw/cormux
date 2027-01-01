@@ -10,7 +10,7 @@ Getting agent work into review is the end of the build loop. The hardest part of
 
 ## Where it lives
 
-- Header primary button `data-od-id="ws-create-pr"` (build workspaces only; review workspaces show Submit review instead).
+- Header primary button `data-od-id="ws-create-pr"`.
 - Dialog `<dialog id="pr-dialog" data-od-id="pr-dialog">`.
 - Hooks: `pr-why-field`, `pr-redraft`, `pr-submit`.
 

@@ -152,8 +152,6 @@ struct WorkspaceRecord: Decodable, Identifiable {
     var worktreePath: String?
     var status: WorkspaceLifecycle
     var activity: WorkspaceActivity?
-    /// `lead` or `review`; a Mac older than the phone may not say.
-    var kind: String?
 }
 
 struct WorkspaceActivity: Decodable {

@@ -200,14 +200,6 @@ impl LiveDiffEngine {
             .insert(workspace_id.to_string(), target);
     }
 
-    pub fn default_diff_target(&self, workspace_id: &str, target: DiffTarget) {
-        self.diff_target
-            .lock()
-            .unwrap()
-            .entry(workspace_id.to_string())
-            .or_insert(Some(target));
-    }
-
     pub fn diff_target(&self, workspace_id: &str) -> Option<DiffTarget> {
         self.diff_target
             .lock()

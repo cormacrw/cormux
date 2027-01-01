@@ -20,13 +20,13 @@ Not a screen of its own. It appears in:
 
 ## Phases
 
-`ms` is the total provisioning time: 5,200ms for a new workspace, 4,200ms for a review workspace, 7,000ms for the sample Lazy-load dashboard workspace at launch.
+`ms` is the total provisioning time: 5,200ms for a new workspace, 7,000ms for the sample Lazy-load dashboard workspace at launch.
 
 | Phase | When | Workspace `activity` | Thread live row | `provStep` |
 | --- | --- | --- | --- | --- |
-| 1. Setup | 0 to 55% | `Running worktree setup…` (review: `Checking out the PR…`) | Title = activity; subtitle `Setting up the worktree` | 1 |
+| 1. Setup | 0 to 55% | `Running worktree setup…` | Title = activity; subtitle `Setting up the worktree` | 1 |
 | 2. Agent starting | 55% to 100% | `Starting agent…` | Title `Starting agent…` | 2 |
-| 3. Running | 100% | `Reading repo…` (Claude Code), `Drafting plan…` (other engines), `Reading the diff…` (review) | Spinner with rotating live steps | |
+| 3. Running | 100% | `Reading repo…` (Claude Code), `Drafting plan…` (other engines) | Spinner with rotating live steps | |
 
 ### Setup output
 
@@ -50,13 +50,10 @@ Done in 0.9s
 ### When provisioning finishes
 
 1. The workspace status becomes `running` and its activity changes as above.
-2. If it has no summary yet, one is written:
-   - Build workspace: `Just started on “<goal>”, branched from <base>. <Engine> is reading the repo to find where the change belongs; no files have been touched yet.` (Claude Code) or `…is drafting a step-by-step plan for your approval; no files have been touched yet.` (other engines).
-   - Review workspace: `Reviewing #<num> from <author> against <base>. <Engine> is reading the diff and will draft comments for your approval; nothing has been posted to GitHub yet.`
+2. If it has no summary yet, one is written: `Just started on “<goal>”, branched from <base>. <Engine> is reading the repo to find where the change belongs; no files have been touched yet.` (Claude Code) or `…is drafting a step-by-step plan for your approval; no files have been touched yet.` (other engines).
 3. A step is added to the Lead's thread:
    - With setup commands: **Ran worktree setup**, detail `<N commands> from <repo> settings, see the Output tab`, chip `Worktree ready`.
    - Without: **Worktree ready**, detail `No setup commands configured for <repo>`, chip `Worktree ready`.
-4. For review workspaces, the review completes 6 seconds later (see [19](19-review-workspaces.md)).
 
 ## Additional threads joining
 

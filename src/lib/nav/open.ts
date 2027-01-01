@@ -24,11 +24,6 @@ export function openWorkspaceThread(workspaceId: string, threadId: string) {
   openWorkspace(workspaceId, { threadId, panel: 'thread' })
 }
 
-/** Opens the workspace on its Findings tab, with focus on the findings. */
-export function openWorkspaceFindings(workspaceId: string, threadId?: string) {
-  openWorkspace(workspaceId, { threadId, panel: 'findings' })
-}
-
 /** Swaps the open workspace's conversation for another of its threads, staying on the panel shown. */
 export function showThread(threadId: string) {
   const workspaceId = nav.workspaceId

@@ -60,7 +60,6 @@ Messages go to the *selected thread only*, never to the whole workspace.
 - Messages typed while paused are **queued** (not sent to the engine until resume).
 - **Resume** sets the thread back to `running`, adds `You resumed the agent` (play icon), and sends the queued messages as the next turn (or `continue` if the queue is empty).
 - Pausing unlocks the branch picker when no other thread is still running.
-- A paused Reviewer delays finishing its review until resumed.
 
 ## Keyboard and accessibility
 

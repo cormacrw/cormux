@@ -2,11 +2,11 @@
 
 ## Summary
 
-Short-lived toast notifications confirm actions that happen away from where the user is looking, or that complete after a delay: a workspace was created, an app started, a review finished, a branch was deleted. Toasts never carry the only copy of important information; the same outcome is also written to the relevant thread or screen.
+Short-lived toast notifications confirm actions that happen away from where the user is looking, or that complete after a delay: a workspace was created, an app started, a PR was opened, a branch was deleted. Toasts never carry the only copy of important information; the same outcome is also written to the relevant thread or screen.
 
 ## Why it exists
 
-Many Harness actions finish asynchronously (provisioning, starting an app, drafting, reviews). The user may have moved on. Toasts confirm the result without interrupting.
+Many Harness actions finish asynchronously (provisioning, starting an app, drafting). The user may have moved on. Toasts confirm the result without interrupting.
 
 ## Where it lives
 
@@ -37,10 +37,6 @@ Each toast has a solid background in its tone's colour, the same in light and da
 | Trigger | Text | Tone |
 | --- | --- | --- |
 | Workspace created | `Created <name> on <branch> from <base>` | ok |
-| Review workspace opened | `Opened a review workspace for #<num>` | ok |
-| Review finished | `Review of #<num> finished · <N findings>` | ok |
-| Findings sent | `Sent <N findings> to <thread>` | ok |
-| Review submitted | `Submitted your review on #<num>` | ok |
 | PR created | `Opened PR #<num> for <branch>` | ok |
 | New thread started | `Started a new thread in <name>` | ok |
 | Pull | `Pulled <N commits> from <base>` | ok |
@@ -65,7 +61,7 @@ Toasts themselves are real UI; the events they report are simulated.
 
 ## Known gaps and open questions
 
-- No OS-level notifications. For a supervision tool, a desktop notification when an agent needs approval or a review finishes (while Harness is in the background) is probably essential.
+- No OS-level notifications. For a supervision tool, a desktop notification when an agent needs approval or finishes a turn (while Harness is in the background) is probably essential.
 - No notification history or inbox.
 - Toasts can't be clicked to jump to the workspace they refer to.
 - 3.6 seconds may be too short for users relying on screen magnification. Consider pausing on hover.

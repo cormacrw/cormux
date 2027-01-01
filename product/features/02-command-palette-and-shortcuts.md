@@ -74,7 +74,7 @@ Run and Restart first open the workspace, then perform the action. Stop acts wit
 | `⌘N` / `Ctrl+N` | Anywhere | Open the New workspace dialog. |
 | `⌘S` / `Ctrl+S` | Anywhere | Open the New scratch dialog. |
 | `⇧⌘N` / `Ctrl+Shift+N` | Workspace view, no dialog open | Start a new thread in the workspace. |
-| `⇧⌘]` / `⇧⌘[` | Workspace view, no dialog open | Go to the next or previous tab (threads, Plan, Findings, Git, Output), wrapping around. |
+| `⇧⌘]` / `⇧⌘[` | Workspace view, no dialog open | Go to the next or previous tab (threads, Plan, Git, Output), wrapping around. |
 | `⇧⌘P` / `Ctrl+Shift+P` | A Claude thread on screen, no dialog open | Switch plan mode on or off (see [27](27-plan-mode.md)). |
 | `⌘H` / `Ctrl+H` | Anywhere but a dialog | Go to Homebase. Replaces the macOS Hide shortcut; **Hide Cormux** stays in the app menu without one. |
 | `⌘1`–`⌘9` / `Ctrl+1`–`Ctrl+9` | Anywhere but a dialog | Open the Nth workspace in sidebar order. No-op if there isn't one. |
@@ -83,7 +83,7 @@ Run and Restart first open the workspace, then perform the action. Stop acts wit
 | `⌘F` / `Ctrl+F` | A workspace thread or scratch on screen, no dialog open | Find in the conversation (see [11](11-agent-conversation.md#find-in-conversation)). |
 | `Ctrl+\`` | Workspace view, no dialog open | Toggle between the Output tab and the tab you came from. |
 | `Esc` | A popover is open | Close the popover and return focus to its trigger. |
-| `←` `→` `Home` `End` | Focus on a workspace tab | Move between thread, Findings and Output tabs. |
+| `←` `→` `Home` `End` | Focus on a workspace tab | Move between thread and Output tabs. |
 | `↵` / `⇧↵` | Composer | Send / new line. |
 | `⌘↵` / `Ctrl+↵` | A thread on screen | Jump to the composer. |
 | `Esc` | A thread whose agent is working, nothing else open | Stop the agent. |
@@ -117,8 +117,8 @@ Nothing beyond what the underlying actions simulate.
 
 ## Known gaps and open questions
 
-- No commands for: Create PR, Rebase, Teardown, New thread, Switch branch, Submit review, open Findings, open a specific thread, or jump to a Settings section.
-- No search across thread content, files, PRs or findings. Decide whether the palette should become a real search.
+- No commands for: Create PR, Rebase, Teardown, New thread, Switch branch, open a specific thread, or jump to a Settings section.
+- No search across thread content, files or PRs. Decide whether the palette should become a real search.
 - No fuzzy matching or ranking; results are in fixed group order.
 - No recently used commands.
 - `⌘N` is also the browser's "new window" shortcut; in a real desktop shell this is fine, but in a browser build it will conflict.

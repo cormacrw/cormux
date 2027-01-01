@@ -8,7 +8,6 @@ final class ThreadListTests: XCTestCase {
         needing: [String],
         pending: [(id: String, thread: String, question: Bool)] = [],
         lifecycles: [String: String] = [:],
-        kinds: [String: String] = [:],
         deleteWhenMerged: [String]? = nil
     ) throws -> Snapshot {
         let workspaces = Set(threads.map(\.workspace)).sorted()
@@ -19,7 +18,7 @@ final class ThreadListTests: XCTestCase {
             "version": 7,
             "settings": ["defaultRepo": "r1"],
             "remote": ["state": "listening", "port": 47600, "power": ["onAc": false, "keepingAwake": true, "batteryPercent": 64]],
-            "workspaces": workspaces.map { ["id": $0, "repoId": "r1", "name": "Name \($0)", "branch": "b/\($0)", "status": lifecycles[$0] ?? "idle", "kind": kinds[$0] ?? "lead"] },
+            "workspaces": workspaces.map { ["id": $0, "repoId": "r1", "name": "Name \($0)", "branch": "b/\($0)", "status": lifecycles[$0] ?? "idle", "kind": "lead"] },
             "workspaceOwnThreads": workspaces.compactMap { ws in
                 threads.first { $0.workspace == ws }.map { ["workspaceId": ws, "threadId": $0.id] }
             },
@@ -44,15 +43,13 @@ final class ThreadListTests: XCTestCase {
 
     func testDeleteOnceMergedIsReadFromTheMacAndOffersOnlyWhereItApplies() throws {
         let home = HomeModel(snapshot: try snapshot(
-            threads: [("ticked", "w1", "idle", 1), ("unticked", "w2", "idle", 2), ("review", "w3", "idle", 3)],
+            threads: [("ticked", "w1", "idle", 1), ("unticked", "w2", "idle", 2)],
             needing: [],
-            kinds: ["w3": "review"],
             deleteWhenMerged: ["ticked"]
         ))
         XCTAssertEqual(home.thread("ticked")?.deleteWhenMerged, true)
         XCTAssertEqual(home.thread("unticked")?.deleteWhenMerged, false)
         XCTAssertEqual(home.thread("ticked")?.canDeleteWhenMerged, true)
-        XCTAssertEqual(home.thread("review")?.canDeleteWhenMerged, false)
 
         // A Mac from before the feature sends no list: nothing reads as ticked.
         let older = HomeModel(snapshot: try snapshot(threads: [("t", "w1", "idle", 1)], needing: []))

@@ -4,7 +4,6 @@
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-use crate::model::WorkspaceKind;
 use crate::store::types::WorkspaceRow;
 
 use super::PrRow;
@@ -38,9 +37,6 @@ pub fn create_pr_block(
     pull_requests: &[PrRow],
     stack_pr: Option<u32>,
 ) -> Option<&'static str> {
-    if workspace.kind == WorkspaceKind::PrReview {
-        return Some("A review workspace submits a review rather than opening a pull request.");
-    }
     branch_pr(workspace, pull_requests, stack_pr).map(|_| "This branch already has a pull request.")
 }
 
@@ -111,10 +107,5 @@ mod tests {
                 Some("This branch already has a pull request.")
             );
         }
-        let review = WorkspaceRow {
-            kind: WorkspaceKind::PrReview,
-            ..lead
-        };
-        assert!(create_pr_block(&review, &[], None).is_some());
     }
 }

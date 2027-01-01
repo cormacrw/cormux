@@ -17,7 +17,7 @@ The skill scopes top-down: epic and its boundaries before any task, tasks before
 ## How it renders
 
 - The conversation parses the block on render (`splitTaskCards` in `src/lib/tasks/task-cards-block.ts`), hides the raw JSON, and shows a **Scoped work** summary (epics, tasks, subtasks, total points, and how many leaf tasks have no points), then one section per epic: outcome, in/out scope, **Done when** list, and its tasks as divided rows with subtasks nested under a rule. Flat task lists (the skill's first format) still render, ungrouped.
-- Parsing is tolerant: nesting may use `children`, `tasks`, `stories` or `subtasks`; `name`/`body`/`tags`/`acceptanceCriteria` aliases and string points are accepted, as with the Reviewer's `<cormux-findings>` block. Anything past the third level is dropped.
+- Parsing is tolerant: nesting may use `children`, `tasks`, `stories` or `subtasks`; `name`/`body`/`tags`/`acceptanceCriteria` aliases and string points are accepted. Anything past the third level is dropped.
 - The view is display-only. Its only action is opening a node's `url` when the created task has one; editing and creating stay in chat with the agent.
 
 ## Graceful degradation

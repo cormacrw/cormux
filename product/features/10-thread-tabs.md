@@ -4,7 +4,7 @@
 
 ## Summary
 
-Directly under the header, a tab bar holds one tab per agent thread in the workspace, a **+** to start another thread, a **Findings** tab once a review has finished, and an **Output** tab pinned to the right for the running app. Each thread tab shows live status and a count of approvals waiting, so the user can see which thread needs them without opening it.
+Directly under the header, a tab bar holds one tab per agent thread in the workspace, a **+** to start another thread, and an **Output** tab pinned to the right for the running app. Each thread tab shows live status and a count of approvals waiting, so the user can see which thread needs them without opening it.
 
 ## Why it exists
 
@@ -13,24 +13,23 @@ The conversation is the product, and a workspace can have several agents working
 ## Where it lives
 
 - `<div class="thread-bar" data-od-id="thread-tabs">` below the workspace header.
-- Contains `#thread-tabs` (thread and Findings tabs), `#thread-add` (the +), and `#out-tabs` (Output).
-- Hooks: `thread-tab-<thread id>`, `thread-tab-findings`, `thread-tab-output`, `thread-add`.
+- Contains `#thread-tabs` (thread tabs), `#thread-add` (the +), and `#out-tabs` (Output).
+- Hooks: `thread-tab-<thread id>`, `thread-tab-output`, `thread-add`.
 
 ## Anatomy
 
 Left to right:
 
-1. **Thread tabs**, one per thread, in creation order. The first is always the workspace's own thread (Lead, Planner or Reviewer). Each tab has:
+1. **Thread tabs**, one per thread, in creation order. The first is always the workspace's own thread (Lead or Planner). Each tab has:
    - A status dot (same colours as the sidebar: green pulsing running, amber paused, provisioning, grey idle).
-   - The thread's role name, for example `Lead`, `Test writer`, `Reviewer`, `Agent 4`.
+   - The thread's role name, for example `Lead`, `Test writer`, `Agent 4`.
    - An amber count badge if the thread has pending approvals.
    - Tooltip: `<role>: <activity>` (or `Paused`).
    - A close (×) button on every tab but the first, shown on the selected tab and on hover.
-2. **Findings tab** (review workspaces, only after the review finishes): a list icon, `Findings`, and a count of findings not yet sent. See [20](20-review-findings.md).
-3. **+ (New thread)** icon button.
-4. Flexible space.
-5. **Git tab**, pinned right: a git-branch icon, `Git`, and `+N −N` when there are changed files. It slides the Changes panel out from the right over the conversation, which stays mounted (and keeps its scroll) underneath. See [14](14-changes-panel.md).
-6. **Output tab**, pinned right: a terminal icon, `Output`, and a status mark. Like Git, it slides out over the conversation:
+2. **+ (New thread)** icon button.
+3. Flexible space.
+4. **Git tab**, pinned right: a git-branch icon, `Git`, and `+N −N` when there are changed files. It slides the Changes panel out from the right over the conversation, which stays mounted (and keeps its scroll) underneath. See [14](14-changes-panel.md).
+5. **Output tab**, pinned right: a terminal icon, `Output`, and a status mark. Like Git, it slides out over the conversation:
    - Spinner while the worktree is setting up or the app is starting.
    - Green dot and the port (for example `:5173`) while the app is running.
    - Nothing when stopped.
@@ -39,9 +38,8 @@ Left to right:
 ## Behaviour
 
 ### Selecting tabs
-- Git and Output are slide-outs: the same tab, `Esc`, the panel's × or a click on the dimmed conversation slides them away, back to the thread, plan or findings tab underneath.
+- Git and Output are slide-outs: the same tab, `Esc`, the panel's × or a click on the dimmed conversation slides them away, back to the thread or plan tab underneath.
 - Clicking a thread tab shows that thread's conversation and scrolls it to the end.
-- Clicking Findings shows the findings panel, scrolled to the top, focusing the tab.
 - Clicking Changes shows the Changes panel in place of the conversation.
 - Clicking Output shows the output panel. The tab you came from is remembered so the header's Output toggle (and `Ctrl+\``) can take you back.
 - Opening a workspace always starts on the first thread tab, unless it was opened from a specific agent row in the sidebar, in which case that thread's tab is selected.
@@ -63,20 +61,20 @@ If started from a workspace that isn't open (not currently possible from the UI,
 - Closing the selected tab selects the tab before it, or after it if it was first.
 
 ### Live updates
-Tabs re-render on every change: status dots, approval counts, the Findings count and the Output port all stay current.
+Tabs re-render on every change: status dots, approval counts and the Output port all stay current.
 
 ## Keyboard and accessibility
 
-- Thread and Findings tabs are in a `role="tablist"` labelled "Agent threads"; Output is in a separate `role="tablist"` labelled "App".
+- Thread tabs are in a `role="tablist"` labelled "Agent threads"; Output is in a separate `role="tablist"` labelled "App".
 - Each tab is `role="tab"` with `aria-selected`, `aria-controls` pointing at its panel, and a roving `tabindex` (only the selected tab is in the Tab order).
-- **Arrow keys** (`←` `→`) move between *all* tabs in the bar, including Findings and Output, wrapping at the ends. `Home` and `End` jump to the first and last. Moving selects the tab immediately (automatic activation) and keeps focus on it.
-- Thread tab `aria-label`: `<role>, <activity>[, <N approvals> waiting]`. Findings: `Review findings, <N open findings>`. Output: `App output, <state>`, where state is `setting up`, `starting`, `running on localhost:<port>` or `stopped`.
+- **Arrow keys** (`←` `→`) move between *all* tabs in the bar, including Output, wrapping at the ends. `Home` and `End` jump to the first and last. Moving selects the tab immediately (automatic activation) and keeps focus on it.
+- Thread tab `aria-label`: `<role>, <activity>[, <N approvals> waiting]`. Output: `App output, <state>`, where state is `setting up`, `starting`, `running on localhost:<port>` or `stopped`.
 - The thread panel is labelled by the selected thread's tab.
 
 ## Data model
 
 - `state.agentIdx`: index of the selected thread in `[workspace, ...workspace.extra]`.
-- `state.wsTab`: `thread` | `findings` | `output`.
+- `state.wsTab`: `thread` | `output`.
 - `state.lastTab`: tab to return to from Output.
 - New thread object: `id`, `role`, `engine`, `status`, `activity`, `paused`, `liveSteps`, `liveIdx`, `timeline`.
 

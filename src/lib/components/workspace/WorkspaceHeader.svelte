@@ -15,7 +15,6 @@
   import {
     openWorkspaceEditor,
     openWorkspaceTerminal,
-    startBranchReview,
   } from '$lib/workspace/worktree-actions'
   import Pencil from '@lucide/svelte/icons/pencil'
   import OpenInEditorButton from './OpenInEditorButton.svelte'
@@ -49,11 +48,6 @@
       event.preventDefault()
       const { start } = appControls(workspace.id)
       if (start) void controlApp(workspace.id, start.action)
-    } else if (shellDialogs.allows(event, 'reviewBranch')) {
-      event.preventDefault()
-      if (!workspace.reviewBlock) {
-        void startBranchReview(workspace.id)
-      }
     } else if (shellDialogs.allows(event, 'stopApp')) {
       event.preventDefault()
       void controlApp(workspace.id, 'stop')

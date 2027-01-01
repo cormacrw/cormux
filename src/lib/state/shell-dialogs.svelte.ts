@@ -5,7 +5,6 @@ import { isShortcut, type MatchedShortcutId } from '$lib/keyboard/shortcuts'
 type ShellDialogArgs = {
   teardown: { workspaceId: string }
   createPr: { workspaceId: string }
-  submitReview: { workspaceId: string }
   /** The scratch waiting on its delete confirmation. */
   endScratch: { scratchId: string }
 }

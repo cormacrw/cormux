@@ -110,7 +110,7 @@ Typing in the path field clears any error.
 Git lets a branch be checked out in one worktree only, and the sidebar's Repos refresh button pulls the default branch in the repo's own checkout (see [01](01-app-shell-and-sidebar.md)). So no workspace may check it out:
 - New workspace: a branch name equal to the default branch shows `<branch> is the repo's default branch. Pick a new branch name.` The base branch field starts on the repo's default branch.
 - Branch picker: the default branch is listed with a `default` tag and disabled.
-- The core refuses creating a workspace or review workspace on it, and switching to or creating it in a workspace: `Workspaces can't check out <branch>, the default branch of <repo>. Use another branch.`
+- The core refuses creating a workspace on it, and switching to or creating it in a workspace: `Workspaces can't check out <branch>, the default branch of <repo>. Use another branch.`
 
 ## Sample repos
 

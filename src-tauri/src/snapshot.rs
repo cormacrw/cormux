@@ -9,11 +9,9 @@ use crate::app::WorkspaceAppRuntime;
 use crate::approvals::ApprovalRow;
 use crate::entities::EntityRow;
 use crate::error::Result;
-use crate::findings::FindingRow;
 use crate::github::PrRow;
 use crate::harness_config::{RepoRunCommand, WorkspaceRunCommand};
 use crate::metrics::MemorySample;
-use crate::review::ReviewRow;
 use crate::scratch::ScratchRow;
 use crate::settings::Settings;
 use crate::state::AppState;
@@ -25,7 +23,6 @@ use crate::workspaces::WorkspaceRecord;
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct PersistedSnapshot {
-    pub reviews: Vec<ReviewRow>,
     pub repos: Vec<RepoRecord>,
     pub workspaces: Vec<WorkspaceRow>,
     pub threads: Vec<ThreadRow>,
@@ -34,7 +31,6 @@ pub struct PersistedSnapshot {
     /// When each thread last moved; threads that never have are left out.
     pub thread_activity: Vec<ThreadActivityRow>,
     pub approvals: Vec<ApprovalRow>,
-    pub findings: Vec<FindingRow>,
     /// The open threads' attached entities, oldest first.
     pub entities: Vec<EntityRow>,
     pub pull_requests: Vec<PrRow>,
@@ -70,8 +66,6 @@ pub struct Snapshot {
     pub repo_removal_blocks: Vec<crate::repos::RepoRemovalBlock>,
     /// Workspaces whose branch can't be switched now, and why.
     pub workspace_branch_locks: Vec<crate::workspaces::WorkspaceBranchLock>,
-    /// Workspaces whose branch can't be reviewed now, and why.
-    pub workspace_review_blocks: Vec<crate::review::WorkspaceReviewBlock>,
     /// Workspaces whose app Run can't start now, and why.
     pub workspace_run_blocks: Vec<crate::app::WorkspaceRunBlock>,
     /// Workspaces whose branch can't open a pull request now, and why.
@@ -168,14 +162,12 @@ fn needing_attention(
 fn persisted(store: &crate::store::Store) -> Result<PersistedSnapshot> {
     store.read_consistent(|conn| {
         Ok(PersistedSnapshot {
-            reviews: crate::review::live_in(conn)?,
             repos: crate::store::repos_in(conn)?,
             workspaces: crate::store::live_workspaces_in(conn)?,
             threads: crate::store::workspace_threads_in(conn)?,
             scratches: crate::scratch::all(conn)?,
             thread_activity: crate::transcript::activity_in(conn)?,
             approvals: crate::approvals::visible_in(conn)?,
-            findings: crate::findings::live_in(conn)?,
             entities: crate::entities::visible(conn)?,
             pull_requests: crate::github::pull_requests_in(conn)?,
             delete_when_merged: crate::merge_cleanup::live_in(conn)?,
@@ -208,7 +200,6 @@ pub async fn build(state: &AppState) -> Result<Snapshot> {
         crate::harness_config::workspace_run_commands(&persisted.workspaces, &repo_run_commands);
     let workspace_branch_locks = crate::workspaces::branch_locks(&workspaces, &persisted.threads);
     let own = crate::store::types::own_threads(&persisted.threads);
-    let workspace_review_blocks = crate::review::review_blocks(&workspaces, &own);
     let workspace_own_threads = own_threads(&own);
     let workspace_run_blocks = crate::app::run_blocks(&workspaces, &workspace_run_commands);
     let workspace_create_pr_blocks =
@@ -240,7 +231,6 @@ pub async fn build(state: &AppState) -> Result<Snapshot> {
         workspace_run_commands,
         repo_removal_blocks,
         workspace_branch_locks,
-        workspace_review_blocks,
         workspace_run_blocks,
         workspace_create_pr_blocks,
         workspace_own_threads,
@@ -257,15 +247,14 @@ pub fn read(store: &crate::store::Store) -> PersistedSnapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::findings::FindingRow;
     use crate::model::{ApprovalPayload, ThreadStatus, WorkspaceLifecycle};
     use crate::store::Store;
 
     /// Bug: `Store::own_thread` took the first thread with a role that wasn't closed, so a
-    /// workspace's older, retired Reviewer was the one review was refused or started for, while
-    /// the snapshot's review block and the webview went by the live Lead.
-    #[tokio::test]
-    async fn a_workspace_has_one_own_thread_whoever_asks() {
+    /// workspace's older, retired thread was the one some actions went to, while the webview
+    /// went by the live Lead.
+    #[test]
+    fn a_workspace_has_one_own_thread_whoever_asks() {
         let store = Store::in_memory().unwrap();
         store.seed_workspace("w1", WorkspaceLifecycle::Ready);
         let old = crate::store::types::ThreadRow {
@@ -286,11 +275,6 @@ mod tests {
             .collect();
         assert_eq!(own, [("w1".to_string(), "lead".to_string())]);
         assert_eq!(store.own_thread("w1").unwrap().unwrap().id, "lead");
-        let records = crate::workspaces::Workspaces::new(store.clone())
-            .live()
-            .await
-            .unwrap();
-        assert!(crate::review::review_blocks(&records, &own_rows).is_empty());
     }
 
     #[tokio::test]
@@ -331,9 +315,6 @@ mod tests {
     fn lists_what_the_live_workspaces_and_visible_threads_hold() {
         let store = Store::in_memory().unwrap();
         store.seed_workspace("w1", WorkspaceLifecycle::Ready);
-        store
-            .set_review_status("w1", crate::review::ReviewStatus::Ready)
-            .unwrap();
         store.seed_thread("t1", "w1", ThreadStatus::Idle);
         store.seed_workspace("gone", WorkspaceLifecycle::Idle);
         store.seed_thread("t2", "gone", ThreadStatus::Idle);
@@ -351,28 +332,9 @@ mod tests {
                 .unwrap();
             store.attach_entity(thread, "PR", "https://x").unwrap();
         }
-        store
-            .upsert_finding(&FindingRow {
-                id: "f1".into(),
-                workspace_id: "w1".into(),
-                severity: crate::findings::FindingSeverity::Blocking,
-                title: "Leak".into(),
-                file: Some("a.ts".into()),
-                line: Some(10),
-                explanation: "secret".into(),
-                status: crate::findings::FindingStatus::Open,
-                commit_sha: None,
-                sent_to_thread_id: None,
-            })
-            .unwrap();
         store.archive_workspace("gone").unwrap();
 
         let snap = read(&store);
-        assert_eq!(snap.reviews.len(), 1);
-        assert_eq!(
-            snap.reviews[0].status,
-            Some(crate::review::ReviewStatus::Ready)
-        );
         assert_eq!(snap.repos[0].id, "r1");
         let ids = |rows: Vec<String>| rows;
         assert_eq!(
@@ -399,7 +361,6 @@ mod tests {
                 .collect()),
             ["t1"]
         );
-        assert_eq!(snap.findings[0].title, "Leak");
     }
 
     /// `cargo test --lib snapshot_timing -- --ignored --nocapture`: snapshot and paging cost on

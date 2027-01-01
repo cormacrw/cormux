@@ -6,8 +6,8 @@ test('the palette opens a workspace’s retired thread', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: /Search or run a command/ }).click()
   const dialog = page.getByRole('dialog')
-  await page.keyboard.type('Open Reviewer')
-  const option = dialog.getByText('Open Reviewer in OAuth login')
+  await page.keyboard.type('Open Lead')
+  const option = dialog.getByText('Open Lead in OAuth login')
   await expect(option).toBeVisible()
   await option.click()
   await expect(dialog).toHaveCount(0)
@@ -49,8 +49,6 @@ test('the palette finds a thread by its PR number', async ({ page }) => {
     await expect(dialog.getByText('Open OAuth login')).toBeVisible()
     await expect(dialog.getByText('PR #57 · Needs Attention')).toBeVisible()
   }
-  // Reviewing a PR is no longer a palette command.
-  await expect(dialog.getByText(/^Review PR/)).toHaveCount(0)
   await dialog.getByText('Open OAuth login').click()
   await expect(page.getByRole('heading', { name: 'OAuth login' })).toBeVisible()
 })

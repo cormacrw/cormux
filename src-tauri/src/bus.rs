@@ -1,5 +1,5 @@
 //! Things that happened in the core, for the features that react to them. Publishers don't know
-//! who listens: `turn`, `approvals` and `provisioning` publish; feedback, review, findings and
+//! who listens: `turn`, `approvals` and `provisioning` publish; feedback and
 //! orchestration subscribe from their own `start`, each as its [`Listener`].
 //!
 //! Every listener hears each event before any listener hears the next, in [`Listener`]'s
@@ -55,13 +55,10 @@ pub struct TurnSpan {
 }
 
 /// Who listens, in the order each event reaches them. Orchestration starts new turns, so it
-/// hears last: review has read a finished turn's reply before orchestration sends that thread its
-/// reports, and findings has reopened what a dropped message carried.
+/// hears last.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Listener {
     Feedback,
-    Review,
-    Findings,
     Orchestration,
 }
 
@@ -110,17 +107,6 @@ impl Bus {
         let published = self.published.load(std::sync::atomic::Ordering::SeqCst);
         let mut handled = self.handled.subscribe();
         let _ = handled.wait_for(|handled| *handled >= published).await;
-    }
-
-    /// The listeners, in the order each event reaches them.
-    #[cfg(test)]
-    pub fn listeners(&self) -> Vec<Listener> {
-        self.listeners
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .iter()
-            .map(|(listener, _)| *listener)
-            .collect()
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<DomainEvent> {
@@ -183,14 +169,17 @@ impl Bus {
 mod tests {
     use super::*;
 
-    /// Bug: each listener ran in its own task, so orchestration could send a Lead its reports
-    /// before review had read the reply the Lead's turn ended with. The order is the
-    /// `Listener`s', not the order they started listening in.
+    /// Bug: each listener ran in its own task, so one could act on an event before the
+    /// listeners ahead of it had. The order is the `Listener`s', not the order they started
+    /// listening in.
     #[tokio::test]
     async fn each_event_reaches_every_listener_in_turn_before_the_next() {
         let bus = Bus::default();
         let heard = Arc::new(Mutex::new(Vec::new()));
-        for (name, listener) in [("second", Listener::Review), ("first", Listener::Feedback)] {
+        for (name, listener) in [
+            ("second", Listener::Orchestration),
+            ("first", Listener::Feedback),
+        ] {
             let heard = heard.clone();
             bus.listen(listener, move |event| {
                 let heard = heard.clone();

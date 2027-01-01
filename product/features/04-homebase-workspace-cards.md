@@ -37,7 +37,6 @@ In reading order:
 1. **Title**: the workspace name (for example `Auth session timeout`) in the regular sans font, truncated with an ellipsis if too long. Never the branch.
 2. **Status badge** on the right of the title (see States).
 3. **Details line**, items separated by spacing only (no bullets):
-   - `Reviewing #482` (review workspaces only, number in code style)
    - `Branch: feat/auth` (branch in code style)
    - `3 agents`
    - `3 modified files`
@@ -63,7 +62,7 @@ Evaluated in this order; the first match wins:
 - **Running** shows workspaces whose status is anything other than `idle` (so provisioning workspaces count as running).
 - **Idle** shows workspaces with status `idle`.
 - Counts on each segment are always calculated from the full list.
-- Creating a workspace or opening a review workspace resets the filter to **All** so the new card is visible.
+- Creating a workspace resets the filter to **All** so the new card is visible.
 
 Note: the filter uses the *workspace's own* status (the Lead thread), while the badge considers *all* threads. A workspace can show `2 agents working` on its badge and still appear under **Idle** if its Lead is idle and a secondary thread is running.
 
@@ -97,7 +96,7 @@ Note: the filter uses the *workspace's own* status (the Lead thread), while the 
 
 ## Data model
 
-Per workspace: `id`, `title`, `branch`, `kind` (`review` or absent), `pr`, `status`, `paused`, `extra[]`, `files[]`, `createdMin`, `summary`, `summaryMin`, and each thread's `timeline` for pending approvals.
+Per workspace: `id`, `title`, `branch`, `pr`, `status`, `paused`, `extra[]`, `files[]`, `createdMin`, `summary`, `summaryMin`, and each thread's `timeline` for pending approvals.
 
 `state.filter`: `all` | `running` | `idle`.
 

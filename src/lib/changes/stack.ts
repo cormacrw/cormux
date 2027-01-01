@@ -21,8 +21,8 @@ export function sameDiffTarget(
 }
 
 /**
- * Whether the diff is showing `branch` against `base`. Review workspaces diff
- * `HEAD`, which is the checked-out branch.
+ * Whether the diff is showing `branch` against `base`. A diff of `HEAD` is of
+ * the checked-out branch.
  */
 export function isDiffTargetOf(
   target: DiffTarget | null,

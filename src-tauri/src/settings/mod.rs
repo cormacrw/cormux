@@ -48,7 +48,6 @@ settings! {
     /// The experimental References panel, and the tool that pins links to it.
     experimental_references: bool,
     notify_approvals: bool,
-    notify_review_finished: bool,
     default_engine: EngineKind,
     /// Where ⌘↵ in a thread's prompt goes once the message is sent.
     send_and_next: SendAndNext,
@@ -108,7 +107,6 @@ impl Default for Settings {
             run_everything: false,
             experimental_references: false,
             notify_approvals: true,
-            notify_review_finished: true,
             default_engine: EngineKind::Claude,
             send_and_next: SendAndNext::NewestUnread,
             default_repo: String::new(),
@@ -434,7 +432,6 @@ mod tests {
         let settings = Settings::load(&store);
         assert!(settings.reduce_motion);
         assert!(!settings.notify_approvals);
-        assert!(settings.notify_review_finished);
         assert_eq!(settings.worktree_root, DEFAULT_WORKTREE_ROOT);
         assert_eq!(settings.bangs[0].name, "test");
         assert_eq!(settings.clickup_hidden_statuses, ["done"]);
@@ -480,7 +477,6 @@ mod tests {
             run_everything: true,
             experimental_references: true,
             notify_approvals: false,
-            notify_review_finished: false,
             default_engine: EngineKind::Claude,
             send_and_next: SendAndNext::Oldest,
             default_repo: "r1".into(),

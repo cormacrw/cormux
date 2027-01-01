@@ -110,30 +110,6 @@ pub enum TimelineStep {
         branch: String,
         base: String,
     },
-    PrCheckedOut {
-        number: i64,
-        head: String,
-        base: String,
-        files_changed: i64,
-    },
-    ReviewSubmitted {
-        number: i64,
-    },
-    ReviewFindingsUnreadable {
-        reason: String,
-    },
-    /// The review this thread ran found something; its card opens the Findings panel.
-    ReviewFindingsReady {
-        count: u32,
-    },
-    FindingsReceived {
-        count: u32,
-        titles: Vec<String>,
-    },
-    FindingsFixed {
-        count: u32,
-        files: Vec<String>,
-    },
     /// A step an older build saved with only its English title, which drew it the way `icon`
     /// and `run` say: between turns, or among the agent's steps.
     Legacy {
@@ -192,16 +168,6 @@ impl TimelineStep {
             }
             Self::WorktreeReady { .. } => "Worktree ready".into(),
             Self::PrOpened { number, .. } => format!("Opened PR #{number}"),
-            Self::PrCheckedOut { number, .. } => format!("Checked out #{number}"),
-            Self::ReviewSubmitted { number } => format!("Submitted review on #{number}"),
-            Self::ReviewFindingsUnreadable { .. } => "Couldn’t read the review findings".into(),
-            Self::ReviewFindingsReady { count } => {
-                format!("Review found {count} finding{}", plural(*count))
-            }
-            Self::FindingsReceived { count, .. } => {
-                format!("Received {count} findings from the review")
-            }
-            Self::FindingsFixed { count, .. } => format!("Fixed {count} findings"),
             Self::Legacy { title, .. } => title.clone(),
         }
     }
@@ -218,7 +184,6 @@ impl TimelineStep {
             | Self::FileDeleted { .. }
             | Self::MigrationApplied
             | Self::SuggestionsForwarded
-            | Self::ReviewFindingsReady { .. }
             | Self::Legacy { .. } => None,
             Self::SuggestionsSent { what, .. } => Some(what.clone()),
             Self::BranchSwitched { branch, change } => Some(change.detail(branch)),
@@ -240,16 +205,6 @@ impl TimelineStep {
                 Some(format!("No setup commands configured for {repo}"))
             }
             Self::PrOpened { branch, base, .. } => Some(format!("{branch} → {base}")),
-            Self::PrCheckedOut {
-                head,
-                base,
-                files_changed,
-                ..
-            } => Some(format!("{head} → {base} · {files_changed} files changed")),
-            Self::ReviewSubmitted { .. } => Some("Posted to GitHub".into()),
-            Self::ReviewFindingsUnreadable { reason } => Some(reason.clone()),
-            Self::FindingsReceived { titles, .. } => Some(titles.join(" · ")),
-            Self::FindingsFixed { files, .. } => Some(files.join(", ")),
         }
     }
 
@@ -305,8 +260,5 @@ mod tests {
         };
         assert_eq!(pulled(1).title(), "Pulled 1 commit from main");
         assert_eq!(pulled(2).title(), "Pulled 2 commits from main");
-        let found = |count| TimelineStep::ReviewFindingsReady { count };
-        assert_eq!(found(1).title(), "Review found 1 finding");
-        assert_eq!(found(3).title(), "Review found 3 findings");
     }
 }

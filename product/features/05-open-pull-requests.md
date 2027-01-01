@@ -2,11 +2,11 @@
 
 ## Summary
 
-Below the workspace cards, Homebase lists open GitHub pull requests that involve the user: ones they opened, ones where their review is requested, and ones where they're mentioned. Each row carries enough signal (checks, review state, size, age) to decide whether to act, and a **Review in workspace** button that spins up a review workspace for that PR.
+Below the workspace cards, Homebase lists open GitHub pull requests that involve the user: ones they opened, ones where their review is requested, and ones where they're mentioned. Each row carries enough signal (checks, review state, size, age) to decide whether to act, and its title opens the PR on GitHub.
 
 ## Why it exists
 
-Reviewing is half of a developer's day. Bringing PRs into Homebase means the user can treat "review #482" as just another parallel task with its own worktree and agent, rather than switching to GitHub.
+Reviewing is half of a developer's day. Bringing PRs into Homebase puts the ones waiting on the user next to their workspaces, so they can see what needs them without switching to GitHub.
 
 ## Where it lives
 
@@ -41,9 +41,6 @@ Left to right:
      - **Updated**: `Updated 35m ago`. Ages of a day or more show as `Nd ago`.
 3. **Signals column.**
    - Checks: `Checks passing` (check icon), `2 checks failing` (x icon), or `Checks running` (clock icon). Omitted when the PR has no checks.
-4. **Action column.** A small ghost icon button with a glasses icon and a tooltip.
-   - If no review workspace exists for this PR, it starts one. Label: `Review #482 in a new workspace`.
-   - If one exists, it opens it. Label: `Open the review workspace for #482`.
 
 ## States
 
@@ -66,17 +63,15 @@ There is no segment for Mentioned or Assigned; those appear only under All.
 
 ## Behaviour
 
-- **Review in workspace** creates a review workspace in the background and stays on Homebase; the button is disabled with a spinner until it exists. Full flow in [19](19-review-workspaces.md).
-- A PR can only have one review workspace. Once it exists, the row's button becomes **Go to Workspace**, preventing duplicates.
 - **PRs created in Harness** (via Create PR, see [18](18-create-pr.md)) are inserted at the top of this list as `Opened by you`, `Checks running`, `Awaiting review`, updated `just now`.
 - The sync label's age does not currently tick forward.
 - **Only registered repos.** A PR is listed only if its repo matches the GitHub `origin` of a repo in Settings ([22](22-repos.md)). Adding or removing a repo re-syncs the list.
 
 ## Responsive behaviour
 
-- **Above 1180px:** four columns: icon, main, signals, action.
-- **1180px and below:** signals move under the main column on a second row; the action spans both rows on the right.
-- **720px and below:** everything stacks in one column, with the action button on its own row, left-aligned.
+- **Above 1180px:** three columns: icon, main, signals.
+- **1180px and below:** signals move under the main column on a second row.
+- **720px and below:** everything stacks in one column.
 
 ## Keyboard and accessibility
 
@@ -123,5 +118,5 @@ There is no segment for Mentioned or Assigned; those appear only under All.
 - No link out to the PR on GitHub.
 - No indication of which repo each PR belongs to, which matters once there are several repos.
 - No Mentioned or Assigned filter.
-- For PRs the user authored, "Review in workspace" is the only action. A "Continue in workspace" (check out and keep building, for example to address requested changes on #477) is probably more useful than reviewing your own PR.
+- Rows have no actions beyond opening the PR on GitHub. A "Continue in workspace" (check out and keep building, for example to address requested changes on #477) would help with the user's own PRs.
 - Should PRs that already have a building workspace (the user's own) link to that workspace?

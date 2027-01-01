@@ -1,4 +1,3 @@
-import type { FindingStatus } from '$lib/ipc/bindings'
 import { appendEvent, shownMessage, storeNow } from '../db'
 import { leadThreadFixture, WORKSPACE_ID, workspaceFixture } from '../fixtures'
 import { CHANGE, type HarnessRuntime } from '../runtime'
@@ -8,9 +7,6 @@ export const workspaceUnsupported = [
   'rename_workspace',
   'retry_workspace_provisioning',
   'skip_workspace_provisioning_setup',
-  'send_workspace_findings',
-  'submit_workspace_review',
-  'start_branch_review',
 ] as const satisfies Unsupported
 
 export function workspaceHandlers(runtime: HarnessRuntime) {
@@ -119,11 +115,6 @@ export function workspaceHandlers(runtime: HarnessRuntime) {
       runtime.threadEfforts.set(created.threadId, input.effort)
       return created
     },
-    // The fixture workspace stands in for the review workspace the core opens.
-    create_review_workspace: () => ({
-      workspaceId: WORKSPACE_ID,
-      created: true,
-    }),
     get_teardown_preview: ({ workspaceId }: { workspaceId: string }) => ({
       workspaceId,
       workspaceName: 'OAuth login',
@@ -197,24 +188,6 @@ export function workspaceHandlers(runtime: HarnessRuntime) {
     }) => {
       runtime.ptyChannels.set(workspaceId, { id: channel.id, index: 0 })
       return runtime.newId()
-    },
-    dismiss_workspace_findings: ({
-      input,
-    }: Input<'dismiss_workspace_findings'>) => {
-      const [from, to]: [FindingStatus, FindingStatus] = input.dismissed
-        ? ['open', 'dismissed']
-        : ['dismissed', 'open']
-      for (const row of db.snapshot.persisted.findings) {
-        if (
-          row.workspaceId === input.workspaceId &&
-          input.findingIds.includes(row.id) &&
-          row.status === from
-        ) {
-          row.status = to
-        }
-      }
-      emitStateChanged(CHANGE.state)
-      return null
     },
   } satisfies HandlerSlice
 }

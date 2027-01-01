@@ -44,52 +44,6 @@ function seedLongThread(db: HarnessDb, turns: number) {
   })
 }
 
-function seedReviewFindings(
-  db: HarnessDb,
-  findings: NonNullable<HarnessScenario['reviewFindings']>,
-) {
-  const persisted = db.snapshot.persisted
-  const { row, record } = findWorkspace(db, WORKSPACE_ID)
-  row!.kind = 'review'
-  row!.prNumber = 2
-  record!.kind = 'review'
-  Object.assign(findThread(db, LEAD_THREAD_ID)!, {
-    title: 'Reviewer',
-    role: 'reviewer',
-  })
-  persisted.findings = findings
-  db.snapshot.workspaceReviewBlocks = [
-    {
-      workspaceId: WORKSPACE_ID,
-      reason:
-        'This is a review workspace; its Reviewer already reviews the PR.',
-    },
-  ]
-  db.snapshot.workspaceCreatePrBlocks = [
-    {
-      workspaceId: WORKSPACE_ID,
-      reason:
-        'A review workspace submits a review rather than opening a pull request.',
-    },
-  ]
-  persisted.reviews = [
-    { workspaceId: WORKSPACE_ID, status: 'ready', submitted: false },
-  ]
-  // The core records the card in the thread that ran the review.
-  appendEvent(
-    db,
-    LEAD_THREAD_ID,
-    {
-      type: 'step',
-      id: 'step-findings-ready',
-      title: `Review found ${findings.length} findings`,
-      detail: null,
-      step: { kind: 'reviewFindingsReady', count: findings.length },
-    },
-    SEEDED_AT,
-  )
-}
-
 function seedLeadUsage(
   db: HarnessDb,
   usage: NonNullable<HarnessScenario['leadUsage']>,
@@ -147,7 +101,6 @@ export function seedFixtures(db: HarnessDb, scenario: HarnessScenario) {
     if (scenario.timeline.length > 0) startLeadSession(db)
   }
   if (scenario.approvals) persisted.approvals = scenario.approvals
-  if (scenario.reviewFindings) seedReviewFindings(db, scenario.reviewFindings)
   Object.assign(snapshot.settings, scenario.settings)
   if (scenario.leadUsage) seedLeadUsage(db, scenario.leadUsage)
   if (scenario.entities) persisted.entities = scenario.entities
@@ -191,9 +144,7 @@ export function seedFixtures(db: HarnessDb, scenario: HarnessScenario) {
   if (scenario.runCommand) seedRunCommand(db, scenario.runCommand)
   if (scenario.retiredThread) {
     persisted.threads.unshift({
-      ...leadThreadFixture('th-retired-reviewer', WORKSPACE_ID),
-      title: 'Reviewer',
-      role: 'reviewer',
+      ...leadThreadFixture('th-retired-lead', WORKSPACE_ID),
       retired: true,
     })
   }
