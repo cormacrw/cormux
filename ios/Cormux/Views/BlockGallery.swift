@@ -3,7 +3,8 @@ import SwiftUI
 
 /// Every reply block, for looking at them without a Mac: `CORMUX_DEBUG_GALLERY=all` in a debug
 /// build's launch environment opens this instead of the app, and a sample's name (`chart`,
-/// `mermaid`, …) opens just that one.
+/// `mermaid`, …) opens just that one. `accent` shows what the accent colours in a conversation;
+/// `-accent violet` as a launch argument picks one.
 struct BlockGallery: View {
     let only: String
     @Environment(\.theme) private var theme
@@ -13,6 +14,13 @@ struct BlockGallery: View {
     }
 
     var body: some View {
+        switch only {
+        case "accent": AccentSample()
+        default: blocks
+        }
+    }
+
+    private var blocks: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
@@ -31,6 +39,35 @@ struct BlockGallery: View {
             .background(theme.page)
             .navigationTitle("Reply blocks")
             .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    private struct AccentSample: View {
+        @Environment(\.theme) private var theme
+
+        var body: some View {
+            NavigationStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        UserBubble(text: "Can you make the iPhone app use the same accent as the Mac?")
+                        ReplyView(text: "Done. The colours come from [appearance-tokens.ts](https://example.com), and a test keeps the two in step.")
+                        HStack {
+                            Button("Approve") {}.buttonStyle(.borderedProminent).tint(theme.fill).foregroundStyle(theme.onFill)
+                            Button("Deny") {}.buttonStyle(.bordered)
+                            Spacer()
+                            Image(systemName: "arrow.up")
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(theme.onFill)
+                                .frame(width: 34, height: 34)
+                                .background(theme.fill, in: Circle())
+                        }
+                    }
+                    .padding(16)
+                }
+                .background(theme.page.ignoresSafeArea())
+                .navigationTitle(theme.name)
+                .navigationBarTitleDisplayMode(.inline)
+            }
         }
     }
 

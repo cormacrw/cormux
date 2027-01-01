@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ACCENTS } from './appearance-tokens'
+import swift from '../../../ios/Cormux/Support/Theme.swift?raw'
 
 // WCAG 2 contrast for the oklch() values ACCENTS uses.
 
@@ -47,6 +48,45 @@ describe('accent contrast', () => {
       expect(contrast(darkFill, onDark)).toBeGreaterThanOrEqual(AA)
       expect(contrast(accent.inkDark, DARK_WINDOW)).toBeGreaterThanOrEqual(AA)
       expect(contrast(accent.inkDark, DARK_CARD)).toBeGreaterThanOrEqual(AA)
+    })
+  }
+})
+
+// The iPhone app keeps the same accents as sRGB hex (ios/Cormux/Support/Theme.swift).
+function hex(css: string) {
+  return linearRgb(css)
+    .map((x) => (x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055))
+    .map((x) =>
+      Math.round(x * 255)
+        .toString(16)
+        .padStart(2, '0'),
+    )
+    .join('')
+}
+
+describe('iPhone accents', () => {
+  const rows = new Map(
+    [...swift.matchAll(/case \.(\w+): return Swatch\(([^)]*)\)/g)].map((m) => [
+      m[1],
+      Object.fromEntries(
+        [...m[2]!.matchAll(/(\w+): 0x([0-9a-f]{6})/g)].map((f) => [f[1], f[2]]),
+      ),
+    ]),
+  )
+
+  it('has the same accents as the Mac', () => {
+    expect([...rows.keys()]).toEqual(ACCENTS.map((accent) => accent.id))
+  })
+
+  for (const accent of ACCENTS) {
+    it(`${accent.id} matches the Mac's colours`, () => {
+      expect(rows.get(accent.id)).toEqual({
+        light: hex(accent.light[0]),
+        onLight: hex(accent.light[1]),
+        dark: hex(accent.dark[0]),
+        onDark: hex(accent.dark[1]),
+        inkDark: hex(accent.inkDark),
+      })
     })
   }
 })
