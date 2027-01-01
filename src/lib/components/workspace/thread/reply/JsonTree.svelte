@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
   import JsonTree from './JsonTree.svelte'
 
   let {
@@ -12,6 +13,10 @@
     isBranch ? Object.entries(value as Record<string, unknown>) : [],
   )
   const brackets = $derived(Array.isArray(value) ? '[ ]' : '{ }')
+  // A closed branch draws nothing inside until it's opened: a big payload's deep levels were
+  // all drawn, hidden, with the rest.
+  let open = $state(untrack(() => depth < 2))
+
   const tone = $derived(
     typeof value === 'string'
       ? 'text-(--syntax-string)'
@@ -22,17 +27,23 @@
 </script>
 
 {#if isBranch && entries.length}
-  <details open={depth < 2} class="json-branch">
+  <details
+    {open}
+    class="json-branch"
+    ontoggle={(event) => (open = event.currentTarget.open)}
+  >
     <summary class="cursor-pointer select-none">
       {#if name !== undefined}<span class="text-(--syntax-entity)">{name}</span
         >:{/if}
       <span class="text-muted-foreground">{brackets} {entries.length}</span>
     </summary>
-    <div class="ml-3 border-l border-border pl-3">
-      {#each entries as [key, child] (key)}
-        <JsonTree value={child} name={key} depth={depth + 1} />
-      {/each}
-    </div>
+    {#if open}
+      <div class="ml-3 border-l border-border pl-3">
+        {#each entries as [key, child] (key)}
+          <JsonTree value={child} name={key} depth={depth + 1} />
+        {/each}
+      </div>
+    {/if}
   </details>
 {:else}
   <div class="break-all">

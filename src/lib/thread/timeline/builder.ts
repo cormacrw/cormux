@@ -1,7 +1,6 @@
-import type { ApprovalRow, TranscriptEvent } from '$lib/ipc/bindings'
+import type { ApprovalRow } from '$lib/ipc/bindings'
 import { deepEqual } from '$lib/deep-equal'
-import { endsTurn } from '../conversations'
-import type { RunningAgent, TimelineItem, ToolStep } from '../timeline-types'
+import type { RunningAgent, TimelineItem } from '../timeline-types'
 import { sameApprovals } from './approval'
 import {
   finishFold,
@@ -12,102 +11,167 @@ import {
   type TimelineFold,
 } from './fold'
 
-type FinishedTurns = {
-  /** How many of the input's events these items cover. */
+type Entry = FoldInput['events'][number]
+
+/**
+ * The fold after the input's first `count` events, as it stood before `finishFold`. Never changed
+ * once taken: a fold resumes from a copy of it.
+ */
+type Checkpoint = {
   count: number
-  first: FoldInput['events'][number] | undefined
-  last: FoldInput['events'][number] | undefined
-  items: TimelineItem[]
-  autoApproved: boolean
-  callIds: Set<string>
-  agents: ToolStep[]
+  first: Entry | undefined
+  last: Entry | undefined
   approvals: ApprovalRow[]
-  pending: FoldState['pending']
+  state: FoldState
 }
 
-function touchesFinishedTurn(event: TranscriptEvent, callIds: Set<string>) {
-  if (event.type === 'toolCallUpdate') return callIds.has(event.id)
-  if (event.type === 'step') return callIds.has(event.id)
-  if (event.type !== 'toolCall') return false
-  return (
-    callIds.has(event.id) ||
-    (event.parent_id != null && callIds.has(event.parent_id))
-  )
+// Enough to find one from before the call an engine is still updating, and, spaced further apart
+// the older they are, one from before a call that finishes minutes later.
+const CHECKPOINTS = 12
+
+/**
+ * For every event, the earliest event whose tool call or step it refers back to: an update, a
+ * child's parent, or the same id again. Resuming the fold after that earlier event would leave the
+ * call it changes already drawn, so no checkpoint after it can be used while this event follows.
+ */
+class ReachIndex {
+  private first: Entry | undefined
+  private last: Entry | undefined
+  private seenAt = new Map<string, number>()
+  reach: number[] = []
+
+  update(events: Entry[]) {
+    if (
+      events.length < this.reach.length ||
+      events[0] !== this.first ||
+      (this.reach.length > 0 && events[this.reach.length - 1] !== this.last)
+    ) {
+      this.seenAt.clear()
+      this.reach = []
+    }
+    for (let index = this.reach.length; index < events.length; index += 1) {
+      this.reach.push(this.add(events[index]!.event, index))
+    }
+    this.first = events[0]
+    this.last = events.at(-1)
+  }
+
+  private add(event: Entry['event'], index: number): number {
+    let reach = Infinity
+    const refer = (id: string | null | undefined) => {
+      const at = id == null ? undefined : this.seenAt.get(id)
+      if (at !== undefined && at < reach) reach = at
+    }
+    if (event.type === 'toolCallUpdate') refer(event.id)
+    if (event.type === 'toolCall' || event.type === 'step') {
+      refer(event.id)
+      if (event.type === 'toolCall') refer(event.parent_id)
+      if (!this.seenAt.has(event.id)) this.seenAt.set(event.id, index)
+    }
+    return reach
+  }
+}
+
+/** A copy of a checkpoint's fold to go on from, leaving the checkpoint as it was. */
+function resume(state: FoldState): FoldState {
+  return {
+    ...state,
+    items: [...state.items],
+    run: [...state.run],
+    // Only ever asked for a parent, and a parent from before the checkpoint rules it out.
+    stepsById: new Map(),
+    agents: [...state.agents],
+    pending: new Map(state.pending),
+  }
 }
 
 /**
- * The same timeline as `foldTimeline`, without redoing finished turns on every event, and
- * handing back the previous object for anything unchanged so its row isn't invalidated. Any event
- * that reaches back into a finished turn, or a change to the approvals, rebuilds from the start.
+ * The same timeline as `foldTimeline`, without refolding what came before the last batch, and
+ * handing back the previous object for anything unchanged so its row isn't invalidated. The fold
+ * is checkpointed after each batch; the next one resumes from the newest checkpoint that nothing
+ * since reaches back before (see `ReachIndex`). Changed approvals, or events laid in before a
+ * checkpoint, start from an earlier one, or from the beginning.
  */
 export class TimelineBuilder {
-  private finished: FinishedTurns | null = null
+  private checkpoints: Checkpoint[] = []
+  private reach = new ReachIndex()
   private previous: TimelineItem[] = []
   private agents: RunningAgent[] = []
 
-  private usableTurns(input: FoldInput): FinishedTurns | null {
-    const turns = this.finished
-    if (
-      !turns ||
-      input.events.length < turns.count ||
-      input.events[0] !== turns.first ||
-      input.events[turns.count - 1] !== turns.last ||
-      !sameApprovals(turns.approvals, input.approvals)
-    ) {
-      return null
-    }
-    for (let index = turns.count; index < input.events.length; index += 1) {
-      if (touchesFinishedTurn(input.events[index]!.event, turns.callIds)) {
-        return null
+  /** The newest usable checkpoint; every newer one is dropped, as none can be used again. */
+  private resumeFrom(input: FoldInput): Checkpoint | null {
+    const { events } = input
+    this.reach.update(events)
+    const reach = this.reach.reach
+    let earliest = Infinity
+    let scanned = events.length
+    for (let at = this.checkpoints.length - 1; at >= 0; at -= 1) {
+      const checkpoint = this.checkpoints[at]!
+      const { count } = checkpoint
+      if (count > events.length) continue
+      while (scanned > count) {
+        scanned -= 1
+        earliest = Math.min(earliest, reach[scanned]!)
+      }
+      if (
+        earliest >= count &&
+        events[0] === checkpoint.first &&
+        (count === 0 || events[count - 1] === checkpoint.last) &&
+        sameApprovals(checkpoint.approvals, input.approvals)
+      ) {
+        this.checkpoints.length = at + 1
+        return checkpoint
       }
     }
-    return turns
+    this.checkpoints = []
+    return null
   }
 
-  private fold(input: FoldInput): TimelineFold {
-    const turns = this.usableTurns(input)
-    if (!turns) this.finished = null
-    const start = turns?.count ?? 0
-    // Sealed: nothing written after a turn ends can extend a message from before it.
-    const state = turns
-      ? foldState(
-          [...turns.items],
-          turns.autoApproved,
-          true,
-          [...turns.agents],
-          new Map(turns.pending),
-        )
-      : foldState()
-    const tail = input.events.slice(start)
-    const turnEnd = tail.findLastIndex(({ event }) => endsTurn(event))
-    const boundary = tail[turnEnd]
-    foldEvents(state, tail, input.approvals, (entry) => {
-      if (entry !== boundary) return
-      const callIds = new Set(turns?.callIds)
-      for (const { event } of tail.slice(0, turnEnd + 1)) {
-        if (event.type === 'toolCall' || event.type === 'step') {
-          callIds.add(event.id)
+  private remember(checkpoint: Checkpoint) {
+    const list = this.checkpoints
+    if (list.at(-1)?.count === checkpoint.count) list.pop()
+    list.push(checkpoint)
+    // Thin out the ones whose neighbours are closest, relative to how far back they are, so the
+    // spacing grows with age.
+    while (list.length > CHECKPOINTS) {
+      const newest = checkpoint.count
+      let drop = 1
+      let lowest = Infinity
+      for (let at = 1; at < list.length - 1; at += 1) {
+        const gap = list[at + 1]!.count - list[at - 1]!.count
+        const score = gap / (newest - list[at]!.count + 1)
+        if (score < lowest) {
+          lowest = score
+          drop = at
         }
       }
-      this.finished = {
-        count: start + turnEnd + 1,
-        first: input.events[0],
-        last: boundary,
-        items: [...state.items],
-        autoApproved: state.autoApproved,
-        callIds,
-        agents: [...state.agents],
-        approvals: input.approvals,
-        pending: new Map(state.pending),
-      }
+      list.splice(drop, 1)
+    }
+  }
+
+  private fold(input: FoldInput): { fold: TimelineFold; state: FoldState } {
+    const from = this.resumeFrom(input)
+    const state = from ? resume(from.state) : foldState()
+    foldEvents(state, input.events.slice(from?.count ?? 0), input.approvals)
+    this.remember({
+      count: input.events.length,
+      first: input.events[0],
+      last: input.events.at(-1),
+      approvals: input.approvals,
+      state,
     })
-    return finishFold(state, input.running)
+    // `finishFold` adds the open run to the items, which the checkpoint mustn't keep.
+    const fold = finishFold(
+      { ...state, items: [...state.items], run: [...state.run] },
+      input.running,
+    )
+    return { fold, state }
   }
 
   build(input: FoldInput): TimelineFold {
     const before = new Map(this.previous.map((item) => [item.id, item]))
     const reused = new Map<TimelineItem, TimelineItem>()
-    const fold = this.fold(input)
+    const { fold, state } = this.fold(input)
     const items = fold.items.map((item) => {
       const old = before.get(item.id)
       if (!old || old === item) return item
@@ -115,10 +179,9 @@ export class TimelineBuilder {
       reused.set(item, old)
       return old
     })
-    if (reused.size && this.finished) {
-      this.finished.items = this.finished.items.map(
-        (item) => reused.get(item) ?? item,
-      )
+    // The next fold resumes with the objects already handed out, so they compare by identity.
+    if (reused.size) {
+      state.items = state.items.map((item) => reused.get(item) ?? item)
     }
     const unchanged =
       items.length === this.previous.length &&

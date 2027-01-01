@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { parseReply, replyProse } from '$lib/thread/reply/parse'
+  import { splitReply } from '$lib/thread/reply/parse'
   import ReplyBlock from '../reply/ReplyBlock.svelte'
   import StreamingText from '../StreamingText.svelte'
   import type { RowProps } from './context'
@@ -9,15 +9,16 @@
   let { item, ctx }: RowProps<'reply'> = $props()
 
   const live = $derived(item.id === ctx.activeIds.reply)
-  const reply = $derived(parseReply(item.text, { streaming: live }))
-  const replyText = $derived(replyProse(reply))
+  // Only the tag blocks come out here; the prose is lexed once, as it renders.
+  const reply = $derived(splitReply(item.text, { streaming: live }))
+  const replyText = $derived(reply.prose)
   // Only the colour and slant change when it becomes one, so the row keeps its height.
   const progress = $derived(ctx.progressIds.has(item.id))
 </script>
 
 <RowShell id={item.id} {ctx}>
   <!-- A reply that was only a findings block has nothing to show. -->
-  <div class={['group max-w-[42rem]', !reply.length && 'hidden']}>
+  <div class={['group max-w-[42rem]', !reply.shows && 'hidden']}>
     {#if replyText}
       <div
         class={[
@@ -37,7 +38,7 @@
         />
       </div>
     {/if}
-    {#each reply as segment, index (index)}
+    {#each reply.tagged as segment, index (index)}
       {#if segment.kind === 'tagBlock'}
         <ReplyBlock
           block={segment.block}
