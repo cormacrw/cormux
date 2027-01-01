@@ -74,3 +74,5 @@ Debug builds only, read from the launch environment:
 - `CORMUX_DEBUG_GALLERY=all` opens every reply block instead of the app, with no Mac needed;
   a sample's name (`chart`, `mermaid`, `mermaid-more`, `math`, `diff`, `json`, `run`, `tasks`)
   opens just that one.
+- `CORMUX_DEBUG_STATES=list-loading|list-error|thread-loading|thread-error` shows that loading
+  skeleton or error screen, with no Mac needed.

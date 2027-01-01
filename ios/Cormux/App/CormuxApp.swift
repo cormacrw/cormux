@@ -32,10 +32,22 @@ struct CormuxApp: App {
         #endif
     }()
 
+    /// `CORMUX_DEBUG_STATES=list-loading`, `list-error`, `thread-loading` or `thread-error`
+    /// shows that loading or failure screen, with no Mac needed.
+    private static let states: String? = {
+        #if DEBUG
+        return ProcessInfo.processInfo.environment["CORMUX_DEBUG_STATES"]
+        #else
+        return nil
+        #endif
+    }()
+
     @ViewBuilder
     private var root: some View {
         #if DEBUG
-        if let gallery = Self.gallery {
+        if let states = Self.states {
+            LoadingStatesGallery(only: states)
+        } else if let gallery = Self.gallery {
             BlockGallery(only: gallery)
         } else {
             RootView()

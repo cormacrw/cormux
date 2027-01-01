@@ -73,6 +73,7 @@ private struct ConversationView: View {
     let store: ThreadStore
     let summary: ThreadSummary?
     @Environment(RunnerClient.self) private var client
+    @Environment(Router.self) private var router
     @Environment(\.theme) private var theme
 
     /// The agent is at work, and not stopped on something it asked.
@@ -174,7 +175,8 @@ private struct ConversationView: View {
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 VStack(spacing: 0) {
-                    ConnectionNotice()
+                    // A failed first read already says why, above.
+                    if store.loaded || store.loadError == nil { ConnectionNotice() }
                     Composer(store: store, summary: summary) {
                         toEnd(proxy)
                     }
@@ -216,15 +218,16 @@ private struct ConversationView: View {
     private var emptyState: some View {
         if !store.loaded {
             if let error = store.loadError {
-                ContentUnavailableView {
-                    Label("Couldn’t load this thread", systemImage: "exclamationmark.triangle")
-                } description: {
-                    Text(error)
-                } actions: {
-                    Button("Try again") { Task { await store.loadNewest() } }
-                }
+                ErrorStateView(
+                    failure: .thread(error),
+                    retry: { await store.loadNewest() },
+                    secondary: error as? RunnerError == .unauthorized
+                        ? ("Open Settings", { router.path.append(.settings) })
+                        : nil
+                )
+                .background(theme.page.ignoresSafeArea())
             } else {
-                ProgressView()
+                ConversationSkeleton()
             }
         } else if store.items.isEmpty, store.sending == nil, !working {
             ContentUnavailableView(
