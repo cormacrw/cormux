@@ -151,12 +151,8 @@ pub async fn send_workspace_findings(
     state.out.toast(ToastRaisedPayload {
         tone: ToastTone::Ok,
         parts: vec![
-            ToastPart::Text {
-                value: format!("Sent {count} findings to "),
-            },
-            ToastPart::Text {
-                value: thread.title.clone(),
-            },
+            ToastPart::text(format!("Sent {count} findings to ")),
+            ToastPart::text(thread.title.clone()),
         ],
         workspace_id: Some(workspace_id.to_string()),
         thread_id: Some(thread_id.to_string()),

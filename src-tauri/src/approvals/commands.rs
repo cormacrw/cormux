@@ -15,14 +15,7 @@ pub async fn resolve_approval(
     deny_reason: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<()> {
-    let answer = if approved {
-        Answer::Approve
-    } else {
-        Answer::Deny {
-            reason: deny_reason,
-        }
-    };
-    answer_and_notify(&state, &id, answer)
+    answer_and_notify(&state, &id, Answer::decision(approved, deny_reason))
 }
 
 #[tauri::command]

@@ -1,5 +1,6 @@
 //! Where things live on disk. `HOME` is read here and nowhere else.
 
+use std::io;
 use std::path::{Path, PathBuf};
 
 pub fn home() -> Option<PathBuf> {
@@ -29,6 +30,31 @@ pub fn for_display(path: &Path) -> String {
 /// Secrets Cormux keeps outside the database. `None` without a home folder.
 pub fn credentials() -> Option<PathBuf> {
     home().map(|home| home.join(".cormux/credentials.json"))
+}
+
+/// Writes `value` as JSON to a file only the user can read, making its folder when needed. The
+/// file is owner-only from the moment it's created, so a secret is never readable while being
+/// written.
+pub fn write_private_json(path: &Path, value: &impl serde::Serialize) -> io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path)?;
+    io::Write::write_all(&mut file, serde_json::to_string_pretty(value)?.as_bytes())?;
+    #[cfg(unix)]
+    {
+        // An existing file keeps its old mode on open; make sure it ends up owner-only too.
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+    }
+    Ok(())
 }
 
 /// The settings a repo can commit for Cormux.

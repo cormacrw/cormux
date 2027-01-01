@@ -51,9 +51,7 @@ pub struct SetupRun {
 
 impl SetupRuns {
     fn slot(&self, workspace_id: &str) -> Arc<tokio::sync::Mutex<u64>> {
-        self.current
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
+        crate::sync::lock(&self.current)
             .entry(workspace_id.to_string())
             .or_default()
             .clone()

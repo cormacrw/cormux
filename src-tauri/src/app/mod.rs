@@ -226,10 +226,8 @@ impl WorkspaceAppService {
         self.out.toast_parts(
             ToastTone::Default,
             vec![
-                ToastPart::Text {
-                    value: "Restarting the app in ".into(),
-                },
-                ToastPart::Code { value: name },
+                ToastPart::text("Restarting the app in "),
+                ToastPart::code(name),
             ],
             Some(workspace_id.to_string()),
         );
@@ -247,10 +245,8 @@ impl WorkspaceAppService {
         self.out.toast_parts(
             ToastTone::Default,
             vec![
-                ToastPart::Text {
-                    value: "Stopped the app in ".into(),
-                },
-                ToastPart::Code { value: name },
+                ToastPart::text("Stopped the app in "),
+                ToastPart::code(name),
             ],
             Some(workspace_id.to_string()),
         );
@@ -432,15 +428,9 @@ impl WorkspaceAppService {
                     self.out.toast_parts(
                         ToastTone::Ok,
                         vec![
-                            ToastPart::Code {
-                                value: workspace.name.clone(),
-                            },
-                            ToastPart::Text {
-                                value: " is running on localhost:".into(),
-                            },
-                            ToastPart::Code {
-                                value: port.to_string(),
-                            },
+                            ToastPart::code(workspace.name.clone()),
+                            ToastPart::text(" is running on localhost:"),
+                            ToastPart::code(port.to_string()),
                         ],
                         Some(workspace_id.to_string()),
                     );

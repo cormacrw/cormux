@@ -67,43 +67,32 @@ struct Held {
 
 impl Turns {
     fn hold(&self, thread_id: &str, held: Held) {
-        self.held
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
+        crate::sync::lock(&self.held)
             .entry(thread_id.to_string())
             .or_default()
             .push(held);
     }
 
     fn take(&self, thread_id: &str) -> Vec<Held> {
-        self.held
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
+        crate::sync::lock(&self.held)
             .remove(thread_id)
             .unwrap_or_default()
     }
 
     /// Puts back messages that couldn't be sent, ahead of any held since.
     fn restore(&self, thread_id: &str, mut prompts: Vec<Held>) {
-        let mut held = self.held.lock().unwrap_or_else(|error| error.into_inner());
+        let mut held = crate::sync::lock(&self.held);
         let queue = held.entry(thread_id.to_string()).or_default();
         prompts.append(queue);
         *queue = prompts;
     }
 
     fn set_began(&self, thread_id: &str, seq: i64) {
-        self.began
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .insert(thread_id.to_string(), seq);
+        crate::sync::lock(&self.began).insert(thread_id.to_string(), seq);
     }
 
     fn began(&self, thread_id: &str) -> Option<i64> {
-        self.began
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .get(thread_id)
-            .copied()
+        crate::sync::lock(&self.began).get(thread_id).copied()
     }
 }
 

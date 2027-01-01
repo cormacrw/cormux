@@ -78,7 +78,7 @@ pub async fn engine_models(
 }
 
 fn engine_or_default(state: &AppState, engine: Option<EngineKind>) -> EngineKind {
-    engine.unwrap_or_else(|| crate::settings::Settings::load(&state.store).default_engine())
+    crate::settings::Settings::engine_or_default(&state.store, engine)
 }
 
 async fn engine_options(state: &AppState, engine: Option<EngineKind>) -> EngineOptions {

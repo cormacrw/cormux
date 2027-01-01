@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::error::Result;
-use crate::store::{Store, query_all};
+use crate::store::{Store, query_all, query_rows};
 
 use super::{EXIT, MESSAGE, TOOL, TURN_END};
 
@@ -112,7 +112,7 @@ pub(super) fn rewrite_rows(
 static ACTIVITY_SQL: LazyLock<String> = LazyLock::new(|| {
     format!(
         "SELECT thread_id,
-        COALESCE(CAST(strftime('%s', created_at) AS INTEGER) * 1000, 0) FROM (
+        {AT_MS} FROM (
         SELECT t.id AS thread_id, (
             SELECT e.created_at FROM thread_events e
             WHERE e.thread_id = t.id
@@ -157,20 +157,20 @@ impl Store {
             .clamp(1, THREAD_EVENT_PAGE_MAX) as i64;
         self.with_read(|conn| {
             let mut events = if let Some(after) = after_seq {
-                let mut stmt = conn.prepare_cached(&format!(
+                let sql = format!(
                     "SELECT seq, kind, payload, {AT_MS} FROM thread_events
                      WHERE thread_id = ?1 AND seq > ?2 ORDER BY seq LIMIT ?3"
-                ))?;
-                stmt.query_map(rusqlite::params![thread_id, after, limit], row_to_event)?
-                    .collect::<std::result::Result<Vec<_>, _>>()?
+                );
+                let params = rusqlite::params![thread_id, after, limit];
+                query_rows(conn, &sql, params, row_to_event)?
             } else {
-                let mut stmt = conn.prepare_cached(&format!(
+                let sql = format!(
                     "SELECT seq, kind, payload, {AT_MS} FROM thread_events
                      WHERE thread_id = ?1 AND seq < ?2 ORDER BY seq DESC LIMIT ?3"
-                ))?;
+                );
                 let before = before_seq.unwrap_or(i64::MAX);
-                stmt.query_map(rusqlite::params![thread_id, before, limit], row_to_event)?
-                    .collect::<std::result::Result<Vec<_>, _>>()?
+                let params = rusqlite::params![thread_id, before, limit];
+                query_rows(conn, &sql, params, row_to_event)?
             };
             events.sort_by_key(|row| row.seq);
             let exists = |condition: &str, seq: i64| -> Result<bool> {
@@ -204,29 +204,33 @@ impl Store {
             .map(|kind| format!("'{kind}'"))
             .join(", ");
         self.with_read(|conn| {
-            let mut stmt = conn.prepare_cached(&format!(
-                "SELECT seq, payload FROM thread_events
+            query_rows(
+                conn,
+                &format!(
+                    "SELECT seq, payload FROM thread_events
                  WHERE thread_id = ?1 AND kind = '{TOOL}'
                    AND CASE WHEN json_valid(payload) THEN json_extract(payload, '$.step.kind') END
                        IN ({kinds})
                  ORDER BY seq"
-            ))?;
-            let rows = stmt.query_map([thread_id], |row| Ok((row.get(0)?, row.get(1)?)))?;
-            Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+                ),
+                [thread_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
         })
     }
 
     /// Every row of the thread as `(seq, at_ms, payload if it is a message)`, oldest first.
     pub fn message_rows(&self, thread_id: &str) -> Result<Vec<(i64, i64, Option<String>)>> {
         self.with_read(|conn| {
-            let mut stmt = conn.prepare_cached(&format!(
-                "SELECT seq, {AT_MS}, CASE WHEN kind = '{MESSAGE}' THEN payload END
+            query_rows(
+                conn,
+                &format!(
+                    "SELECT seq, {AT_MS}, CASE WHEN kind = '{MESSAGE}' THEN payload END
                  FROM thread_events WHERE thread_id = ?1 ORDER BY seq"
-            ))?;
-            let rows = stmt.query_map([thread_id], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
-            })?;
-            Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+                ),
+                [thread_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
         })
     }
 
@@ -300,16 +304,13 @@ impl Store {
         limit: i64,
     ) -> Result<Vec<(i64, String, String)>> {
         self.with_read(|conn| {
-            let mut stmt = conn.prepare_cached(
+            query_rows(
+                conn,
                 "SELECT seq, kind, payload FROM thread_events
                  WHERE thread_id = ?1 AND seq > ?2 ORDER BY seq LIMIT ?3",
-            )?;
-            let rows = stmt
-                .query_map(rusqlite::params![thread_id, since, limit], |row| {
-                    Ok((row.get(0)?, row.get(1)?, row.get(2)?))
-                })?
-                .collect::<std::result::Result<Vec<_>, _>>()?;
-            Ok(rows)
+                rusqlite::params![thread_id, since, limit],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
         })
     }
 

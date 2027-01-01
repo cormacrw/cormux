@@ -149,15 +149,14 @@ async fn run_teardown_steps(
     if delete_branch && let Err(error) = delete_branch_of(state, &repo, &record.branch).await {
         // The worktree is gone by now; keeping the branch is no reason to keep the thread.
         log::warn!("keeping {} after teardown: {error}", record.branch);
-        state.out.toast(crate::feedback::ToastRaisedPayload {
-            tone: crate::feedback::ToastTone::Bad,
-            parts: vec![crate::feedback::ToastPart::Text {
-                value: format!("Kept the branch {}: {error}", record.branch),
-            }],
-            workspace_id: None,
-            thread_id: None,
-            ..Default::default()
-        });
+        state.out.toast_parts(
+            crate::feedback::ToastTone::Bad,
+            vec![crate::feedback::ToastPart::text(format!(
+                "Kept the branch {}: {error}",
+                record.branch
+            ))],
+            None,
+        );
     }
     Ok(())
 }
@@ -328,6 +327,7 @@ pub mod commands {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git::fixtures::{branch_exists, git, init_repo};
     use crate::model::{ThreadRole, ThreadStatus, WorkspaceKind, WorkspaceLifecycle};
     use crate::store::types::{RepoRecord, ThreadRow, WorkspaceRow};
 
@@ -401,13 +401,7 @@ mod tests {
     async fn a_workspace_whose_worktree_was_never_made_tears_down_and_keeps_branches_by_default() {
         let repo = tempfile::tempdir().unwrap();
         let git = |args: &[&str]| {
-            let status = std::process::Command::new("git")
-                .args(args)
-                .current_dir(repo.path())
-                .output()
-                .unwrap()
-                .status;
-            assert!(status.success(), "git {args:?}");
+            crate::git::fixtures::git(repo.path(), args);
         };
         git(&["init", "-q", "-b", "main"]);
         let state = registered_in(
@@ -516,39 +510,12 @@ mod tests {
         assert_eq!(thread.status, ThreadStatus::Idle);
     }
 
-    fn git(dir: &Path, args: &[&str]) {
-        let output = std::process::Command::new("git")
-            .args(args)
-            .current_dir(dir)
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "git {args:?}: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-    }
-
     /// A repo with one commit on `main`, and a workspace for `feat/x` checked out in a worktree
     /// beside it.
     async fn workspace_with_worktree(root: &Path) -> (AppState, PathBuf, PathBuf) {
         let repo = root.join("app");
         std::fs::create_dir(&repo).unwrap();
-        git(&repo, &["init", "-q", "-b", "main"]);
-        git(
-            &repo,
-            &[
-                "-c",
-                "user.name=t",
-                "-c",
-                "user.email=t@t",
-                "commit",
-                "-q",
-                "--allow-empty",
-                "-m",
-                "first",
-            ],
-        );
+        init_repo(&repo);
         let worktree = root.join("trees").join("feat-x");
         let state = registered_in(repo.to_str().unwrap(), worktree.to_str().unwrap()).await;
         git(
@@ -563,20 +530,6 @@ mod tests {
             ],
         );
         (state, repo, worktree)
-    }
-
-    fn branch_exists(repo: &Path, branch: &str) -> bool {
-        std::process::Command::new("git")
-            .args([
-                "rev-parse",
-                "--verify",
-                "--quiet",
-                &format!("refs/heads/{branch}"),
-            ])
-            .current_dir(repo)
-            .status()
-            .unwrap()
-            .success()
     }
 
     async fn tear_down(state: &AppState, delete_branch: bool) -> Result<()> {
