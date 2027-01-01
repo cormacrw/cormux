@@ -434,11 +434,12 @@ class ThreadTimelineStore {
   }
 }
 
-/** What a turn starts on: a message from the user, or its sub-threads' reports. */
+/** What a turn starts on: a message from the user, its sub-threads' reports, or its wakeups. */
 function isUserMessage({ event }: StreamedEvent) {
   return (
     (event.type === 'messageChunk' && event.role === 'user') ||
-    event.type === 'threadReports'
+    event.type === 'threadReports' ||
+    event.type === 'wakeups'
   )
 }
 

@@ -96,6 +96,8 @@ export type HarnessScenario = {
   }
   /** Links agents pinned with `attach_entity`. */
   entities?: Snapshot['persisted']['entities']
+  /** Timers and watches agents set with `schedule_wakeup` and `watch`. */
+  scheduled?: Snapshot['persisted']['scheduled']
   /** The fixture workspace's branch, for how a long one fits in the sidebar. */
   workspaceBranch?: string
   /**

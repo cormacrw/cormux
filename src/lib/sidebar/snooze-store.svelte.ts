@@ -1,14 +1,22 @@
+import type { Snooze } from '$lib/ipc/bindings'
+import { commands } from '$lib/ipc'
+import { onSnapshot, refreshSnapshot } from '$lib/core/sync'
+import { toastCoreError } from '$lib/feedback/wire-feedback'
 import { numberRecord, readPref, writePref } from '$lib/primitives/local-pref'
 
-const SNOOZE_KEY = 'cormux-sidebar-snoozed'
+/** Where older builds kept snoozes, in the window's own storage; brought over to the core once. */
+const LEGACY_SNOOZE_KEY = 'cormux-sidebar-snoozed'
 
-function readSnoozes(): Record<string, number> {
+function readLegacySnoozes(): Snooze[] {
   try {
-    const parsed: unknown = JSON.parse(readPref(SNOOZE_KEY) ?? '{}')
-    if (parsed == null || typeof parsed !== 'object') return {}
-    return numberRecord(parsed)
+    const parsed: unknown = JSON.parse(readPref(LEGACY_SNOOZE_KEY) ?? '{}')
+    if (parsed == null || typeof parsed !== 'object') return []
+    return Object.entries(numberRecord(parsed)).map(([id, untilMs]) => ({
+      id,
+      untilMs,
+    }))
   } catch {
-    return {}
+    return []
   }
 }
 
@@ -16,9 +24,11 @@ function readSnoozes(): Record<string, number> {
 const MAX_TIMER_MS = 60 * 1000
 
 /**
- * Threads you've put away until later, by id, with when each comes back. Kept per machine, like
- * the sidebar's other choices. A snooze that has run out is forgotten, and `nowMs` ticks at that
- * moment so the thread comes back on time rather than on the next minute.
+ * Threads you've put away until later, by id, with when each comes back. The core keeps them, so
+ * the window, a paired phone and the thread's own agent see the same ones; this mirrors the
+ * snapshot and changes it at once when you snooze, ahead of the core's answer. A snooze that has
+ * run out is forgotten, and `nowMs` ticks at that moment so the thread comes back on time rather
+ * than on the next minute.
  *
  * Timers don't count time while the machine sleeps, and a hidden window's are throttled, so one
  * set for the snooze's end can fire hours late. Coming back to the window checks again, and the
@@ -26,10 +36,11 @@ const MAX_TIMER_MS = 60 * 1000
  * the time you look.
  */
 class Snoozes {
-  until = $state<Record<string, number>>(readSnoozes())
+  until = $state<Record<string, number>>({})
   nowMs = $state(Date.now())
 
   #timer: ReturnType<typeof setTimeout> | undefined
+  #imported = false
 
   constructor() {
     this.#wake()
@@ -42,9 +53,19 @@ class Snoozes {
     }
   }
 
+  hydrate(rows: Snooze[]) {
+    this.until = Object.fromEntries(rows.map((row) => [row.id, row.untilMs]))
+    this.#wake()
+    if (!this.#imported) {
+      this.#imported = true
+      void this.#importLegacy()
+    }
+  }
+
   snooze(id: string, untilMs: number) {
     this.until = { ...this.until, [id]: untilMs }
-    this.#save()
+    this.#wake()
+    void this.#save(id, untilMs)
   }
 
   unsnooze(id: string) {
@@ -52,13 +73,34 @@ class Snoozes {
     const rest = { ...this.until }
     delete rest[id]
     this.until = rest
-    this.#save()
+    this.#wake()
+    void this.#save(id, null)
   }
 
-  #save() {
-    const entries = Object.entries(this.until)
-    writePref(SNOOZE_KEY, entries.length ? JSON.stringify(this.until) : null)
-    this.#wake()
+  async #save(id: string, untilMs: number | null) {
+    try {
+      const result = await commands.setSnooze(id, untilMs)
+      if (result.status === 'error') {
+        toastCoreError(result.error, "Couldn't change the snooze")
+        await refreshSnapshot()
+      }
+    } catch (error) {
+      toastCoreError(error, "Couldn't change the snooze")
+    }
+  }
+
+  async #importLegacy() {
+    const legacy = readLegacySnoozes()
+    if (legacy.length === 0) return
+    try {
+      const result = await commands.importSnoozes(legacy)
+      if (result.status === 'ok') {
+        writePref(LEGACY_SNOOZE_KEY, null)
+        await refreshSnapshot()
+      }
+    } catch {
+      // Kept for the next launch to try again.
+    }
   }
 
   /** Drops what has run out and sets a timer for the next snooze to end. */
@@ -70,7 +112,6 @@ class Snoozes {
     )
     if (live.length !== Object.keys(this.until).length) {
       this.until = Object.fromEntries(live)
-      writePref(SNOOZE_KEY, live.length ? JSON.stringify(this.until) : null)
     }
     if (live.length === 0) return
     const next = Math.min(...live.map(([, untilMs]) => untilMs))
@@ -80,3 +121,5 @@ class Snoozes {
 }
 
 export const snoozes = new Snoozes()
+
+onSnapshot((snapshot) => snoozes.hydrate(snapshot.persisted.snoozes))

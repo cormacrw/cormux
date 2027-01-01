@@ -10,11 +10,13 @@
   import ThoughtRow from './rows/ThoughtRow.svelte'
   import ToolRunRow from './rows/ToolRunRow.svelte'
   import UserRow from './rows/UserRow.svelte'
+  import WakeupsRow from './rows/WakeupsRow.svelte'
   import WorkedRow from './rows/WorkedRow.svelte'
 
   /** How each kind of item draws; a new kind doesn't compile until it has a row here. */
   const ROW = {
     user: UserRow,
+    wakeups: WakeupsRow,
     reply: ReplyRow,
     thought: ThoughtRow,
     toolRun: ToolRunRow,

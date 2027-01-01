@@ -13,13 +13,15 @@ export function needsAttention(
   lifecycle: WorkspaceLifecycle,
   own: ThreadStatus | null,
   pending: number,
+  scheduled = false,
 ): boolean {
   const working =
     (own !== null &&
       (WORKING_THREAD_STATUSES as readonly ThreadStatus[]).includes(own)) ||
     lifecycle === 'provisioning' ||
     lifecycle === 'running'
-  return !working || pending > 0
+  const waiting = scheduled && own === 'idle'
+  return (!working && !waiting) || pending > 0
 }
 
 /** The snapshot's `workspacePendingApprovals`, from its approvals. */
@@ -50,7 +52,15 @@ export function workspacesNeedingAttention(snapshot: Snapshot): string[] {
       const pending = snapshot.workspacePendingApprovals.find(
         (row) => row.workspaceId === workspace.id,
       )
-      return needsAttention(workspace.status, own, pending?.count ?? 0)
+      const scheduled = snapshot.persisted.scheduled.some(
+        (row) => row.threadId === ownId,
+      )
+      return needsAttention(
+        workspace.status,
+        own,
+        pending?.count ?? 0,
+        scheduled,
+      )
     })
     .map((workspace) => workspace.id)
 }

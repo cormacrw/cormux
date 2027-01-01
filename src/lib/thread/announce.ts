@@ -1,3 +1,4 @@
+import { wakeupHeading } from './wakeup'
 import type { TimelineItem } from './timeline-types'
 import { stepText, workedForLabel } from './timeline/step-text'
 
@@ -24,6 +25,8 @@ function announcementForItem(item: TimelineItem): string | null {
       return item.title.replaceAll('`', '')
     case 'approval':
       return `${role} needs approval: ${item.title}, ${item.what}`
+    case 'wakeups':
+      return item.wakeups.map(wakeupHeading).join('. ')
     case 'findings':
       return 'Review findings are ready'
     case 'plan':

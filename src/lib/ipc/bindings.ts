@@ -502,6 +502,40 @@ async checkWorkspaceMerged(workspaceId: string) : Promise<Result<null, Error>> {
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * Cancels a timer or watch from the window.
+ */
+async cancelScheduled(id: string) : Promise<Result<null, Error>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("cancel_scheduled", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Snoozes a sidebar item until `until_ms`, or wakes it when that's null.
+ */
+async setSnooze(id: string, untilMs: number | null) : Promise<Result<null, Error>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("set_snooze", { id, untilMs }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Brings over the snoozes an older build kept in the window's own storage. Ones already
+ * in the core win; the rest are added as they were.
+ */
+async importSnoozes(snoozes: Snooze[]) : Promise<Result<null, Error>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("import_snoozes", { snoozes }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async openWorkspaceTerminal(workspaceId: string) : Promise<Result<null, Error>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("open_workspace_terminal", { workspaceId }) };
@@ -772,7 +806,7 @@ export const FIRST_CONVERSATION = "first" as const;
 export const MEDIA_EXTENSIONS = {"gif":"image","jpeg":"image","jpg":"image","m4v":"video","mov":"video","mp4":"video","png":"image","webm":"video","webp":"image"} as const;
 export const MID_TURN_THREAD_STATUSES = ["running","paused"] as const;
 export const OUTPUT_LINE_CAP = 500 as const;
-export const TRANSCRIPT_KINDS = {"briefing":"message","currentTool":"current_tool","engineExited":"exit","messageChunk":"message","permission":"permission","plan":"plan","promptsLanded":"landed","sessionStarted":"session","step":"tool","threadReports":"message","toolCall":"tool","toolCallUpdate":"tool_update","turnEnd":"turn_end","usage":"usage"} as const;
+export const TRANSCRIPT_KINDS = {"briefing":"message","currentTool":"current_tool","engineExited":"exit","messageChunk":"message","permission":"permission","plan":"plan","promptsLanded":"landed","sessionStarted":"session","step":"tool","threadReports":"message","toolCall":"tool","toolCallUpdate":"tool_update","turnEnd":"turn_end","usage":"usage","wakeups":"message"} as const;
 export const TURN_ENDING_EVENTS = ["turnEnd","engineExited"] as const;
 export const WORKING_THREAD_STATUSES = ["running","provisioning"] as const;
 
@@ -972,6 +1006,10 @@ export type FindingStatus = "open" |
  */
 "dismissed"
 /**
+ * Why a timer or watch went off: its time came, its check passed, or it ran out of time.
+ */
+export type Fired = "due" | "met" | "expired"
+/**
  * A merge stopped on these paths, waiting for the user to resolve or abort it.
  */
 export type GitConflictState = { paths: string[] }
@@ -1083,7 +1121,15 @@ entities: EntityRow[]; pullRequests: PrRow[];
 /**
  * The threads to delete once their branch's pull request is merged.
  */
-deleteWhenMerged: string[] }
+deleteWhenMerged: string[]; 
+/**
+ * The timers and watches live threads' agents are waiting on, soonest first.
+ */
+scheduled: ScheduledRow[]; 
+/**
+ * The sidebar items put away until later that haven't come back yet, soonest first.
+ */
+snoozes: Snooze[] }
 export type PlanStep = { content: string; status: PlanStepStatus }
 /**
  * Where a plan step stands. Rows saved before this was typed hold `in_progress`; a word this
@@ -1250,6 +1296,22 @@ export type SavedEvent = { seq: number;
  * When it was saved, in Unix milliseconds.
  */
 atMs: number; conversation: string; event: TranscriptEvent }
+/**
+ * What a thread's agent asked to be woken by: a time, or a shell check it repeats.
+ */
+export type ScheduledKind = "timer" | "watch"
+/**
+ * A timer or watch a thread is waiting on.
+ */
+export type ScheduledRow = { id: string; threadId: string; kind: ScheduledKind; note: string; 
+/**
+ * A timer's time, or a watch's next check.
+ */
+dueAtMs: number; command: string | null; everySecs: number | null; until: WatchUntil | null; expiresAtMs: number | null; checks: number; lastCheckedAtMs: number | null; lastExit: number | null; lastOutput: string | null; 
+/**
+ * Set once it went off; it's delivered when the thread is next idle.
+ */
+fired: Fired | null; createdAtMs: number }
 /**
  * The thread ⌘↵ moves on to after sending. Snoozed threads are never picked.
  */
@@ -1448,6 +1510,7 @@ workspacesNeedingAttention: string[];
  * How many approvals wait on the user in each live workspace, for those with any.
  */
 workspacePendingApprovals: WorkspacePendingApprovals[] }
+export type Snooze = { id: string; untilMs: number }
 export type StackBranch = { name: string; 
 /**
  * The branch this one's pull request targets: the nearest unmerged branch below, or the trunk.
@@ -1678,7 +1741,7 @@ export type ToolRole = { kind: "read" } | { kind: "search" } | { kind: "edit"; v
  * One row of a thread's transcript. The wire form is the stored payload: each variant carries its
  * own `type`, so they share one union in the UI.
  */
-export type TranscriptEvent = StepEvent | UserMessage | Briefing | ThreadReports | StreamLagged | AgentEvent | HostEvent
+export type TranscriptEvent = StepEvent | UserMessage | Briefing | ThreadReports | Wakeups | StreamLagged | AgentEvent | HostEvent
 /**
  * A window of a thread's transcript, oldest first. Rows this build can't read are left out (and
  * logged); the seqs bound every row read, so paging carries on past them.
@@ -1744,6 +1807,35 @@ agentMs: number;
 focusedMs: number; pullRequests: number; approvals: number; medianApprovalWaitMs: number | null }
 export type UserMessage = { type: "messageChunk"; role: UserRole; text: string; queued?: boolean | null }
 export type UserRole = "user"
+/**
+ * One timer or watch that went off.
+ */
+export type Wakeup = { id: string; kind: ScheduledKind; fired: Fired; 
+/**
+ * What the agent said it was waiting for.
+ */
+note: string; 
+/**
+ * A watch's shell check, what it last exited with and printed, and how often it ran.
+ */
+command: string | null; exit: number | null; output: string | null; checks: number }
+/**
+ * The timers and watches that went off for a thread, in one prompt, as `ThreadReports` are:
+ * `text` is what the engine got, and the timeline draws `wakeups`, a card each.
+ */
+export type Wakeups = { type: "wakeups"; role: UserRole; text: string; wakeups: Wakeup[] }
+/**
+ * When a watch's check counts as passed.
+ */
+export type WatchUntil = 
+/**
+ * The check exits 0.
+ */
+"exitZero" | 
+/**
+ * The check prints something other than it did the first time.
+ */
+"outputChanges"
 /**
  * What a workspace is doing that only the running app knows: how far its setup got. The webview
  * words it, by the workspace's kind; what a review came to is the stored `review_state`.

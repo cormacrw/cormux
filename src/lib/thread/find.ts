@@ -1,4 +1,5 @@
 import { parseReply, replySearchText } from './reply/parse'
+import { wakeupHeading } from './wakeup'
 import type { TimelineRow } from './timeline-types'
 import { stepText, workedForLabel } from './timeline/step-text'
 
@@ -42,6 +43,15 @@ function rowSearchText(row: TimelineRow): string {
       return [item.title, item.detail ?? ''].join('\n')
     case 'worked':
       return workedForLabel(item.startedAtMs, item.atMs)
+    case 'wakeups':
+      return item.wakeups
+        .flatMap((wakeup) => [
+          wakeupHeading(wakeup),
+          wakeup.note,
+          wakeup.command ?? '',
+          wakeup.output ?? '',
+        ])
+        .join('\n')
     case 'findings':
       return ''
   }

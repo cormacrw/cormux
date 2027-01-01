@@ -1,6 +1,7 @@
 import type {
   GitConflictState,
   ReviewStatus,
+  ScheduledRow,
   Snapshot,
   WorkspaceAppStatus,
   WorkspaceKind,
@@ -65,6 +66,8 @@ export type Workspace = {
   ownThreadId: string | null
   /** Its own thread is deleted once its branch's pull request is merged. */
   deleteWhenMerged: boolean
+  /** The timers and watches its own thread's agent is waiting on, soonest first. */
+  scheduled: ScheduledRow[]
   runtime: WorkspaceRuntime
 }
 
@@ -109,6 +112,10 @@ export function workspacesFromSnapshot(snapshot: Snapshot): Workspace[] {
     snapshot.workspaceOwnThreads.map((row) => [row.workspaceId, row.threadId]),
   )
   const deletingWhenMerged = new Set(persisted.deleteWhenMerged)
+  const scheduled = new Map<string, ScheduledRow[]>()
+  for (const row of persisted.scheduled) {
+    scheduled.set(row.threadId, [...(scheduled.get(row.threadId) ?? []), row])
+  }
   const pending = new Map(
     snapshot.workspacePendingApprovals.map((row) => [
       row.workspaceId,
@@ -167,6 +174,7 @@ export function workspacesFromSnapshot(snapshot: Snapshot): Workspace[] {
       ownThreadId,
       deleteWhenMerged:
         ownThreadId != null && deletingWhenMerged.has(ownThreadId),
+      scheduled: (ownThreadId && scheduled.get(ownThreadId)) || [],
       runtime,
     }
   })

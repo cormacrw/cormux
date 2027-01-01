@@ -38,6 +38,10 @@ pub struct PersistedSnapshot {
     pub pull_requests: Vec<PrRow>,
     /// The threads to delete once their branch's pull request is merged.
     pub delete_when_merged: Vec<String>,
+    /// The timers and watches live threads' agents are waiting on, soonest first.
+    pub scheduled: Vec<crate::schedule::ScheduledRow>,
+    /// The sidebar items put away until later that haven't come back yet, soonest first.
+    pub snoozes: Vec<crate::snooze::Snooze>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -144,6 +148,7 @@ fn needing_attention(
             .find(|thread| thread.id == thread_id)
             .map(|thread| thread.status)
     };
+    let scheduled = crate::schedule::waiting_workspaces(&persisted.scheduled, own);
     workspaces
         .iter()
         .filter(|workspace| {
@@ -155,7 +160,8 @@ fn needing_attention(
                 .iter()
                 .find(|row| row.workspace_id == workspace.id)
                 .map_or(0, |row| row.count as usize);
-            crate::workspaces::needs_attention(workspace, own_status, waiting)
+            let scheduled = scheduled.contains_key(&workspace.id);
+            crate::workspaces::needs_attention(workspace, own_status, waiting, scheduled)
         })
         .map(|workspace| workspace.id.clone())
         .collect()
@@ -174,6 +180,8 @@ fn persisted(store: &crate::store::Store) -> Result<PersistedSnapshot> {
             entities: crate::entities::visible(conn)?,
             pull_requests: crate::github::pull_requests_in(conn)?,
             delete_when_merged: crate::merge_cleanup::live_in(conn)?,
+            scheduled: crate::schedule::live_in(conn)?,
+            snoozes: crate::snooze::live_in(conn)?,
         })
     })
 }

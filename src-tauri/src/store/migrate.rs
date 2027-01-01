@@ -144,6 +144,7 @@ const MIGRATIONS: &[Migration] = migrations![
     "043_workspace_merged_pr",
     // Numbered by timestamp from here on: see `LAST_NUMBERED`.
     "20261231120000_repo_copy_paths",
+    "20270101100000_scheduled_and_snoozes",
 ];
 
 fn create_ledger(conn: &Connection) -> Result<()> {

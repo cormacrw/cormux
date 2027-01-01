@@ -46,9 +46,8 @@ fn said(kind: &str, payload: &str) -> Option<(Speaker, String)> {
     Some(match event {
         TranscriptEvent::UserMessage(super::UserMessage::MessageChunk { text, .. })
         | TranscriptEvent::Briefing(super::Briefing::Briefing { text, .. })
-        | TranscriptEvent::ThreadReports(super::ThreadReports::ThreadReports { text, .. }) => {
-            (Speaker::User, text)
-        }
+        | TranscriptEvent::ThreadReports(super::ThreadReports::ThreadReports { text, .. })
+        | TranscriptEvent::Wakeups(super::Wakeups::Wakeups { text, .. }) => (Speaker::User, text),
         TranscriptEvent::Agent(AgentEvent::MessageChunk { role, text }) => match role {
             MessageRole::Agent => (Speaker::Agent, text),
             MessageRole::Thought => (Speaker::Thought, text),

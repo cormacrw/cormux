@@ -177,6 +177,57 @@ impl ThreadStatus {
     }
 }
 
+/// What a thread's agent asked to be woken by: a time, or a shell check it repeats.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ScheduledKind {
+    Timer,
+    Watch,
+}
+
+impl ScheduledKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Timer => "timer",
+            Self::Watch => "watch",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Self {
+        match raw {
+            "watch" => Self::Watch,
+            _ => Self::Timer,
+        }
+    }
+}
+
+/// Why a timer or watch went off: its time came, its check passed, or it ran out of time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum Fired {
+    Due,
+    Met,
+    Expired,
+}
+
+impl Fired {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Due => "due",
+            Self::Met => "met",
+            Self::Expired => "expired",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Self {
+        match raw {
+            "met" => Self::Met,
+            "expired" => Self::Expired,
+            _ => Self::Due,
+        }
+    }
+}
+
 /// A workspace's status given its threads: the one derivation, for the live record and the
 /// stored row alike. Setup and teardown own the workspace until they finish, so their states
 /// are left alone. A workspace whose only unfinished threads are paused reads as paused.

@@ -37,12 +37,7 @@ test('right-click snoozes a thread into its own section, and back out', async ({
   await page.waitForTimeout(400) // let the section finish opening
   await page.screenshot({ path: 'e2e/output/snoozed-section.png' })
 
-  // Kept across a reload, since it's how you left the sidebar.
-  await page.reload()
-  await expect(
-    page.locator('[data-od-id="snoozed-list"]').locator(row),
-  ).toBeVisible()
-
+  // Keeping it across a reload is the core's (`snooze.rs`); the harness starts afresh.
   await page
     .locator('[data-od-id="snoozed-list"]')
     .locator(row)

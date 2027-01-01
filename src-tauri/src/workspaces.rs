@@ -494,20 +494,24 @@ pub fn branch_locks(
 }
 
 /// Whether a workspace needs the user: nothing works in it, so it needs prompting or closing, or
-/// an agent waits on one of its `pending` approvals. `own` is its own thread's status. The
-/// snapshot carries it for the sidebar, switcher and palette. An agent asking about threads gets
-/// orchestration's rule instead, where an idle thread is done rather than waiting.
+/// an agent waits on one of its `pending` approvals. `own` is its own thread's status. An idle
+/// thread whose agent set a timer or watch (`scheduled`) is waiting on that, not on the user;
+/// a paused one still needs resuming. The snapshot carries it for the sidebar, switcher and
+/// palette. An agent asking about threads gets orchestration's rule instead, where an idle
+/// thread is done rather than waiting.
 pub fn needs_attention(
     workspace: &WorkspaceRecord,
     own: Option<ThreadStatus>,
     pending: usize,
+    scheduled: bool,
 ) -> bool {
     let working = own.is_some_and(ThreadStatus::is_working)
         || matches!(
             workspace.status,
             WorkspaceLifecycle::Provisioning | WorkspaceLifecycle::Running
         );
-    !working || pending > 0
+    let waiting = scheduled && own == Some(ThreadStatus::Idle);
+    (!working && !waiting) || pending > 0
 }
 
 fn load<'a>(store: &Store, inner: &'a mut Inner, id: &str) -> Result<&'a mut WorkspaceRecord> {
@@ -1065,6 +1069,8 @@ mod tests {
             lifecycle: WorkspaceLifecycle,
             own: Option<ThreadStatus>,
             pending: usize,
+            #[serde(default)]
+            scheduled: bool,
             needs_attention: bool,
         }
         let cases: Vec<Case> = serde_json::from_str(include_str!(
@@ -1078,12 +1084,13 @@ mod tests {
                 &repo,
             );
             assert_eq!(
-                needs_attention(&workspace, case.own, case.pending),
+                needs_attention(&workspace, case.own, case.pending, case.scheduled),
                 case.needs_attention,
-                "{:?} {:?} {}",
+                "{:?} {:?} {} {}",
                 case.lifecycle,
                 case.own,
-                case.pending
+                case.pending,
+                case.scheduled
             );
         }
     }

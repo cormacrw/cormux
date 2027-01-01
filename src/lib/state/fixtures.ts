@@ -28,6 +28,7 @@ export function workspaceFixture(patch: Partial<Workspace> = {}): Workspace {
     reviewSubmitted: false,
     ownThreadId: 'th-1',
     deleteWhenMerged: false,
+    scheduled: [],
     runtime: IDLE_RUNTIME,
     ...patch,
   }

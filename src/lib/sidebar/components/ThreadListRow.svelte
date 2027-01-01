@@ -11,6 +11,8 @@
   import LoaderCircle from '@lucide/svelte/icons/loader-circle'
   import AlarmClock from '@lucide/svelte/icons/alarm-clock'
   import AlarmClockOff from '@lucide/svelte/icons/alarm-clock-off'
+  import Eye from '@lucide/svelte/icons/eye'
+  import { waitingWord } from '$lib/thread/wakeup'
   import * as ContextMenu from '$lib/components/ui/context-menu'
   import { SNOOZE_OPTIONS, formatSnoozeUntil } from '$lib/sidebar/snooze'
   import { snoozes } from '$lib/sidebar/snooze-store.svelte'
@@ -28,6 +30,19 @@
   const attention = $derived(item.urgency === 'attention')
   // In progress isn't your problem: a spinner where the age goes, and everything else steps back.
   const working = $derived(!attention)
+  // Its agent is waiting on a timer or watch, not working: what it waits on where the age goes.
+  const waiting = $derived.by(() => {
+    if (!working || workspace.scheduled.length === 0) return null
+    if (
+      workspace.lifecycle === 'running' ||
+      workspace.lifecycle === 'provisioning'
+    )
+      return null
+    return {
+      watch: workspace.scheduled.some((row) => row.kind === 'watch'),
+      word: waitingWord(workspace.scheduled, nowMs),
+    }
+  })
 
   const isCurrent = $derived(
     nav.view === 'workspace' && nav.workspaceId === item.id,
@@ -84,7 +99,11 @@
       unread ? 'unread' : null,
       item.repoName,
       item.branch,
-      attention ? `needs attention, ${statusLine}` : statusLine,
+      attention
+        ? `needs attention, ${statusLine}`
+        : waiting
+          ? `waiting, ${waiting.word}`
+          : statusLine,
       appPort ? `app running on port ${appPort}` : null,
       prLabel,
       snoozedUntil
@@ -139,7 +158,22 @@
               working ? 'text-muted-foreground' : 'text-sidebar-foreground',
             )}>{item.title}</span
           >
-          {#if working}
+          {#if waiting}
+            <span
+              class="flex shrink-0 items-center gap-1 font-mono text-[10px] text-muted-foreground/80 tabular-nums"
+              data-od-id="thread-row-waiting"
+              title={waiting.watch
+                ? 'Its agent is watching for something'
+                : 'Its agent set a timer'}
+              >{#if waiting.watch}<Eye
+                  class="size-3"
+                  aria-hidden="true"
+                />{:else}<AlarmClock
+                  class="size-3"
+                  aria-hidden="true"
+                />{/if}{waiting.word}</span
+            >
+          {:else if working}
             <LoaderCircle
               class="size-3 shrink-0 self-center animate-spin text-muted-foreground"
               data-od-id="thread-row-spinner"

@@ -33,16 +33,19 @@ mod quit_guard;
 mod remote;
 mod repos;
 mod review;
+mod schedule;
 mod settings;
 mod shell_env;
 mod skills;
 mod snapshot;
+mod snooze;
 mod stack;
 mod state;
 mod store;
 mod sync;
 mod teardown;
 mod terminal;
+mod thread_controls;
 mod thread_media;
 mod thread_runtime;
 mod time;
@@ -173,6 +176,7 @@ pub fn run() {
             workspace_git::start(&state);
             github::start(&state);
             merge_cleanup::start(&state);
+            schedule::start(&state);
 
             // The window starts hidden and the app shows it once it has painted. If
             // that never happens (a startup error), show it anyway rather than

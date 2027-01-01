@@ -52,6 +52,7 @@ Every spec follows the same outline:
 - [13 · Approvals](13-approvals.md)
 - [29 · Thread references](29-thread-references.md)
 - [30 · Remote runner](30-remote-runner.md)
+- [31 · Waiting, notifying and thread controls](31-waiting-and-thread-controls.md)
 - [14 · Changes panel and diff review](14-changes-panel.md)
 - [15 · Run app and Output tab](15-run-app-and-output.md)
 - [16 · Branch switching](16-branch-switching.md)

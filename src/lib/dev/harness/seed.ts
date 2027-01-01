@@ -144,6 +144,7 @@ export function seedFixtures(db: HarnessDb, scenario: HarnessScenario) {
   Object.assign(snapshot.settings, scenario.settings)
   if (scenario.leadUsage) seedLeadUsage(db, scenario.leadUsage)
   if (scenario.entities) persisted.entities = scenario.entities
+  if (scenario.scheduled) persisted.scheduled = scenario.scheduled
   if (scenario.workspaceBranch) {
     const { row, record } = findWorkspace(db, WORKSPACE_ID)
     row!.branch = scenario.workspaceBranch
