@@ -39,16 +39,16 @@ struct ReplyView: View {
     }
 
     private struct ThemeKey: Hashable {
-        var theme: AppTheme
+        var theme: Accent
         var size: CGFloat
     }
 
     @MainActor private static var themes: [ThemeKey: Theme] = [:]
 
-    /// The reply's Markdown theme, built once per app theme and text size rather than for every
+    /// The reply's Markdown theme, built once per accent and text size rather than for every
     /// stretch of prose each time a reply is drawn. Its colours adapt to light and dark
     /// themselves, so the scheme isn't part of the key.
-    @MainActor static func markdownTheme(_ theme: AppTheme, size: CGFloat) -> Theme {
+    @MainActor static func markdownTheme(_ theme: Accent, size: CGFloat) -> Theme {
         let key = ThemeKey(theme: theme, size: size)
         if let built = themes[key] { return built }
         let built = buildMarkdownTheme(theme, size: size)
@@ -56,7 +56,7 @@ struct ReplyView: View {
         return built
     }
 
-    static func buildMarkdownTheme(_ theme: AppTheme, size: CGFloat) -> Theme {
+    static func buildMarkdownTheme(_ theme: Accent, size: CGFloat) -> Theme {
         Theme.gitHub
             .text {
                 FontSize(size)
