@@ -179,6 +179,7 @@ impl Store {
         before_seq: Option<i64>,
         limit: Option<u32>,
     ) -> Result<ThreadEventPage> {
+        self.commit_batch()?;
         let limit = limit
             .unwrap_or(THREAD_EVENT_PAGE)
             .clamp(1, THREAD_EVENT_PAGE_MAX) as i64;
@@ -237,6 +238,7 @@ impl Store {
 
     /// The thread's session steps as `(seq, payload)`, oldest first.
     pub fn session_steps(&self, thread_id: &str) -> Result<Vec<(i64, String)>> {
+        self.commit_batch()?;
         self.with_read(|conn| {
             query_rows(conn, &SESSION_STEPS_SQL, [thread_id], |row| {
                 Ok((row.get(0)?, row.get(1)?))
@@ -254,6 +256,7 @@ impl Store {
         thread_id: &str,
         boundaries: &[i64],
     ) -> Result<Vec<(i64, i64, Option<String>)>> {
+        self.commit_batch()?;
         self.with_read(|conn| {
             let mut rows: Vec<(i64, i64, Option<String>)> =
                 query_rows(conn, &USER_MESSAGES_SQL, [thread_id], |row| {
@@ -305,6 +308,7 @@ impl Store {
 
     /// The newest `seq` among the thread's rows of `kind`, or 0 if it has none.
     pub fn last_seq_of_kind(&self, thread_id: &str, kind: &'static str) -> Result<i64> {
+        self.commit_batch()?;
         self.with_read(|conn| {
             Ok(conn
                 .prepare_cached(&format!(
@@ -325,6 +329,7 @@ impl Store {
         newest_first: bool,
         mut visit: impl FnMut(i64, &str, &str) -> bool,
     ) -> Result<()> {
+        self.commit_batch()?;
         let sql = visit_sql(kind, newest_first);
         self.with_read(|conn| {
             let mut stmt = conn.prepare_cached(&sql)?;
@@ -348,6 +353,7 @@ impl Store {
         since: i64,
         limit: i64,
     ) -> Result<Vec<(i64, String, String)>> {
+        self.commit_batch()?;
         self.with_read(|conn| {
             query_rows(
                 conn,
@@ -363,18 +369,26 @@ impl Store {
     /// picked and the row written in one go, which also leaves no window for two appenders to
     /// pick the same number.
     pub fn append_event(&self, thread_id: &str, kind: &str, payload: &str) -> Result<i64> {
-        self.with_conn(|conn| {
-            insert_returning(
-                conn,
-                "INSERT INTO thread_events (thread_id, seq, kind, payload)
-                 SELECT ?1, COALESCE(MAX(seq), 0) + 1, ?2, ?3
-                 FROM thread_events WHERE thread_id = ?1
-                 RETURNING seq",
-                rusqlite::params![thread_id, kind, payload],
-                |row| row.get(0),
-            )
-        })
+        self.with_conn(|conn| insert_event(conn, thread_id, kind, payload))
     }
+
+    /// `append_event` for a streamed chunk, which joins the open batch of them instead of
+    /// committing on its own (see `store::writer`). Its `seq` is the one it's saved at.
+    pub fn append_chunk(&self, thread_id: &str, kind: &str, payload: &str) -> Result<i64> {
+        self.in_batch(|conn| insert_event(conn, thread_id, kind, payload))
+    }
+}
+
+fn insert_event(conn: &Connection, thread_id: &str, kind: &str, payload: &str) -> Result<i64> {
+    insert_returning(
+        conn,
+        "INSERT INTO thread_events (thread_id, seq, kind, payload)
+         SELECT ?1, COALESCE(MAX(seq), 0) + 1, ?2, ?3
+         FROM thread_events WHERE thread_id = ?1
+         RETURNING seq",
+        rusqlite::params![thread_id, kind, payload],
+        |row| row.get(0),
+    )
 }
 
 /// `kind` as a SQL literal. The kind is written into the statement rather than bound because
@@ -489,8 +503,13 @@ mod tests {
         let before = wal();
         let start = Instant::now();
         for _ in 0..N {
-            store.append_event(&thread, "message", chunk).unwrap();
+            if std::env::var("CORMUX_BENCH_UNBATCHED").is_ok() {
+                store.append_event(&thread, "message", chunk).unwrap();
+            } else {
+                store.append_chunk(&thread, "message", chunk).unwrap();
+            }
         }
+        store.commit_batch().unwrap();
         let took = start.elapsed();
         eprintln!(
             "{N} chunk appends: {:?} ({:.1} us each), WAL grew {} KB",
@@ -566,6 +585,74 @@ mod tests {
             .unwrap()
             .len();
         assert!(wal < 8 * 1024 * 1024, "the WAL grew to {} KB", wal / 1024);
+    }
+
+    fn committed_rows(path: &std::path::Path) -> i64 {
+        rusqlite::Connection::open(path)
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM thread_events", [], |row| row.get(0))
+            .unwrap()
+    }
+
+    /// Streamed chunks commit in batches; what reads the transcript, and every other write,
+    /// commits them first, and the rest are committed within the window.
+    #[test]
+    fn chunks_commit_in_batches_that_reads_and_other_writes_see() {
+        use crate::store::writer::BATCH_WINDOW;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cormux.db");
+        let store = Store::open(&path, &[]).unwrap();
+        store.seed_workspace("w1", WorkspaceLifecycle::Idle);
+        store.seed_thread("t1", "w1", ThreadStatus::Idle);
+
+        let seqs: Vec<i64> = (0..3)
+            .map(|_| store.append_chunk("t1", "message", "{}").unwrap())
+            .collect();
+        assert_eq!(seqs, [1, 2, 3], "each chunk has its seq at once");
+        assert_eq!(committed_rows(&path), 0, "not committed yet");
+        let page = store.thread_event_page("t1", None, None, None).unwrap();
+        assert_eq!(page.events.len(), 3, "a read sees them");
+        assert_eq!(committed_rows(&path), 3);
+
+        store.append_chunk("t1", "message", "{}").unwrap();
+        assert_eq!(store.append_event("t1", "turn_end", "{}").unwrap(), 5);
+        assert_eq!(
+            committed_rows(&path),
+            5,
+            "another write commits the batch first"
+        );
+
+        store.append_chunk("t1", "message", "{}").unwrap();
+        std::thread::sleep(BATCH_WINDOW * 4);
+        assert_eq!(
+            committed_rows(&path),
+            6,
+            "the window's batch commits by itself"
+        );
+
+        store.append_chunk("t1", "message", "{}").unwrap();
+        drop(store);
+        assert_eq!(
+            committed_rows(&path),
+            7,
+            "closing the store commits the last batch"
+        );
+    }
+
+    #[test]
+    fn a_chunk_that_fails_to_save_leaves_the_batch_usable() {
+        let store = Store::in_memory().unwrap();
+        store.seed_workspace("w1", WorkspaceLifecycle::Idle);
+        store.seed_thread("t1", "w1", ThreadStatus::Idle);
+        store.append_chunk("t1", "message", "{}").unwrap();
+        assert!(
+            store
+                .append_chunk("no-such-thread", "message", "{}")
+                .is_err()
+        );
+        assert_eq!(store.append_chunk("t1", "message", "{}").unwrap(), 2);
+        let page = store.thread_event_page("t1", None, None, None).unwrap();
+        assert_eq!(page.events.len(), 2);
     }
 
     #[test]

@@ -719,7 +719,16 @@ impl Transcript {
             .ok_or_else(|| Error::Store("a stream signal can't be saved".into()))?;
         let payload =
             serde_json::to_string(event).map_err(|error| Error::Store(error.to_string()))?;
-        self.store.append_event(thread_id, kind, &payload)
+        // A streamed chunk (one per token from some engines) joins a batch committed within
+        // `BATCH_WINDOW`; anything else commits at once, after the chunks before it.
+        if matches!(
+            event,
+            TranscriptEvent::Agent(AgentEvent::MessageChunk { .. })
+        ) {
+            self.store.append_chunk(thread_id, kind, &payload)
+        } else {
+            self.store.append_event(thread_id, kind, &payload)
+        }
     }
 
     fn publish(&self, thread_id: &str, event: StreamedEvent) {

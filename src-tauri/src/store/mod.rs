@@ -2,6 +2,7 @@
 pub mod fixtures;
 pub mod migrate;
 pub mod types;
+pub(crate) mod writer;
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -23,7 +24,7 @@ const WAL_SIZE_LIMIT: i64 = 16 * 1024 * 1024;
 
 #[derive(Clone)]
 pub struct Store {
-    conn: Arc<Mutex<Connection>>,
+    conn: Arc<writer::Shared>,
     /// WAL lets reads run beside the writer, so a long read can't hold up the engine pumps, and
     /// there are a few, so one long read (a usage export, the dashboard, a long thread's page)
     /// doesn't hold up snapshots and other threads' reads. In-memory stores have none and read
@@ -44,6 +45,7 @@ impl Store {
         if applied > 0 {
             check_foreign_keys_aside(path);
         }
+        optimize_aside(path);
         // After the migrations, which they mustn't race.
         let readers = (0..READERS)
             .map(|_| {
@@ -54,7 +56,7 @@ impl Store {
             })
             .collect::<Result<Vec<_>>>()?;
         Ok(Self {
-            conn: Arc::new(Mutex::new(conn)),
+            conn: writer::Shared::new(conn),
             readers: Arc::new(readers),
             next_reader: Arc::default(),
             settings: Arc::default(),
@@ -64,19 +66,38 @@ impl Store {
     #[cfg(test)]
     pub fn in_memory() -> Result<Self> {
         Ok(Self {
-            conn: Arc::new(Mutex::new(configure(Connection::open_in_memory()?, &[])?.0)),
+            conn: writer::Shared::new(configure(Connection::open_in_memory()?, &[])?.0),
             readers: Arc::default(),
             next_reader: Arc::default(),
             settings: Arc::default(),
         })
     }
 
+    /// The writing connection. Streamed chunks waiting in a batch are committed first (see
+    /// [`writer`]), so every other write lands on a commit of its own, after them.
     pub(crate) fn with_conn<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
-        let conn = self
-            .conn
-            .lock()
-            .map_err(|error| Error::Store(error.to_string()))?;
-        f(&conn)
+        self.conn.with_conn(f)
+    }
+
+    /// `with_conn` for a streamed chunk: it joins the open batch, committed within
+    /// [`writer::BATCH_WINDOW`].
+    pub(crate) fn in_batch<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+        self.conn.in_batch(f)
+    }
+
+    /// Commits the streamed chunks waiting in a batch, so a read sees them.
+    pub fn commit_batch(&self) -> Result<()> {
+        self.conn.commit()
+    }
+
+    /// For the app quitting, which exits without dropping the store: commits the last chunks,
+    /// lets SQLite update its statistics, and empties the WAL so the next launch starts small.
+    pub fn close_out(&self) -> Result<()> {
+        self.with_conn(|conn| {
+            conn.execute_batch("PRAGMA analysis_limit = 400; PRAGMA optimize;")?;
+            conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
+            Ok(())
+        })
     }
 
     /// Runs one statement that writes, for the callers that don't need the changed count. Each
@@ -460,6 +481,31 @@ fn configure(conn: Connection, rust: &[RustMigration]) -> Result<(Connection, us
     Ok((conn, applied))
 }
 
+/// Lets SQLite gather the statistics its planner lacks, as it recommends for a connection that
+/// stays open: bounded by `analysis_limit` (a tenth of a second on a 140 MB database), on its
+/// own thread and connection since the store opens on the main thread. On a copy of the real
+/// database the hot queries' plans on `thread_events` came out the same with the statistics.
+fn optimize_aside(path: &Path) {
+    let path = path.to_path_buf();
+    let spawned = std::thread::Builder::new()
+        .name("cormux-optimize".into())
+        .spawn(move || {
+            let optimized = Connection::open(&path)
+                .map_err(Error::from)
+                .and_then(|conn| {
+                    conn.busy_timeout(BUSY_TIMEOUT)?;
+                    conn.execute_batch("PRAGMA analysis_limit = 400; PRAGMA optimize = 0x10002;")?;
+                    Ok(())
+                });
+            if let Err(error) = optimized {
+                log::warn!("optimizing the database: {error}");
+            }
+        });
+    if let Err(error) = spawned {
+        log::warn!("starting the database optimizer: {error}");
+    }
+}
+
 /// The foreign-key check after a migration reads every table (a third of a second on a large
 /// database with a cold cache), and the store opens on the main thread at launch, so it runs on
 /// its own thread and connection. It only logs.
@@ -806,6 +852,24 @@ mod tests {
             Ok(Some("v".to_string())),
             "the read waited on the long one"
         );
+    }
+
+    #[test]
+    fn closing_out_commits_the_last_chunks_and_empties_the_wal() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cormux.db");
+        let store = Store::open(&path, &[]).unwrap();
+        store.seed_workspace("w1", WorkspaceLifecycle::Idle);
+        store.seed_thread("t1", "w1", ThreadStatus::Idle);
+        store.append_chunk("t1", "message", "{}").unwrap();
+        store.close_out().unwrap();
+        let saved: i64 = Connection::open(&path)
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM thread_events", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(saved, 1);
+        let wal = std::fs::metadata(path.with_extension("db-wal")).map_or(0, |m| m.len());
+        assert_eq!(wal, 0);
     }
 
     #[test]
