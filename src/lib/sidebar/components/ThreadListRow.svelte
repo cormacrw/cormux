@@ -12,7 +12,8 @@
   import AlarmClock from '@lucide/svelte/icons/alarm-clock'
   import AlarmClockOff from '@lucide/svelte/icons/alarm-clock-off'
   import Eye from '@lucide/svelte/icons/eye'
-  import { waitingWord } from '$lib/thread/wakeup'
+  import Split from '@lucide/svelte/icons/split'
+  import { subThreadsWord, waitingWord } from '$lib/thread/wakeup'
   import * as ContextMenu from '$lib/components/ui/context-menu'
   import { SNOOZE_OPTIONS, formatSnoozeUntil } from '$lib/sidebar/snooze'
   import { snoozes } from '$lib/sidebar/snooze-store.svelte'
@@ -30,17 +31,29 @@
   const attention = $derived(item.urgency === 'attention')
   // In progress isn't your problem: a spinner where the age goes, and everything else steps back.
   const working = $derived(!attention)
-  // Its agent is waiting on a timer or watch, not working: what it waits on where the age goes.
+  // Its agent is waiting on a timer, watch or its sub-threads, not working: what it waits on where
+  // the age goes.
   const waiting = $derived.by(() => {
-    if (!working || workspace.scheduled.length === 0) return null
+    if (!working) return null
     if (
       workspace.lifecycle === 'running' ||
       workspace.lifecycle === 'provisioning'
     )
       return null
+    if (workspace.subThreadsWorking > 0)
+      return {
+        icon: 'threads' as const,
+        word: subThreadsWord(workspace.subThreadsWorking),
+        title: `Its agent is waiting on ${workspace.subThreadsWorking === 1 ? 'a sub-thread' : `${workspace.subThreadsWorking} sub-threads`}`,
+      }
+    if (workspace.scheduled.length === 0) return null
+    const watch = workspace.scheduled.some((row) => row.kind === 'watch')
     return {
-      watch: workspace.scheduled.some((row) => row.kind === 'watch'),
+      icon: watch ? ('watch' as const) : ('timer' as const),
       word: waitingWord(workspace.scheduled, nowMs),
+      title: watch
+        ? 'Its agent is watching for something'
+        : 'Its agent set a timer',
     }
   })
 
@@ -162,10 +175,11 @@
             <span
               class="flex shrink-0 items-center gap-1 font-mono text-[10px] text-muted-foreground/80 tabular-nums"
               data-od-id="thread-row-waiting"
-              title={waiting.watch
-                ? 'Its agent is watching for something'
-                : 'Its agent set a timer'}
-              >{#if waiting.watch}<Eye
+              title={waiting.title}
+              >{#if waiting.icon === 'threads'}<Split
+                  class="size-3"
+                  aria-hidden="true"
+                />{:else if waiting.icon === 'watch'}<Eye
                   class="size-3"
                   aria-hidden="true"
                 />{:else}<AlarmClock

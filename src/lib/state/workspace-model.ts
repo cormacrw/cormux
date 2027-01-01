@@ -1,10 +1,12 @@
-import type {
-  ScheduledRow,
-  Snapshot,
-  WorkspaceAppStatus,
-  WorkspaceKind,
-  WorkspaceLifecycle,
-  WorkspaceRunCommand,
+import {
+  WORKING_THREAD_STATUSES,
+  type ScheduledRow,
+  type Snapshot,
+  type ThreadStatus,
+  type WorkspaceAppStatus,
+  type WorkspaceKind,
+  type WorkspaceLifecycle,
+  type WorkspaceRunCommand,
 } from '$lib/ipc/bindings'
 import { workspaceActivity } from './activity'
 
@@ -58,7 +60,28 @@ export type Workspace = {
   deleteWhenMerged: boolean
   /** The timers and watches its own thread's agent is waiting on, soonest first. */
   scheduled: ScheduledRow[]
+  /** Its own thread's sub-threads still at work, which it waits on to report back. */
+  subThreadsWorking: number
   runtime: WorkspaceRuntime
+}
+
+/**
+ * How many of a thread's sub-threads are still at work, by the core's `working_sub_threads`: it
+ * waits on their reports, so it isn't the user's move.
+ */
+export function workingSubThreads(
+  threads: Snapshot['persisted']['threads'],
+  parentId: string,
+): number {
+  return threads.filter(
+    (row) =>
+      row.parentThreadId === parentId &&
+      !row.retired &&
+      (row.status === 'paused' ||
+        (WORKING_THREAD_STATUSES as readonly ThreadStatus[]).includes(
+          row.status,
+        )),
+  ).length
 }
 
 /** The snapshot's live workspaces, each with its row, pending approvals and runtime. */
@@ -151,6 +174,9 @@ export function workspacesFromSnapshot(snapshot: Snapshot): Workspace[] {
       deleteWhenMerged:
         ownThreadId != null && deletingWhenMerged.has(ownThreadId),
       scheduled: (ownThreadId && scheduled.get(ownThreadId)) || [],
+      subThreadsWorking: ownThreadId
+        ? workingSubThreads(persisted.threads, ownThreadId)
+        : 0,
       runtime,
     }
   })
