@@ -137,7 +137,9 @@ export function seedFixtures(db: HarnessDb, scenario: HarnessScenario) {
       ...leadThreadFixture('th-billing', 'ws-billing'),
       startedByThreadId: scenario.startedByLead ? 'th-lead' : null,
       parentThreadId: scenario.startedByLead === 'subThread' ? 'th-lead' : null,
+      ...(scenario.subThreadRunning ? { status: 'running' as const } : {}),
     })
+    if (scenario.subThreadRunning) record.status = 'running'
     snapshot.workspaceOwnThreads.push({
       workspaceId: 'ws-billing',
       threadId: 'th-billing',

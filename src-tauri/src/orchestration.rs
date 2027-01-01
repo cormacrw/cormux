@@ -12,7 +12,7 @@ use crate::store::{
     Store, THREAD_WIDTH, query_rows, thread_at, thread_columns, workspace_at, workspace_columns,
 };
 use crate::timeline::TimelineStep;
-use crate::transcript::{ThreadReport as Report, Transcript, TranscriptEvent};
+use crate::transcript::{Entry, Speaker, ThreadReport as Report, Transcript, TranscriptEvent};
 use crate::workspace_start::CreateWorkspaceInput;
 use crate::workspace_start::start_workspace;
 
@@ -22,7 +22,9 @@ pub const MAX_ACTIVE_STARTED: usize = 5;
 /// `get_thread`'s reply and each report are cut here; `read_thread` has the rest.
 const REPLY_LIMIT: usize = 8_000;
 const READ_PAGE_EVENTS: i64 = 200;
-const READ_PAGE_CHARS: usize = 20_000;
+const READ_PAGE_CHARS: usize = 12_000;
+/// How much of a thread's first message a newest page leads with.
+const GOAL_LIMIT: usize = 2_000;
 
 const CLOSED_THREADS_LIMIT: i64 = 50;
 
@@ -167,22 +169,77 @@ pub fn get_thread(
 
 /// The conversation with streamed chunks joined, and tool calls as one line each. `next` is the
 /// `since` for the following page, and is null once this page reached the end.
+/// Where a `read_thread` page starts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReadFrom {
+    /// The newest page, with the thread's goal: what an agent picking up a thread needs first.
+    Newest,
+    /// Further back, before this position.
+    Before(i64),
+    /// Forward, after this position.
+    Since(i64),
+}
+
 pub fn read_thread(
     store: &Store,
     transcript: &Transcript,
     caller_id: &str,
     id: &str,
-    since: i64,
+    from: ReadFrom,
 ) -> Result<Value> {
     let caller = caller_thread(store, caller_id)?;
     visible_thread(store, &caller, id)?;
-    let page = transcript.page(id, since, READ_PAGE_EVENTS, READ_PAGE_CHARS)?;
-    let entries: Vec<Value> = page
-        .entries
-        .into_iter()
-        .map(|entry| json!({ "role": entry.speaker.as_str(), "text": entry.text }))
-        .collect();
-    Ok(json!({ "entries": entries, "next": page.next }))
+    let (entries, cursor) = match from {
+        ReadFrom::Since(since) => {
+            let page = transcript.page(id, since, READ_PAGE_EVENTS, READ_PAGE_CHARS)?;
+            (page.entries, json!({ "next": page.next }))
+        }
+        ReadFrom::Newest | ReadFrom::Before(_) => {
+            let before = match from {
+                ReadFrom::Before(before) => Some(before),
+                _ => None,
+            };
+            let tail = transcript.tail(id, before, READ_PAGE_EVENTS as usize, READ_PAGE_CHARS)?;
+            (tail.entries, json!({ "earlier": tail.earlier }))
+        }
+    };
+    let mut page = json!({ "entries": compact(entries) });
+    if let (Value::Object(page), Value::Object(cursor)) = (&mut page, cursor) {
+        page.extend(cursor);
+        // The goal is in the page already once it reaches the start.
+        if from == ReadFrom::Newest
+            && page
+                .get("earlier")
+                .is_some_and(|earlier| !earlier.is_null())
+        {
+            let goal = transcript.first_message(id)?.unwrap_or_default();
+            page.insert("goal".into(), json!(truncated(&goal, GOAL_LIMIT)));
+        }
+    }
+    Ok(page)
+}
+
+/// A page as the agent reads it: thoughts left out (the reasoning behind what was said, at
+/// length), and each run of tool calls one entry, a title a line.
+fn compact(entries: Vec<Entry>) -> Vec<Value> {
+    let mut out: Vec<(&'static str, String)> = Vec::new();
+    for entry in entries {
+        let role = entry.speaker.as_str();
+        if entry.speaker == Speaker::Thought {
+            continue;
+        }
+        match out.last_mut() {
+            Some((last, text)) if *last == role && entry.speaker == Speaker::Tool => {
+                text.push('\n');
+                text.push_str(&entry.text);
+            }
+            Some((last, text)) if *last == role => text.push_str(&entry.text),
+            _ => out.push((role, entry.text)),
+        }
+    }
+    out.into_iter()
+        .map(|(role, text)| json!({ "role": role, "text": text }))
+        .collect()
 }
 
 fn check_can_spawn(store: &Store, caller: &ThreadRow) -> Result<()> {
@@ -696,7 +753,7 @@ mod tests {
         add_thread(&store, "elsewhere", "r2", None, "idle");
         let transcript = transcript(&store);
         assert!(get_thread(&store, &transcript, "parent", "elsewhere").is_err());
-        assert!(read_thread(&store, &transcript, "parent", "elsewhere", 0).is_err());
+        assert!(read_thread(&store, &transcript, "parent", "elsewhere", ReadFrom::Newest).is_err());
     }
 
     #[test]
@@ -760,7 +817,7 @@ mod tests {
             get_thread(&store, &transcript, "me", "done").unwrap()["status"],
             "closed"
         );
-        assert!(read_thread(&store, &transcript, "me", "done", 0).is_ok());
+        assert!(read_thread(&store, &transcript, "me", "done", ReadFrom::Newest).is_ok());
     }
 
     #[test]
@@ -775,7 +832,8 @@ mod tests {
         transcript
             .record_step("child", TimelineStep::AgentPaused)
             .unwrap();
-        let first = read_thread(&store, &transcript, "parent", "child", 0).unwrap();
+        let first =
+            read_thread(&store, &transcript, "parent", "child", ReadFrom::Since(0)).unwrap();
         assert_eq!(
             first["entries"],
             json!([
@@ -785,7 +843,7 @@ mod tests {
             ])
         );
         assert!(first["next"].is_null());
-        let rest = read_thread(&store, &transcript, "parent", "child", 3).unwrap();
+        let rest = read_thread(&store, &transcript, "parent", "child", ReadFrom::Since(3)).unwrap();
         assert_eq!(rest["entries"].as_array().unwrap().len(), 1);
     }
 
@@ -797,11 +855,58 @@ mod tests {
         say(&store, "child", "user", &"x".repeat(READ_PAGE_CHARS));
         say(&store, "child", "agent", "second");
         let transcript = transcript(&store);
-        let first = read_thread(&store, &transcript, "parent", "child", 0).unwrap();
+        let first =
+            read_thread(&store, &transcript, "parent", "child", ReadFrom::Since(0)).unwrap();
         assert_eq!(first["next"], 1);
-        let second = read_thread(&store, &transcript, "parent", "child", 1).unwrap();
+        let second =
+            read_thread(&store, &transcript, "parent", "child", ReadFrom::Since(1)).unwrap();
         assert_eq!(second["entries"][0]["text"], "second");
         assert!(second["next"].is_null());
+    }
+
+    /// Picking up a thread needs where it got to, not its start: the newest page comes first,
+    /// led by the goal, without the agent's thoughts and with its tool calls in one entry.
+    #[test]
+    fn read_thread_starts_from_the_newest_page() {
+        let store = store();
+        add_thread(&store, "parent", "r1", None, "idle");
+        add_thread(&store, "child", "r1", Some("parent"), "idle");
+        say(&store, "child", "user", "Fix login");
+        say(&store, "child", "agent", &"x".repeat(READ_PAGE_CHARS));
+        let transcript = transcript(&store);
+        transcript
+            .append(
+                "child",
+                crate::engines::AgentEvent::MessageChunk {
+                    role: crate::engines::MessageRole::Thought,
+                    text: "hmm".into(),
+                },
+            )
+            .unwrap();
+        for step in [TimelineStep::AgentPaused, TimelineStep::AgentResumed] {
+            transcript.record_step("child", step).unwrap();
+        }
+        say(&store, "child", "agent", "Done");
+
+        let newest = read_thread(&store, &transcript, "parent", "child", ReadFrom::Newest).unwrap();
+        assert_eq!(newest["goal"], "Fix login");
+        assert_eq!(
+            newest["entries"],
+            json!([
+                { "role": "agent", "text": "x".repeat(READ_PAGE_CHARS) },
+                { "role": "tool", "text": "You paused the agent\nYou resumed the agent" },
+                { "role": "agent", "text": "Done" },
+            ])
+        );
+        assert_eq!(newest["earlier"], 2);
+        let start =
+            read_thread(&store, &transcript, "parent", "child", ReadFrom::Before(2)).unwrap();
+        assert_eq!(
+            start["entries"],
+            json!([{ "role": "user", "text": "Fix login" }])
+        );
+        assert!(start["earlier"].is_null());
+        assert!(start.get("goal").is_none());
     }
 
     #[test]

@@ -60,7 +60,7 @@ struct SendButton: View {
         Button(action: action) {
             Image(systemName: "arrow.up")
                 .font(.body.weight(.bold))
-                .foregroundStyle(enabled ? Color.white : theme.secondary)
+                .foregroundStyle(enabled ? theme.onFill : theme.secondary)
                 .frame(width: 36, height: 36)
                 .background(enabled ? AnyShapeStyle(theme.fill) : AnyShapeStyle(.quaternary), in: Circle())
         }

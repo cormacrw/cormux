@@ -375,6 +375,9 @@ struct MediaRequest {
     source: String,
     /// The thread's worktree, which a relative reference is read against.
     workdir: Option<String>,
+    /// When the reply was written, so it shows the version of the file it showed then.
+    #[serde(default, rename = "asOfMs")]
+    as_of_ms: Option<i64>,
 }
 
 #[derive(Serialize)]
@@ -395,11 +398,15 @@ async fn resolve_media(
     Json(request): Json<MediaRequest>,
 ) -> Api<Option<RemoteMedia>> {
     let media_dir = state.data_dir.media();
+    let store = state.store.clone();
     let resolved = tokio::task::spawn_blocking(move || {
-        crate::thread_media::resolve(
+        crate::thread_media::resolve_at(
+            &store,
             &media_dir,
             &request.source,
             request.workdir.as_deref().map(std::path::Path::new),
+            request.as_of_ms,
+            true,
         )
     })
     .await??;

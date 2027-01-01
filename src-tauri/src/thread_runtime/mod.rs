@@ -47,7 +47,17 @@ pub type HostToolsFor = Arc<dyn Fn(&Settings, &ThreadRow) -> HostToolsConfig + S
 
 /// What a session is told about the workspace it runs in, for the thread it serves and whether it
 /// resumes a saved session.
-pub type BriefFor = Arc<dyn Fn(&WorkspaceRecord, &str, bool) -> String + Send + Sync>;
+pub type BriefFor = Arc<dyn Fn(&WorkspaceRecord, &str, bool) -> SessionBrief + Send + Sync>;
+
+/// What a session is told when it starts.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SessionBrief {
+    /// Added to the system prompt, so the session pays for it on every request.
+    pub instructions: String,
+    /// Put ahead of the session's first prompt only: for what matters to that one message, so
+    /// later requests don't carry it.
+    pub first_prompt_note: Option<String>,
+}
 
 /// A turn's end, or its engine's, as the engine that served the thread reported it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,6 +87,8 @@ struct EngineTurn {
     /// What each prompt it hasn't taken yet stands for, oldest first: the queued messages (by
     /// seq) to land where the engine takes it, or nothing for one that started a turn.
     untaken: VecDeque<Vec<i64>>,
+    /// Goes ahead of the next prompt, once; see [`SessionBrief::first_prompt_note`].
+    first_prompt_note: Option<String>,
 }
 
 impl EngineTurn {
@@ -278,19 +290,21 @@ impl ThreadRuntime {
         let resume = self.store.thread_session(thread_id)?;
         let engine = EngineKind::named(&thread.engine);
         let model = self.model_of(thread_id, engine).await?;
+        let brief = (self.brief)(workspace, thread_id, resume.is_some());
         let config = LaunchConfig {
             engine,
             thread_id: thread_id.to_string(),
             cwd: workspace.worktree(),
             model,
             effort: self.store.thread_effort(thread_id)?,
-            instructions: (self.brief)(workspace, thread_id, resume.is_some()),
+            instructions: brief.instructions,
             resume,
             host_tools: Some((self.host_tools)(&settings, &thread)),
         };
         let last_active = Arc::new(Mutex::new(Instant::now()));
         let turn = Arc::new(Mutex::new(EngineTurn {
             tracks_takes: engine.reports_prompts_taken(),
+            first_prompt_note: brief.first_prompt_note,
             ..EngineTurn::default()
         }));
         let engine = self.launches.fetch_add(1, Ordering::Relaxed) + 1;
@@ -639,6 +653,14 @@ impl ThreadRuntime {
             .turn
             .lock()
             .map_err(|error| Error::Engine(error.to_string()))?;
+        let command = match command {
+            EngineCommand::Prompt(mut prompt) if state.first_prompt_note.is_some() => {
+                let note = state.first_prompt_note.take().unwrap_or_default();
+                prompt.text = format!("{note}\n\n{}", prompt.text).trim_end().to_string();
+                EngineCommand::Prompt(prompt)
+            }
+            command => command,
+        };
         slot.commands
             .send(command)
             .map_err(|_| Error::Engine("engine process is gone".into()))?;

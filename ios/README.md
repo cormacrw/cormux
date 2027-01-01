@@ -61,7 +61,7 @@ screenshots. It starts real agent turns, so point it at a dev copy of Cormux
       -destination 'platform=iOS Simulator,name=iPhone 17' test \
       -only-testing:CormuxUITests/Walkthrough/testScreens
 
-`TEST_RUNNER_DARK=1` takes them in dark, `TEST_RUNNER_THEME=violet` in a theme. Each test's
+`TEST_RUNNER_DARK=1` takes them in dark, `TEST_RUNNER_ACCENT=violet` in an accent. Each test's
 comment says what it needs waiting on the Mac.
 
 ### Debug hooks

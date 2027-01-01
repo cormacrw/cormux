@@ -31,6 +31,7 @@
     streaming = false,
     cursor,
     workdir,
+    asOfMs,
     findPr,
     revealFile,
   }: {
@@ -42,6 +43,8 @@
     cursor?: boolean
     /** The thread's worktree; relative file and media references resolve against it. */
     workdir?: string
+    /** When the reply was written, so the media it shows is the version it showed. */
+    asOfMs?: number
     /** Pull requests Cormux knows, so a link to one renders as a card with its state. */
     findPr?: FindPullRequest
     /** Opens a file in Changes; without it, file references stay plain text. */
@@ -145,7 +148,7 @@
       return [
         mount(ThreadMedia, {
           target: host,
-          props: { source, alt: alt?.trim() ?? '', workdir },
+          props: { source, alt: alt?.trim() ?? '', workdir, asOfMs },
         }),
       ]
     })
@@ -175,9 +178,14 @@
     {:else}
       <div class="reply-block" {...REPLY_BLOCK}>
         {#if part.kind === 'media'}
-          <ThreadMedia source={part.source} alt={part.alt} {workdir} />
+          <ThreadMedia source={part.source} alt={part.alt} {workdir} {asOfMs} />
         {:else if part.kind === 'compare'}
-          <MediaCompare before={part.before} after={part.after} {workdir} />
+          <MediaCompare
+            before={part.before}
+            after={part.after}
+            {workdir}
+            {asOfMs}
+          />
         {:else}
           <ReplyBlock block={part.block} {workdir} {revealFile} />
         {/if}

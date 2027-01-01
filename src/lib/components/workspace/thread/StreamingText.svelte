@@ -42,6 +42,7 @@
     key,
     live = false,
     workdir,
+    asOfMs,
     findPr,
     revealFile,
   }: {
@@ -52,6 +53,8 @@
     live?: boolean
     /** The thread's worktree, so media the reply references can resolve and render. */
     workdir?: string
+    /** When the reply was written, so its media shows as it was then. */
+    asOfMs?: number
     findPr?: FindPullRequest
     revealFile?: (path: string, line?: number | null) => void
   } = $props()
@@ -127,6 +130,7 @@
   text={markdown}
   streaming={isTyping || live}
   {workdir}
+  {asOfMs}
   {findPr}
   {revealFile}
 />

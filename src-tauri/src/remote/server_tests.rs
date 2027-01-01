@@ -243,7 +243,10 @@ async fn a_prompt_from_a_phone_reaches_the_threads_agent() {
             other => panic!("no prompt: {other:?}"),
         }
     };
-    assert_eq!(prompt, "Run the tests");
+    assert_eq!(
+        crate::workspace_start::without_branch_note(&prompt),
+        "Run the tests"
+    );
 }
 
 #[tokio::test]

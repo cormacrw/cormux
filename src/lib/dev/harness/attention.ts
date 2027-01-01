@@ -4,6 +4,7 @@ import {
   type ThreadStatus,
   type WorkspaceLifecycle,
 } from '$lib/ipc/bindings'
+import { workingSubThreads } from '$lib/state/workspace-model'
 
 /**
  * The core's `workspaces::needs_attention`, which the harness has to answer as its workspaces
@@ -13,14 +14,14 @@ export function needsAttention(
   lifecycle: WorkspaceLifecycle,
   own: ThreadStatus | null,
   pending: number,
-  scheduled = false,
+  waitingOn = false,
 ): boolean {
   const working =
     (own !== null &&
       (WORKING_THREAD_STATUSES as readonly ThreadStatus[]).includes(own)) ||
     lifecycle === 'provisioning' ||
     lifecycle === 'running'
-  const waiting = scheduled && own === 'idle'
+  const waiting = waitingOn && own === 'idle'
   return (!working && !waiting) || pending > 0
 }
 
@@ -59,7 +60,7 @@ export function workspacesNeedingAttention(snapshot: Snapshot): string[] {
         workspace.status,
         own,
         pending?.count ?? 0,
-        scheduled,
+        scheduled || (ownId != null && workingSubThreads(threads, ownId) > 0),
       )
     })
     .map((workspace) => workspace.id)

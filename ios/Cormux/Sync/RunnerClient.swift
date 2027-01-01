@@ -61,6 +61,9 @@ final class RunnerClient {
     var deletionFailure: String?
 
     @ObservationIgnored private let tokens: TokenStore
+    /// The Keychain's token, read once: `api` is asked for on every request and image, and a
+    /// Keychain read is a synchronous trip to `securityd`. Set wherever the pairing changes.
+    @ObservationIgnored private var token: String?
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var sync = SnapshotSync()
     @ObservationIgnored private var backoff = Backoff()
@@ -68,6 +71,16 @@ final class RunnerClient {
     @ObservationIgnored private var socket: RunnerSocket?
     @ObservationIgnored private var stores: [String: ThreadStore] = [:]
     @ObservationIgnored private var watchers: [String: Int] = [:]
+    /// Threads no screen shows, least recently closed first. Only the last few keep their
+    /// history in memory; the rest read it again when opened.
+    @ObservationIgnored private var closed: [String] = []
+    static let closedStoresKept = 6
+    /// Threads with a screen on the navigation stack, shown or pushed over. Set by the root
+    /// view. Their stores are never emptied or dropped: a screen pushed over has closed its
+    /// store, but holds it, and shows it again as it was when popped back to.
+    @ObservationIgnored var threadsOnStack: Set<String> = [] {
+        didSet { if threadsOnStack != oldValue { trimClosedStores() } }
+    }
     @ObservationIgnored private var pathMonitor: NWPathMonitor?
     @ObservationIgnored private var lastPath: String?
     @ObservationIgnored let media = MediaResolver()
@@ -85,8 +98,9 @@ final class RunnerClient {
         #endif
         if let data = defaults.data(forKey: Self.pairingKey),
            let saved = try? JSONDecoder().decode(Pairing.self, from: data),
-           tokens.read() != nil {
+           let token = tokens.read() {
             pairing = saved
+            self.token = token
             link = .connecting
         }
         if let saved = defaults.dictionary(forKey: Self.seenKey) as? [String: Double] { seenAtMs = saved }
@@ -118,7 +132,7 @@ final class RunnerClient {
 
     var api: RunnerAPI? {
         guard let pairing else { return nil }
-        return RunnerAPI(endpoint: pairing.endpoint, token: tokens.read())
+        return RunnerAPI(endpoint: pairing.endpoint, token: token)
     }
 
     /// The API, or the error an unpaired phone gets for asking.
@@ -139,6 +153,7 @@ final class RunnerClient {
         let health = try? await open.health()
         let name = pairingLink.macName ?? health?.name ?? "Mac"
         try tokens.write(paired.token)
+        token = paired.token
         savePairing(Pairing(endpoint: pairingLink.endpoint, macName: name))
         resetState()
         link = .connecting
@@ -148,6 +163,7 @@ final class RunnerClient {
     func unpair() {
         stop()
         tokens.delete()
+        token = nil
         defaults.removeObject(forKey: Self.pairingKey)
         pairing = nil
         resetState()
@@ -181,7 +197,10 @@ final class RunnerClient {
         settled = [:]
         sync = SnapshotSync()
         backoff.reset()
-        for store in stores.values { store.reset() }
+        for store in stores.values {
+            store.reset()
+            store.summaryChanged(nil)
+        }
         Task { await media.clear() }
     }
 
@@ -357,7 +376,8 @@ final class RunnerClient {
         HomeModel(snapshot: try await api.snapshot())
     }
 
-    private func adopt(_ model: HomeModel) {
+    /// Takes a snapshot read. Internal so tests can hand one in.
+    func adopt(_ model: HomeModel) {
         lastSyncedAt = Date()
         // What the snapshot now says for itself needs no local note.
         for (id, _) in settled {
@@ -384,10 +404,33 @@ final class RunnerClient {
         if deleting.contains(where: { !live.contains($0) }) {
             deleting = deleting.filter { live.contains($0) }
         }
+        // A thread that's gone takes its history with it, unless a screen shows it or is on the
+        // stack: its workspace can come back (the Mac restarting, a teardown that didn't finish).
+        for threadId in stores.keys
+        where !live.contains(threadId) && watchers[threadId] == nil && !threadsOnStack.contains(threadId) {
+            stores[threadId] = nil
+        }
+        closed.removeAll { stores[$0] == nil }
+        let summaries = Dictionary(keepingFirst: model.all.map { ($0.id, $0) })
         for (threadId, store) in stores {
+            store.summaryChanged(summaries[threadId])
             store.approvalsChanged(model.approvalsByThread[threadId] ?? [])
         }
     }
+
+    /// Lets go of the history of threads closed longest ago that no screen on the stack holds.
+    /// The store itself is kept, empty, and reads the thread again when it next opens.
+    private func trimClosedStores() {
+        var evictable = closed.filter { !threadsOnStack.contains($0) && watchers[$0] == nil }
+        while evictable.count > Self.closedStoresKept {
+            let threadId = evictable.removeFirst()
+            closed.removeAll { $0 == threadId }
+            stores[threadId]?.reset()
+        }
+    }
+
+    /// How many threads' histories are held, for tests.
+    var heldHistories: Int { stores.values.filter { !$0.events.isEmpty }.count }
 
     // MARK: Threads
 
@@ -395,6 +438,7 @@ final class RunnerClient {
     func store(for threadId: String) -> ThreadStore {
         if let store = stores[threadId] { return store }
         let store = ThreadStore(threadId: threadId, client: self)
+        store.summaryChanged(home?.thread(threadId))
         store.approvalsChanged(home?.approvalsByThread[threadId] ?? [])
         stores[threadId] = store
         return store
@@ -403,6 +447,7 @@ final class RunnerClient {
     /// Follows a thread on the WebSocket until `unwatch`. Subscribing comes before any read of
     /// its events, so nothing falls between the two.
     func watch(_ threadId: String) {
+        closed.removeAll { $0 == threadId }
         watchers[threadId, default: 0] += 1
         if watchers[threadId] == 1 { socket?.subscribe(threadId: threadId) }
     }
@@ -412,6 +457,8 @@ final class RunnerClient {
         if count <= 1 {
             watchers[threadId] = nil
             socket?.unsubscribe(threadId: threadId)
+            closed.append(threadId)
+            trimClosedStores()
         } else {
             watchers[threadId] = count - 1
         }

@@ -13,13 +13,14 @@ struct ReplyView: View {
     @ScaledMetric(relativeTo: .body) private var bodySize: CGFloat = 17
 
     var body: some View {
-        let segments = ReplyParser.parse(text, streaming: streaming)
+        let segments = ReplyParser.parseCached(text, streaming: streaming)
+        let markdownTheme = Self.markdownTheme(theme, size: bodySize)
         VStack(alignment: .leading, spacing: 12) {
             ForEach(Array(segments.enumerated()), id: \.offset) { _, segment in
                 switch segment {
                 case .markdown(let markdown):
                     Markdown(markdown)
-                        .markdownTheme(Self.markdownTheme(theme, size: bodySize))
+                        .markdownTheme(markdownTheme)
                         .markdownImageProvider(RunnerImageProvider(workdir: workdir))
                         .markdownInlineImageProvider(NoInlineImages())
                         .textSelection(.enabled)
@@ -37,7 +38,25 @@ struct ReplyView: View {
         })
     }
 
-    static func markdownTheme(_ theme: AppTheme, size: CGFloat) -> Theme {
+    private struct ThemeKey: Hashable {
+        var theme: Accent
+        var size: CGFloat
+    }
+
+    @MainActor private static var themes: [ThemeKey: Theme] = [:]
+
+    /// The reply's Markdown theme, built once per accent and text size rather than for every
+    /// stretch of prose each time a reply is drawn. Its colours adapt to light and dark
+    /// themselves, so the scheme isn't part of the key.
+    @MainActor static func markdownTheme(_ theme: Accent, size: CGFloat) -> Theme {
+        let key = ThemeKey(theme: theme, size: size)
+        if let built = themes[key] { return built }
+        let built = buildMarkdownTheme(theme, size: size)
+        themes[key] = built
+        return built
+    }
+
+    static func buildMarkdownTheme(_ theme: Accent, size: CGFloat) -> Theme {
         Theme.gitHub
             .text {
                 FontSize(size)
@@ -216,15 +235,7 @@ struct MediaView: View {
 
     /// Decoded off the main actor, and no larger than a phone can show.
     nonisolated private static func decode(_ data: Data) async -> UIImage? {
-        let options: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: 2400,
-        ]
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
-        else { return UIImage(data: data) }
-        return UIImage(cgImage: image)
+        await ImageDecoding.fitting(data, maxPixelSize: 2400)
     }
 }
 

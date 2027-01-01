@@ -45,6 +45,19 @@ describe('resolveLocalMedia', () => {
     expect(resolveThreadMedia).toHaveBeenCalledTimes(1)
   })
 
+  it('resolves one path separately for each reply, as of when it was written', async () => {
+    resolveThreadMedia.mockResolvedValue(shot)
+    await resolveLocalMedia('same.png', '/wt-a', 1_000)
+    await resolveLocalMedia('same.png', '/wt-a', 2_000)
+    await resolveLocalMedia('same.png', '/wt-a', 1_000)
+    expect(resolveThreadMedia.mock.calls).toEqual([
+      ['same.png', '/wt-a', 1_000],
+      ['same.png', '/wt-a', 2_000],
+    ])
+    expect(resolvedMediaNow('same.png', '/wt-a', 2_000)).toBeDefined()
+    expect(resolvedMediaNow('same.png', '/wt-a')).toBeUndefined()
+  })
+
   it('asks again after a failure instead of keeping it for the session', async () => {
     resolveThreadMedia
       .mockResolvedValueOnce({

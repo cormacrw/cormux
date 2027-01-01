@@ -35,6 +35,7 @@
         streaming={item.id === ctx.activeIds.thought}
         cursor={false}
         workdir={ctx.workspace.workdir}
+        asOfMs={item.atMs || undefined}
         findPr={ctx.findPr}
         revealFile={ctx.workspace.revealFile}
       />
