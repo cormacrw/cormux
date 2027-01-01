@@ -3,11 +3,31 @@
   two companions it's tuned with (ACCENTS in appearance-tokens.ts), drift over
   a minute or so, kept to the edges so the middle stays calm behind text. Film
   grain on top takes the banding out of the blur. It steps back while a
-  conversation is on screen (scene.svelte.ts) and holds still for reduced motion.
+  conversation is on screen (scene.svelte.ts), holds still for reduced motion, and
+  holds still while the window is in the background, so it costs nothing there.
   Plain CSS, so it paints with the first frame.
 -->
 <script lang="ts">
+  import { onMount } from 'svelte'
   import { GLIDE_FALL_MS, GLIDE_RISE_MS, scene } from './scene.svelte'
+
+  // Another app in front, or the window hidden: the drift is too slow to miss while paused,
+  // and picks up where it stopped.
+  let resting = $state(false)
+
+  onMount(() => {
+    const check = () =>
+      (resting = document.visibilityState === 'hidden' || !document.hasFocus())
+    check()
+    window.addEventListener('focus', check)
+    window.addEventListener('blur', check)
+    document.addEventListener('visibilitychange', check)
+    return () => {
+      window.removeEventListener('focus', check)
+      window.removeEventListener('blur', check)
+      document.removeEventListener('visibilitychange', check)
+    }
+  })
 </script>
 
 <div class="cormux-backdrop" aria-hidden="true" data-od-id="backdrop">
@@ -15,6 +35,7 @@
     class="aurora"
     class:away={scene.away}
     class:gliding={scene.gliding}
+    class:resting
     style:--glide-rise="{GLIDE_RISE_MS}ms"
     style:--glide-fall="{GLIDE_FALL_MS}ms"
     data-od-id="aurora"
@@ -56,7 +77,8 @@
   .aurora.away {
     opacity: 0.35;
   }
-  .aurora.away .field {
+  .aurora.away .field,
+  .aurora.resting .field {
     animation-play-state: paused;
   }
 

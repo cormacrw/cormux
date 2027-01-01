@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { animate } from 'motion'
   import { countFormatter } from './format'
+  import { animateSpring } from './spring'
 
   type Props = {
     to: number
@@ -85,8 +85,7 @@
     let stopFn: (() => void) | undefined
 
     const startTimeout = setTimeout(() => {
-      const controls = animate(startValue, endValue, {
-        type: 'spring',
+      const controls = animateSpring(startValue, endValue, {
         damping,
         stiffness,
         onUpdate: (latest: number) => {

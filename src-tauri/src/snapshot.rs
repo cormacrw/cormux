@@ -213,6 +213,9 @@ pub async fn get_snapshot(state: State<'_, AppState>) -> Result<Snapshot> {
 
 /// The snapshot as it stands now, for the webview and for a paired phone alike.
 pub async fn build(state: &AppState) -> Result<Snapshot> {
+    // Read before the state, so a snapshot at version N holds every change events up to N
+    // announced: the webview skips refetching for an event a snapshot already covers.
+    let version = state.out.version();
     let (settings, persisted) = state
         .store
         .blocking(|store| Ok((Settings::read(store)?, persisted(store)?)))
@@ -243,7 +246,7 @@ pub async fn build(state: &AppState) -> Result<Snapshot> {
 
     let remote = state.remote.status(&settings);
     Ok(Snapshot {
-        version: state.out.version(),
+        version,
         settings,
         persisted,
         workspaces,

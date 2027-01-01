@@ -62,6 +62,7 @@ export default ts.config(
   {
     ignores: [
       'dist/**',
+      'dist-e2e/**',
       'src-tauri/**',
       'src/lib/ipc/bindings.ts',
       // mermaid and KaTeX, copied in by scripts/vendor-ios-web-blocks.mjs.

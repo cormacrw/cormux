@@ -12,7 +12,7 @@
   import { bindNativeMenu } from '$lib/components/shell/menu'
   import { handleGlobalKeydown } from '$lib/components/shell/global-shortcuts'
   import { installOverlayFailsafe } from '$lib/overlay-failsafe'
-  import { listenForStateChanges, refreshSnapshot } from '$lib/core/sync'
+  import { startSync, stopSync } from '$lib/core/sync'
   import { nav, navigate } from '$lib/core/nav.svelte'
   import {
     NEW_THREAD,
@@ -52,48 +52,52 @@
       else stops.push(stop)
     }
 
+    const win = getCurrentWindow()
+    // Independent of each other and of the snapshot, so they register together, at once.
+    for (const binding of [
+      bindNativeMenu(),
+      bindFeedbackEvents(),
+      installSupervision(win),
+      installPrRefresh(win),
+    ]) {
+      binding.then(keep, (error: unknown) =>
+        console.warn('Could not bind a listener', error),
+      )
+    }
+
     void (async () => {
       try {
-        await refreshSnapshot()
+        await startSync().ready
       } catch (error) {
         console.warn('snapshot unavailable, using empty stores', error)
       }
       // The window starts hidden (tauri.conf.json) and appears once the first
-      // snapshot has painted in the app's own fonts, so it never shows half-drawn
-      // or swaps typefaces as it opens. The core shows it anyway after a few
-      // seconds, should this never run.
+      // snapshot is in the DOM in the app's own fonts, so it never shows half-drawn
+      // or swaps typefaces as it opens. Not on an animation frame: a hidden window
+      // draws none, so one never came and the core's fallback showed the window
+      // four seconds late. The core still shows it after a few seconds, should
+      // this never run.
       void Promise.race([
         tick().then(() => document.fonts.ready),
         new Promise((resolve) => window.setTimeout(resolve, FONT_WAIT_MS)),
-      ]).then(() =>
-        requestAnimationFrame(() =>
-          requestAnimationFrame(() => {
-            const win = getCurrentWindow()
-            void win
-              .show()
-              .then(() => win.setFocus())
-              .catch(() => {})
-          }),
-        ),
-      )
+      ]).then(() => {
+        void win
+          .show()
+          .then(() => win.setFocus())
+          .catch(() => {})
+      })
 
       // Off the first screen, fetched once the main thread has nothing better to do.
       // WebKit has no requestIdleCallback, so a timer stands in there.
       const idle = window.requestIdleCallback?.bind(window)
       if (idle) idle(preloadLazyViews, { timeout: 3000 })
       else window.setTimeout(preloadLazyViews, 1000)
-
-      const win = getCurrentWindow()
-      keep(await bindNativeMenu())
-      keep(await bindFeedbackEvents())
-      keep(await installSupervision(win))
-      keep(await installPrRefresh(win))
-      keep(await listenForStateChanges())
     })()
 
     return () => {
       disposed = true
       for (const stop of stops) stop()
+      stopSync()
     }
   })
 
@@ -138,8 +142,10 @@
     )
   })
 
+  // Derived, so a workspace changing elsewhere doesn't resend the same title over IPC.
+  const title = $derived(windowTitle(nav.route, routeLookups, appName))
+
   $effect(() => {
-    const title = windowTitle(nav.route, routeLookups, appName)
     void getCurrentWindow()
       .setTitle(title)
       .catch(() => {
