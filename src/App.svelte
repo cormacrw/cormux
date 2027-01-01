@@ -72,22 +72,20 @@
         console.warn('snapshot unavailable, using empty stores', error)
       }
       // The window starts hidden (tauri.conf.json) and appears once the first
-      // snapshot has painted in the app's own fonts, so it never shows half-drawn
-      // or swaps typefaces as it opens. The core shows it anyway after a few
-      // seconds, should this never run.
+      // snapshot is in the DOM in the app's own fonts, so it never shows half-drawn
+      // or swaps typefaces as it opens. Not on an animation frame: a hidden window
+      // draws none, so one never came and the core's fallback showed the window
+      // four seconds late. The core still shows it after a few seconds, should
+      // this never run.
       void Promise.race([
         tick().then(() => document.fonts.ready),
         new Promise((resolve) => window.setTimeout(resolve, FONT_WAIT_MS)),
-      ]).then(() =>
-        requestAnimationFrame(() =>
-          requestAnimationFrame(() => {
-            void win
-              .show()
-              .then(() => win.setFocus())
-              .catch(() => {})
-          }),
-        ),
-      )
+      ]).then(() => {
+        void win
+          .show()
+          .then(() => win.setFocus())
+          .catch(() => {})
+      })
 
       // Off the first screen, fetched once the main thread has nothing better to do.
       // WebKit has no requestIdleCallback, so a timer stands in there.
