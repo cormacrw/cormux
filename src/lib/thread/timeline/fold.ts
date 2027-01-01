@@ -237,8 +237,13 @@ function foldMessage(
     'text' in last &&
     last.kind === kind
   ) {
-    last.text += text
-    last.seq = seq
+    // A new object rather than an edit: the builder hands this row out and resumes from a copy
+    // of this fold, so nothing it has already handed out may change under it.
+    state.items[state.items.length - 1] = {
+      ...last,
+      text: last.text + text,
+      seq,
+    }
   } else {
     const id = `${kind}-${seq}`
     state.items.push({ kind, id, text, seq, atMs })

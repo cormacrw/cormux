@@ -121,6 +121,32 @@ describe('TimelineBuilder', () => {
     }
   })
 
+  it('remembers sub-threads reporting in a turn that has ended', () => {
+    // The reports started a turn after the plan, so a plan sent after it ends is a new one.
+    const events: TranscriptEvent[] = [
+      user('go'),
+      plan('pending'),
+      {
+        type: 'threadReports',
+        role: 'user',
+        text: 'reports',
+        reports: [],
+      } as TranscriptEvent,
+      end,
+      plan('completed'),
+    ]
+    const entries = events.map((event, index) => ({
+      seq: index + 1,
+      atMs: index + 1,
+      event,
+    }))
+    const builder = new TimelineBuilder()
+    for (let count = 1; count <= entries.length; count += 1) {
+      const next: FoldInput = { events: entries.slice(0, count), approvals: [] }
+      expect(builder.build(next)).toEqual(foldTimeline(next))
+    }
+  })
+
   it('rebuilds when an approval changes', () => {
     const permission = {
       type: 'permission',
