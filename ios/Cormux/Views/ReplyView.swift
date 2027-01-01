@@ -235,15 +235,7 @@ struct MediaView: View {
 
     /// Decoded off the main actor, and no larger than a phone can show.
     nonisolated private static func decode(_ data: Data) async -> UIImage? {
-        let options: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: 2400,
-        ]
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
-        else { return UIImage(data: data) }
-        return UIImage(cgImage: image)
+        await ImageDecoding.fitting(data, maxPixelSize: 2400)
     }
 }
 

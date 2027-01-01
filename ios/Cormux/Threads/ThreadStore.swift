@@ -66,6 +66,7 @@ final class ThreadStore {
 
     func reset() {
         events = []
+        pending = []
         folded = nil
         items = []
         currentTool = nil
@@ -252,17 +253,32 @@ actor MediaResolver {
         var preview: Data?
     }
 
-    private var resolved: [String: Task<Resolved?, Never>] = [:]
-    private var images: [String: Task<Data?, Never>] = [:]
+    /// How much image data is kept for images off screen, and how many resolutions.
+    static let imageCostLimit = 32 << 20
+    static let resolvedCountLimit = 500
+
+    /// Reads under way, so two views asking at once share one.
+    private var resolving: [String: Task<Resolved?, Never>] = [:]
+    private var fetching: [String: Task<Data?, Never>] = [:]
+    /// What came back, least recently used let go first.
+    private let resolved = CostCache<String, Resolved>(countLimit: MediaResolver.resolvedCountLimit, costLimit: .max)
+    private let images = CostCache<String, Data>(countLimit: 300, costLimit: MediaResolver.imageCostLimit)
+
+    /// What's held, for tests.
+    var heldImageBytes: Int { images.totalCost }
+    var heldResolutions: Int { resolved.count }
 
     func clear() {
-        resolved = [:]
-        images = [:]
+        resolving = [:]
+        fetching = [:]
+        resolved.removeAll()
+        images.removeAll()
     }
 
     func resolve(source: String, workdir: String?, api: RunnerAPI) async -> Resolved? {
         let key = "\(api.endpoint.host)\u{0}\(workdir ?? "")\u{0}\(source)"
-        if let task = resolved[key] { return await task.value }
+        if let known = resolved.value(for: key) { return known }
+        if let task = resolving[key] { return await task.value }
         let task = Task<Resolved?, Never> {
             guard let media = try? await api.resolveMedia(source: source, workdir: workdir),
                   media.url.hasPrefix("/v1/media/")
@@ -272,35 +288,35 @@ actor MediaResolver {
                 preview: media.previewUrl.flatMap(Self.dataURL)
             )
         }
-        resolved[key] = task
+        resolving[key] = task
         let value = await task.value
+        resolving[key] = nil
         // Not showable yet isn't never: it's asked again next time.
-        if value == nil { resolved[key] = nil }
+        if let value { resolved.set(value, for: key) }
         return value
     }
 
     func imageData(_ media: Resolved, api: RunnerAPI) async -> Data? {
         if let preview = media.preview { return preview }
-        let key = "\(api.endpoint.host)\u{0}\(media.path)"
-        if let task = images[key] { return await task.value }
-        let task = Task<Data?, Never> { try? await api.mediaData(path: media.path) }
-        images[key] = task
-        let value = await task.value
-        if value == nil { images[key] = nil }
-        return value
+        return await fetch(path: media.path, api: api)
     }
 
     /// The bytes of a file the runner names directly, such as a repo's thumbnail, fetched once
     /// per runner. A thumbnail's name changes with every pick, so a kept copy is never stale.
     func fileData(name: String, api: RunnerAPI) async -> Data? {
         guard !name.isEmpty, !name.hasPrefix("."), !name.contains("/") else { return nil }
-        let path = "/v1/media/\(RunnerAPI.segment(name))"
+        return await fetch(path: "/v1/media/\(RunnerAPI.segment(name))", api: api)
+    }
+
+    private func fetch(path: String, api: RunnerAPI) async -> Data? {
         let key = "\(api.endpoint.host)\u{0}\(path)"
-        if let task = images[key] { return await task.value }
+        if let known = images.value(for: key) { return known }
+        if let task = fetching[key] { return await task.value }
         let task = Task<Data?, Never> { try? await api.mediaData(path: path) }
-        images[key] = task
+        fetching[key] = task
         let value = await task.value
-        if value == nil { images[key] = nil }
+        fetching[key] = nil
+        if let value { images.set(value, for: key, cost: value.count) }
         return value
     }
 

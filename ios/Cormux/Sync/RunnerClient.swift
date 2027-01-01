@@ -71,6 +71,10 @@ final class RunnerClient {
     @ObservationIgnored private var socket: RunnerSocket?
     @ObservationIgnored private var stores: [String: ThreadStore] = [:]
     @ObservationIgnored private var watchers: [String: Int] = [:]
+    /// Threads no screen shows, least recently closed first. Only the last few keep their
+    /// history in memory; the rest read it again when opened.
+    @ObservationIgnored private var closed: [String] = []
+    static let closedStoresKept = 6
     @ObservationIgnored private var pathMonitor: NWPathMonitor?
     @ObservationIgnored private var lastPath: String?
     @ObservationIgnored let media = MediaResolver()
@@ -390,10 +394,28 @@ final class RunnerClient {
         if deleting.contains(where: { !live.contains($0) }) {
             deleting = deleting.filter { live.contains($0) }
         }
+        // A thread that's gone takes its history with it, unless a screen still shows it.
+        for threadId in stores.keys where !live.contains(threadId) && watchers[threadId] == nil {
+            stores[threadId] = nil
+        }
+        closed.removeAll { stores[$0] == nil }
         for (threadId, store) in stores {
             store.approvalsChanged(model.approvalsByThread[threadId] ?? [])
         }
     }
+
+    /// Lets go of the history of threads closed longest ago. The store itself is kept, empty,
+    /// since a screen on the navigation stack may still hold it, and reads the thread again
+    /// when it next opens.
+    private func trimClosedStores() {
+        while closed.count > Self.closedStoresKept {
+            let threadId = closed.removeFirst()
+            if watchers[threadId] == nil { stores[threadId]?.reset() }
+        }
+    }
+
+    /// How many threads' histories are held, for tests.
+    var heldHistories: Int { stores.values.filter { !$0.events.isEmpty }.count }
 
     // MARK: Threads
 
@@ -409,6 +431,7 @@ final class RunnerClient {
     /// Follows a thread on the WebSocket until `unwatch`. Subscribing comes before any read of
     /// its events, so nothing falls between the two.
     func watch(_ threadId: String) {
+        closed.removeAll { $0 == threadId }
         watchers[threadId, default: 0] += 1
         if watchers[threadId] == 1 { socket?.subscribe(threadId: threadId) }
     }
@@ -418,6 +441,8 @@ final class RunnerClient {
         if count <= 1 {
             watchers[threadId] = nil
             socket?.unsubscribe(threadId: threadId)
+            closed.append(threadId)
+            trimClosedStores()
         } else {
             watchers[threadId] = count - 1
         }
