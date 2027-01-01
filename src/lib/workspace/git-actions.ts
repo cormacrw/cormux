@@ -19,10 +19,6 @@ export function pullWorkspace(workspaceId: string) {
   return runGit(() => commands.pullWorkspace(workspaceId))
 }
 
-export function abortWorkspaceGit(workspaceId: string) {
-  return runGit(() => commands.abortWorkspaceGit(workspaceId))
-}
-
 export async function switchWorkspaceBranch(
   workspaceId: string,
   branch: string,

@@ -1,5 +1,4 @@
-//! Git state per workspace: how far it is behind its base, any conflict a pull stopped on, and
-//! every way its branch moves.
+//! Git state per workspace: how far it is behind its base, and every way its branch moves.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -13,7 +12,7 @@ use tokio::task::JoinSet;
 
 use crate::error::{Error, Result};
 use crate::feedback::{ToastPart, ToastTone};
-use crate::git::{Git, GitConflictState};
+use crate::git::Git;
 use crate::repos::{BranchHold, BranchHolds};
 use crate::state::AppState;
 use crate::store::types::RepoRecord;
@@ -26,7 +25,6 @@ const BRANCH_WATCH_INTERVAL: Duration = Duration::from_secs(3);
 #[derive(Debug, Clone, Default)]
 struct Stats {
     behind: u32,
-    conflict: Option<GitConflictState>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -34,7 +32,6 @@ struct Stats {
 pub struct WorkspaceGitRuntime {
     pub workspace_id: String,
     pub behind: u32,
-    pub conflict: Option<GitConflictState>,
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -98,7 +95,7 @@ impl WorkspaceGit {
     }
 
     /// Waits for the lock: a `try_read` here gave an empty map whenever a count was being
-    /// written, so a snapshot taken mid-pull showed every workspace level and conflict-free.
+    /// written, so a snapshot taken mid-pull showed every workspace level.
     pub async fn snapshot(&self, workspace_ids: &[String]) -> Vec<WorkspaceGitRuntime> {
         let stats = self.stats.read().await;
         workspace_ids
@@ -108,7 +105,6 @@ impl WorkspaceGit {
                 WorkspaceGitRuntime {
                     workspace_id: id.clone(),
                     behind: git.behind,
-                    conflict: git.conflict,
                 }
             })
             .collect()
@@ -117,15 +113,6 @@ impl WorkspaceGit {
     pub async fn forget(&self, workspace_id: &str) {
         self.stats.write().await.remove(workspace_id);
         crate::sync::lock(&self.moves).remove(workspace_id);
-    }
-
-    async fn get(&self, workspace_id: &str) -> Stats {
-        self.stats
-            .read()
-            .await
-            .get(workspace_id)
-            .cloned()
-            .unwrap_or_default()
     }
 
     async fn patch(&self, workspace_id: &str, patch: impl FnOnce(&mut Stats)) {
@@ -299,7 +286,6 @@ pub async fn add_worktree(state: &AppState, workspace: &WorkspaceRecord) -> Resu
 pub async fn refresh_stats(state: &AppState, workspace: &WorkspaceRecord) {
     let worktree = workspace.worktree();
     let behind = state.git.behind_count(&worktree, &workspace.base).await;
-    let conflict = state.git.merge_conflict(&worktree).await;
     state
         .workspace_git
         .patch(&workspace.id, |stats| {
@@ -308,36 +294,8 @@ pub async fn refresh_stats(state: &AppState, workspace: &WorkspaceRecord) {
                 Ok(behind) => stats.behind = behind,
                 Err(error) => log::warn!("behind count for {}: {error}", workspace.id),
             }
-            match conflict {
-                Ok(conflict) => stats.conflict = conflict,
-                Err(error) => log::warn!("merge conflict for {}: {error}", workspace.id),
-            }
         })
         .await;
-}
-
-/// Git owns whether a merge is stopped on conflicts: one finished or aborted outside Cormux
-/// clears, and one still stopped after a restart shows again.
-async fn sync_conflict(state: &AppState, workspace: &WorkspaceRecord) {
-    let worktree = workspace.worktree();
-    let known = state.workspace_git.get(&workspace.id).await.conflict;
-    if known.is_none() && !crate::git::merging(&worktree) {
-        return;
-    }
-    let conflict = match state.git.merge_conflict(&worktree).await {
-        Ok(conflict) => conflict,
-        Err(error) => {
-            log::warn!("merge conflict for {}: {error}", workspace.id);
-            return;
-        }
-    };
-    if conflict != known {
-        state
-            .workspace_git
-            .patch(&workspace.id, |stats| stats.conflict = conflict)
-            .await;
-        state.out.repo_git_moved();
-    }
 }
 
 /// The PR on record was the old branch's, so it is cleared. The switch shows in the thread and
@@ -539,7 +497,6 @@ async fn adopt_outside_checkouts(state: &AppState) {
         if !worktree.exists() {
             continue;
         }
-        sync_conflict(state, &workspace).await;
         let branch = match crate::git::checked_out_branch(&worktree) {
             Some(branch) => branch,
             None => match state.git.current_branch(&worktree).await {
@@ -569,7 +526,7 @@ async fn adopt_outside_checkouts(state: &AppState) {
     }
 }
 
-/// Merges the latest base in. A conflict is kept for the header to resolve or abort.
+/// Merges the latest base in. A conflict backs the merge out and fails with its paths.
 pub async fn pull(state: &AppState, workspace_id: &str) -> Result<()> {
     let workspace = state.workspaces.get(workspace_id).await?;
     let (base, branch) = (workspace.base.clone(), workspace.branch.clone());
@@ -580,22 +537,7 @@ pub async fn pull(state: &AppState, workspace_id: &str) -> Result<()> {
     if behind == 0 {
         return Err(Error::Git(format!("already up to date with {base}")));
     }
-    match state.git.merge_base(&worktree, &base).await {
-        Ok(()) => {}
-        Err(Error::GitConflict { paths }) => {
-            state
-                .workspace_git
-                .patch(workspace_id, |stats| {
-                    stats.conflict = Some(GitConflictState { paths });
-                })
-                .await;
-            state.out.repo_git_moved();
-            return Err(Error::Git(
-                "merge stopped with conflicts — resolve or abort from the workspace header".into(),
-            ));
-        }
-        Err(error) => return Err(error),
-    }
+    state.git.merge_base(&worktree, &base).await?;
 
     refresh(state, &workspace).await;
     record_in_own_thread(
@@ -620,13 +562,6 @@ pub async fn pull(state: &AppState, workspace_id: &str) -> Result<()> {
             ToastPart::code(&base),
         ],
     );
-    Ok(())
-}
-
-pub async fn abort_conflict(state: &AppState, workspace_id: &str) -> Result<()> {
-    let workspace = state.workspaces.get(workspace_id).await?;
-    state.git.abort_merge(&workspace.worktree()).await?;
-    refresh(state, &workspace).await;
     Ok(())
 }
 
@@ -706,15 +641,6 @@ pub mod commands {
 
     #[tauri::command]
     #[specta::specta]
-    pub async fn abort_workspace_git(
-        workspace_id: String,
-        state: State<'_, AppState>,
-    ) -> Result<()> {
-        super::abort_conflict(&state, &workspace_id).await
-    }
-
-    #[tauri::command]
-    #[specta::specta]
     pub async fn create_workspace_branch(
         input: CreateWorkspaceBranchInput,
         state: State<'_, AppState>,
@@ -785,59 +711,30 @@ mod tests {
         (state, repo)
     }
 
-    /// `main` and `feat/a` each change `f.txt`, and `feat/a` merges `main`, stopping on it.
-    fn stop_a_merge_on_a_conflict(repo: &Path) {
-        git(repo, &["switch", "-q", "main"]);
-        std::fs::write(repo.join("f.txt"), "main\n").unwrap();
-        git(repo, &["commit", "-q", "-am", "main"]);
-        git(repo, &["switch", "-q", "feat/a"]);
-        std::fs::write(repo.join("f.txt"), "feat\n").unwrap();
-        git(repo, &["commit", "-q", "-am", "feat"]);
-        merge_main_into_a_conflict(repo);
-    }
-
-    fn merge_main_into_a_conflict(repo: &Path) {
-        let merge = std::process::Command::new("git")
-            .args(["-c", "user.name=t", "-c", "user.email=t@t", "merge", "main"])
-            .current_dir(repo)
-            .output()
-            .unwrap();
-        assert!(!merge.status.success(), "{merge:?}");
-    }
-
-    async fn conflict(state: &AppState) -> Option<GitConflictState> {
-        state.workspace_git.snapshot(&["w".to_string()]).await[0]
-            .conflict
-            .clone()
-    }
-
-    /// Bug: a merge's conflict lived only in memory, so its banner stayed after the merge was
-    /// finished or aborted outside Cormux, Abort then failed with "There is no merge to abort",
-    /// and a restart forgot a merge still stopped. Git is asked now.
+    /// A pull that conflicts backs its merge out: the worktree is never left mid-merge with
+    /// nothing in the app saying so.
     #[tokio::test]
-    async fn a_merge_conflict_is_whatever_git_says_it_is() {
+    async fn a_conflicting_pull_backs_its_merge_out() {
         let dir = tempfile::tempdir().unwrap();
         let (state, repo) = workspace_in_a_repo(dir.path()).await;
-        stop_a_merge_on_a_conflict(&repo);
+        git(&repo, &["switch", "-q", "main"]);
+        std::fs::write(repo.join("f.txt"), "main\n").unwrap();
+        git(&repo, &["commit", "-q", "-am", "main"]);
+        git(&repo, &["switch", "-q", "feat/a"]);
+        std::fs::write(repo.join("f.txt"), "feat\n").unwrap();
+        git(&repo, &["commit", "-q", "-am", "feat"]);
 
-        // Stopped before this state ever pulled, as after a restart.
-        adopt_outside_checkouts(&state).await;
-        let stopped = Some(GitConflictState {
-            paths: vec!["f.txt".into()],
-        });
-        assert_eq!(conflict(&state).await, stopped);
+        let error = pull(&state, "w").await.unwrap_err();
 
-        git(&repo, &["merge", "--abort"]);
-        abort_conflict(&state, "w").await.unwrap();
-        assert_eq!(conflict(&state).await, None);
-
-        merge_main_into_a_conflict(&repo);
-        adopt_outside_checkouts(&state).await;
-        assert_eq!(conflict(&state).await, stopped);
-        std::fs::write(repo.join("f.txt"), "both\n").unwrap();
-        git(&repo, &["commit", "-q", "-am", "resolved"]);
-        adopt_outside_checkouts(&state).await;
-        assert_eq!(conflict(&state).await, None);
+        assert!(
+            matches!(&error, Error::GitConflict { paths } if paths == &["f.txt"]),
+            "{error:?}"
+        );
+        assert!(!repo.join(".git/MERGE_HEAD").exists());
+        assert_eq!(
+            std::fs::read_to_string(repo.join("f.txt")).unwrap(),
+            "feat\n"
+        );
     }
 
     /// Bug: the branch watcher took a branch a stack operation checked out for a moment as one

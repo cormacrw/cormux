@@ -383,14 +383,6 @@ async pullWorkspace(workspaceId: string) : Promise<Result<null, Error>> {
     else return { status: "error", error: e  as any };
 }
 },
-async abortWorkspaceGit(workspaceId: string) : Promise<Result<null, Error>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("abort_workspace_git", { workspaceId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
 async createWorkspaceBranch(input: CreateWorkspaceBranchInput) : Promise<Result<null, Error>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("create_workspace_branch", { input }) };
@@ -933,10 +925,6 @@ export type FileStatus = "added" | "modified" | "deleted" | "renamed"
  * Why a timer or watch went off: its time came, its check passed, or it ran out of time.
  */
 export type Fired = "due" | "met" | "expired"
-/**
- * A merge stopped on these paths, waiting for the user to resolve or abort it.
- */
-export type GitConflictState = { paths: string[] }
 /**
  * What the host records about a thread's engine, as opposed to what the engine said: its turn
  * ending or the engine exiting, a permission card it asked for, the thread's running usage, and
@@ -1759,7 +1747,7 @@ export type WorkspaceAppStatus = "stopped" | "starting" | "running" | "crashed"
  * A workspace whose branch can't move now, and why, for the snapshot.
  */
 export type WorkspaceBranchLock = { workspaceId: string; reason: string }
-export type WorkspaceGitRuntime = { workspaceId: string; behind: number; conflict: GitConflictState | null }
+export type WorkspaceGitRuntime = { workspaceId: string; behind: number }
 /**
  * What a workspace is for. Stored as `lead`; older builds also had `review` workspaces, which
  * migration 20270101053054_no_code_review turned into Lead ones.
