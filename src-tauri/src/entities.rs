@@ -37,7 +37,8 @@ impl Store {
     /// Attaches `url` to the thread, or renames it if it's already attached.
     pub fn attach_entity(&self, thread_id: &str, name: &str, url: &str) -> Result<EntityRow> {
         self.with_conn(|conn| {
-            Ok(conn.query_row(
+            crate::store::insert_returning(
+                conn,
                 &format!(
                     "INSERT INTO thread_entities (thread_id, name, url) VALUES (?1, ?2, ?3)
                      ON CONFLICT(thread_id, url) DO UPDATE SET name = excluded.name
@@ -45,7 +46,7 @@ impl Store {
                 ),
                 rusqlite::params![thread_id, name, url],
                 row_to_entity,
-            )?)
+            )
         })
     }
 }

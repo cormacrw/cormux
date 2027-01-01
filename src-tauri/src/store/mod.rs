@@ -14,6 +14,9 @@ pub use migrate::RustMigration;
 use types::{RepoRecord, ThreadPicks, ThreadRow, WorkspaceRow};
 
 const STATEMENT_CACHE: usize = 64;
+const BUSY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+/// Bytes the WAL is truncated to after a checkpoint resets it: a few autocheckpoints' worth.
+const WAL_SIZE_LIMIT: i64 = 16 * 1024 * 1024;
 
 #[derive(Clone)]
 pub struct Store {
@@ -29,7 +32,10 @@ impl Store {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let conn = configure(Connection::open(path)?, rust)?;
+        let (conn, applied) = configure(Connection::open(path)?, rust)?;
+        if applied > 0 {
+            check_foreign_keys_aside(path);
+        }
         // After the migrations, which it mustn't race.
         let reader = Connection::open(path)?;
         tune(&reader)?;
@@ -43,7 +49,7 @@ impl Store {
     #[cfg(test)]
     pub fn in_memory() -> Result<Self> {
         Ok(Self {
-            conn: Arc::new(Mutex::new(configure(Connection::open_in_memory()?, &[])?)),
+            conn: Arc::new(Mutex::new(configure(Connection::open_in_memory()?, &[])?.0)),
             reader: None,
         })
     }
@@ -56,10 +62,11 @@ impl Store {
         f(&conn)
     }
 
-    /// Runs one statement that writes, for the callers that don't need the changed count.
+    /// Runs one statement that writes, for the callers that don't need the changed count. Each
+    /// caller's SQL is a constant, so the prepared statement is kept for next time.
     pub(crate) fn execute(&self, sql: &str, params: impl rusqlite::Params) -> Result<()> {
         self.with_conn(|conn| {
-            conn.execute(sql, params)?;
+            conn.prepare_cached(sql)?.execute(params)?;
             Ok(())
         })
     }
@@ -410,17 +417,47 @@ fn write_thread(conn: &Connection, thread: &ThreadRow) -> Result<()> {
     Ok(())
 }
 
-fn configure(conn: Connection, rust: &[RustMigration]) -> Result<Connection> {
+/// The connection, migrated, and how many migrations that took.
+fn configure(conn: Connection, rust: &[RustMigration]) -> Result<(Connection, usize)> {
     conn.pragma_update(None, "foreign_keys", true)?;
     conn.pragma_update(None, "journal_mode", "WAL")?;
     tune(&conn)?;
-    migrate::run(&conn, rust)?;
-    Ok(conn)
+    let applied = migrate::run(&conn, rust)?;
+    Ok((conn, applied))
+}
+
+/// The foreign-key check after a migration reads every table (a third of a second on a large
+/// database with a cold cache), and the store opens on the main thread at launch, so it runs on
+/// its own thread and connection. It only logs.
+fn check_foreign_keys_aside(path: &Path) {
+    let path = path.to_path_buf();
+    let spawned = std::thread::Builder::new()
+        .name("cormux-fk-check".into())
+        .spawn(move || {
+            let checked = Connection::open_with_flags(
+                &path,
+                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
+                    | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+            )
+            .map_err(Error::from)
+            .and_then(|conn| migrate::check_foreign_keys(&conn));
+            if let Err(error) = checked {
+                log::warn!("checking foreign keys after migrating: {error}");
+            }
+        });
+    if let Err(error) = spawned {
+        log::warn!("starting the foreign key check: {error}");
+    }
 }
 
 /// Trades a power cut losing the newest commits (never corruption, under WAL) for no sync per
-/// commit, and keeps pages and temp tables in memory.
+/// commit, and keeps pages and temp tables in memory. A connection that finds the database
+/// locked (the other one checkpointing, another process reading) waits for it rather than
+/// failing. The WAL is cut back to `WAL_SIZE_LIMIT` once a checkpoint empties it; without a
+/// limit it keeps whatever size it last grew to (79 MB was seen).
 fn tune(conn: &Connection) -> Result<()> {
+    conn.busy_timeout(BUSY_TIMEOUT)?;
+    conn.pragma_update(None, "journal_size_limit", WAL_SIZE_LIMIT)?;
     conn.pragma_update(None, "synchronous", "NORMAL")?;
     conn.pragma_update(None, "cache_size", -16_000)?;
     conn.pragma_update(None, "mmap_size", 256_i64 * 1024 * 1024)?;
@@ -594,6 +631,26 @@ pub(crate) fn query_one<T>(
     Ok(conn.prepare_cached(sql)?.query_row(params, f).optional()?)
 }
 
+/// The one row an `INSERT … RETURNING` hands back. The statement is stepped to its end rather
+/// than reset after the row (as `query_row` does): SQLite only runs the WAL's autocheckpoint
+/// from a step that finishes, so a write read with `query_row` never checkpoints, and the WAL
+/// grows without bound under a stream of them.
+pub(crate) fn insert_returning<T>(
+    conn: &Connection,
+    sql: &str,
+    params: impl rusqlite::Params,
+    f: impl FnOnce(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
+) -> Result<T> {
+    let mut stmt = conn.prepare_cached(sql)?;
+    let mut rows = stmt.query(params)?;
+    let value = match rows.next()? {
+        Some(row) => f(row)?,
+        None => return Err(rusqlite::Error::QueryReturnedNoRows.into()),
+    };
+    while rows.next()?.is_some() {}
+    Ok(value)
+}
+
 pub(crate) fn settings_in(conn: &Connection) -> Result<Vec<(String, String)>> {
     query_all(conn, "SELECT key, value FROM settings", |row| {
         Ok((row.get(0)?, row.get(1)?))
@@ -637,6 +694,52 @@ mod tests {
         assert_eq!(store.get_setting("k").unwrap().as_deref(), Some("v"));
         let refused = store.with_read(|conn| Ok(conn.execute("DELETE FROM settings", [])?));
         assert!(refused.is_err(), "the reader is read-only");
+    }
+
+    /// `CORMUX_BENCH_DB=/path/to/a/copy.db cargo test --release --lib open_timing -- --ignored
+    /// --nocapture`: what opening an up-to-date database costs at launch, and what the
+    /// foreign-key check it used to run every time costs.
+    #[test]
+    #[ignore = "benchmark; prints timings"]
+    fn open_timing() {
+        use std::time::Instant;
+        let Ok(source) = std::env::var("CORMUX_BENCH_DB") else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cormux.db");
+        std::fs::copy(source, &path).unwrap();
+        let rust = crate::state::RUST_MIGRATIONS;
+        drop(Store::open(&path, rust).unwrap());
+        let start = Instant::now();
+        let store = Store::open(&path, rust).unwrap();
+        eprintln!("open, nothing to migrate: {:?}", start.elapsed());
+        let start = Instant::now();
+        store.with_conn(migrate::check_foreign_keys).unwrap();
+        eprintln!("foreign key check: {:?}", start.elapsed());
+    }
+
+    /// `cargo test --release --lib execute_timing -- --ignored --nocapture`: one `execute`,
+    /// the statement most of the store's writes go through.
+    #[test]
+    #[ignore = "benchmark; prints timings"]
+    fn execute_timing() {
+        use std::time::Instant;
+        let store = Store::in_memory().unwrap();
+        store.seed_workspace("w1", WorkspaceLifecycle::Idle);
+        store.seed_thread("t1", "w1", ThreadStatus::Idle);
+        const N: u32 = 20_000;
+        let start = Instant::now();
+        for i in 0..N {
+            store
+                .set_thread_usage("t1", u64::from(i), 1000, Some(0.5))
+                .unwrap();
+        }
+        let took = start.elapsed();
+        eprintln!(
+            "{N} executes: {took:?} ({:.2} us each)",
+            took.as_secs_f64() * 1e6 / f64::from(N)
+        );
     }
 
     #[test]

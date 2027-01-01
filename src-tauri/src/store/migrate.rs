@@ -159,7 +159,8 @@ fn create_ledger(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
-pub fn run(conn: &Connection, rust: &[RustMigration]) -> Result<()> {
+/// Applies every migration this database hasn't had, returning how many it applied.
+pub fn run(conn: &Connection, rust: &[RustMigration]) -> Result<usize> {
     create_ledger(conn)?;
 
     // Table rebuilds (007) drop a parent table, which would cascade-delete its children while
@@ -170,7 +171,8 @@ pub fn run(conn: &Connection, rust: &[RustMigration]) -> Result<()> {
     result
 }
 
-fn apply_pending(conn: &Connection, rust: &[RustMigration]) -> Result<()> {
+fn apply_pending(conn: &Connection, rust: &[RustMigration]) -> Result<usize> {
+    let mut applied = 0;
     for (version, name, step) in ordered(rust) {
         let recorded: Option<String> = conn
             .query_row(
@@ -200,8 +202,14 @@ fn apply_pending(conn: &Connection, rust: &[RustMigration]) -> Result<()> {
         }
         conn.execute_batch("COMMIT;")?;
         log::info!("applied migration {name}");
+        applied += 1;
     }
+    Ok(applied)
+}
 
+/// Logs how many rows fail their foreign keys, which only a migration (run with them off) can
+/// leave behind. It reads every table, so it's for after one ran, not every launch.
+pub fn check_foreign_keys(conn: &Connection) -> Result<()> {
     let broken: i64 =
         conn.query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| {
             row.get(0)
@@ -293,6 +301,16 @@ mod tests {
         files.sort();
         let listed: Vec<&str> = MIGRATIONS.iter().map(|m| m.name).collect();
         assert_eq!(listed, files);
+    }
+
+    /// The foreign-key check reads every table, so a launch with nothing to migrate mustn't
+    /// pay for it: the caller only checks when this says something ran.
+    #[test]
+    fn running_again_applies_nothing() {
+        let conn = Connection::open_in_memory().unwrap();
+        assert_eq!(run(&conn, &[]).unwrap(), MIGRATIONS.len());
+        assert_eq!(run(&conn, &[]).unwrap(), 0);
+        check_foreign_keys(&conn).unwrap();
     }
 
     #[test]

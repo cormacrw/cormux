@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::error::Result;
-use crate::store::{Store, query_all, query_rows};
+use crate::store::{Store, insert_returning, query_all, query_rows};
 
 use super::{EXIT, MESSAGE, TOOL, TURN_END};
 
@@ -295,17 +295,15 @@ impl Store {
     /// pick the same number.
     pub fn append_event(&self, thread_id: &str, kind: &str, payload: &str) -> Result<i64> {
         self.with_conn(|conn| {
-            let seq: i64 = conn
-                .prepare_cached(
-                    "INSERT INTO thread_events (thread_id, seq, kind, payload)
-                     SELECT ?1, COALESCE(MAX(seq), 0) + 1, ?2, ?3
-                     FROM thread_events WHERE thread_id = ?1
-                     RETURNING seq",
-                )?
-                .query_row(rusqlite::params![thread_id, kind, payload], |row| {
-                    row.get(0)
-                })?;
-            Ok(seq)
+            insert_returning(
+                conn,
+                "INSERT INTO thread_events (thread_id, seq, kind, payload)
+                 SELECT ?1, COALESCE(MAX(seq), 0) + 1, ?2, ?3
+                 FROM thread_events WHERE thread_id = ?1
+                 RETURNING seq",
+                rusqlite::params![thread_id, kind, payload],
+                |row| row.get(0),
+            )
         })
     }
 }
@@ -475,6 +473,30 @@ mod tests {
     #[should_panic(expected = "not a transcript kind")]
     fn a_kind_that_isnt_a_plain_word_is_refused() {
         super::kind_literal("x' OR '1'='1");
+    }
+
+    /// Bug: the append's `INSERT … RETURNING` was read with `query_row`, which resets the
+    /// statement after its row instead of stepping it to the end. SQLite only runs the WAL's
+    /// autocheckpoint from a step that finishes, so no append ever checkpointed and the WAL grew
+    /// by every page every append wrote (79 MB was seen).
+    #[test]
+    fn appending_lets_the_wal_checkpoint() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cormux.db");
+        let store = Store::open(&path, &[]).unwrap();
+        store.seed_workspace("w1", WorkspaceLifecycle::Idle);
+        store.seed_thread("t1", "w1", ThreadStatus::Idle);
+        let chunk = format!(
+            r#"{{"type":"messageChunk","role":"agent","text":"{}"}}"#,
+            "x".repeat(200)
+        );
+        for _ in 0..3_000 {
+            store.append_event("t1", "message", &chunk).unwrap();
+        }
+        let wal = std::fs::metadata(path.with_extension("db-wal"))
+            .unwrap()
+            .len();
+        assert!(wal < 8 * 1024 * 1024, "the WAL grew to {} KB", wal / 1024);
     }
 
     #[test]
