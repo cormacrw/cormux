@@ -22,6 +22,13 @@ pub fn iso_now() -> String {
     format!("{date}T{time}Z")
 }
 
+/// A Unix-milliseconds time as `YYYY-MM-DDTHH:MM:SS.mmmZ`.
+pub fn iso_at_ms(unix_ms: i64) -> String {
+    let ms = unix_ms.max(0);
+    let (date, time) = utc((ms / 1000) as u64);
+    format!("{date}T{time}.{:03}Z", ms % 1000)
+}
+
 fn utc(unix_secs: u64) -> (String, String) {
     let rem = unix_secs % 86_400;
     let (year, month, day) = civil_from_days((unix_secs / 86_400) as i64);
