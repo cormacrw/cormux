@@ -560,21 +560,39 @@ pub async fn end_turn(state: &AppState, thread_id: &str) {
     ended(state, &end).await;
 }
 
-/// Runs `ended` for each turn the engines report, one at a time, for the life of the app.
+/// Runs `ended` for each turn the engines report, for the life of the app.
 pub fn start_settling(state: &AppState) {
     let state = state.clone();
-    let mut turn_ends = state.engines.turn_ends();
-    tauri::async_runtime::spawn(async move {
-        loop {
-            match turn_ends.recv().await {
-                Ok(end) => ended(&state, &end).await,
-                Err(RecvError::Lagged(missed)) => {
-                    log::warn!("missed {missed} turn ends");
-                }
-                Err(RecvError::Closed) => break,
+    let turn_ends = state.engines.turn_ends();
+    tauri::async_runtime::spawn(settle(state, turn_ends));
+}
+
+/// Each thread's ends are settled one at a time, in the order they came, but apart from every
+/// other thread's: `ended` waits for its thread's operation, and one thread held up (a slow
+/// launch, a teardown) used to hold up every other thread's turn end behind it.
+async fn settle(state: AppState, mut turn_ends: tokio::sync::broadcast::Receiver<TurnEnd>) {
+    let mut queues: HashMap<String, tokio::sync::mpsc::UnboundedSender<TurnEnd>> = HashMap::new();
+    loop {
+        let end = match turn_ends.recv().await {
+            Ok(end) => end,
+            Err(RecvError::Lagged(missed)) => {
+                log::warn!("missed {missed} turn ends");
+                continue;
             }
-        }
-    });
+            Err(RecvError::Closed) => break,
+        };
+        let queue = queues.entry(end.thread_id.clone()).or_insert_with(|| {
+            let (queue, mut ends) = tokio::sync::mpsc::unbounded_channel::<TurnEnd>();
+            let state = state.clone();
+            tokio::spawn(async move {
+                while let Some(end) = ends.recv().await {
+                    ended(&state, &end).await;
+                }
+            });
+            queue
+        });
+        let _ = queue.send(end);
+    }
 }
 
 /// A retired thread (one a workspace outgrew) stays readable but takes nothing.
@@ -1139,6 +1157,48 @@ mod tests {
                 stopped: false,
             }
         );
+    }
+
+    /// Bug: turn ends were settled one at a time across every thread, so one waiting on its
+    /// thread's operation (a slow launch) held up every other thread's.
+    #[tokio::test]
+    async fn one_threads_turn_end_waiting_on_its_operation_holds_up_no_other_thread() {
+        let (state, _engine, _recording) =
+            seeded(ThreadStatus::Running, WorkspaceLifecycle::Running).await;
+        state
+            .store
+            .upsert_thread(&thread("t2", ThreadStatus::Running, None))
+            .unwrap();
+        let (ends, turn_ends) = tokio::sync::broadcast::channel(8);
+        tokio::spawn(settle(state.clone(), turn_ends));
+        let end = |thread_id: &str| TurnEnd {
+            thread_id: thread_id.to_string(),
+            engine: state.engines.current_engine(thread_id),
+            interrupted: false,
+            queued: false,
+        };
+
+        let busy = state.engines.operation(T).await;
+        state.engines.close_turn(T);
+        ends.send(end(T)).unwrap();
+        ends.send(end("t2")).unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            while thread_status(&state, "t2") != "idle" {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("t2's end waited behind t1's operation");
+        assert_eq!(thread_status(&state, T), "running");
+
+        drop(busy);
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            while thread_status(&state, T) != "idle" {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("t1 settles once its operation is done");
     }
 
     #[tokio::test]
