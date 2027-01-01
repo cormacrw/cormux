@@ -1,5 +1,4 @@
-// Indexes built inside $derived are replaced whole, never mutated, so a plain Map is right.
-/* eslint-disable svelte/prefer-svelte-reactivity */
+import { groupBy } from '$lib/group-by'
 import type { EntityRow } from '$lib/ipc/bindings'
 import { reuseRows } from './reuse-rows'
 import { onSnapshot } from '$lib/core/sync'
@@ -10,15 +9,9 @@ const NO_ENTITIES: EntityRow[] = []
 export class EntitiesStore {
   items = $state.raw<EntityRow[]>([])
 
-  private readonly byThread = $derived.by(() => {
-    const map = new Map<string, EntityRow[]>()
-    for (const row of this.items) {
-      const list = map.get(row.threadId)
-      if (list) list.push(row)
-      else map.set(row.threadId, [row])
-    }
-    return map
-  })
+  private readonly byThread = $derived(
+    groupBy(this.items, (row) => row.threadId),
+  )
 
   hydrate(items: EntityRow[]) {
     this.items = reuseRows(this.items, items, (row) => String(row.id))

@@ -33,6 +33,7 @@ mod pr_draft;
 mod process;
 mod process_tree;
 mod provisioning;
+mod quit_guard;
 mod remote;
 mod repos;
 mod review;
@@ -135,6 +136,9 @@ pub fn run() {
             app.set_menu(menu::build(app.handle())?)?;
 
             app.manage(WindowActivity::new());
+            app.manage(quit_guard::QuitGuard::default());
+            #[cfg(target_os = "macos")]
+            quit_guard::install(app.handle());
             app.manage(Subscriptions::new());
             let state = AppState::new(
                 paths::DataDir::for_app(app.path().app_data_dir()?),
@@ -193,12 +197,19 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building Cormux")
         .run(|app, event| match event {
-            RunEvent::ExitRequested { .. } => {
-                let state = app.state::<AppState>();
-                usage_log::session::quit(&state.store);
-                state.engines.kill_all();
-                state.process.stop_all();
+            // `app.exit`, as the menu-bar item's Quit calls it. One from the last window closing
+            // has no code: the window was asked first, and is gone by now.
+            RunEvent::ExitRequested { code, api, .. } => {
+                if code.is_some_and(|code| code != tauri::RESTART_EXIT_CODE)
+                    && quit_guard::holds(app)
+                {
+                    api.prevent_exit();
+                } else {
+                    quit_guard::shutdown(app);
+                }
             }
+            // Cmd+Q and the Dock's Quit end here without an `ExitRequested`.
+            RunEvent::Exit => quit_guard::shutdown(app),
             // A click on the dock icon, which is how the window comes back after closing it
             // with the runner on.
             #[cfg(target_os = "macos")]

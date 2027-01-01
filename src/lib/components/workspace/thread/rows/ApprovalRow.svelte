@@ -4,17 +4,12 @@
     formatThreadTime,
     formatThreadTimeTitle,
   } from '$lib/thread/thread-time'
-  import type { TimelineItem } from '$lib/thread/timeline-types'
   import ApprovalCard from '../ApprovalCard.svelte'
   import QuestionCard from '../QuestionCard.svelte'
-  import type { RowContext } from './context'
+  import type { RowProps } from './context'
   import RowShell from './RowShell.svelte'
 
-  let {
-    item,
-    ctx,
-  }: { item: Extract<TimelineItem, { kind: 'approval' }>; ctx: RowContext } =
-    $props()
+  let { item, ctx }: RowProps<'approval'> = $props()
 
   const Card = $derived(item.questions.length > 0 ? QuestionCard : ApprovalCard)
 </script>

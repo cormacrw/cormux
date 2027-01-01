@@ -1,4 +1,4 @@
-import { readPref, writePref } from '$lib/primitives/local-pref'
+import { numberRecord, readPref, writePref } from '$lib/primitives/local-pref'
 
 const SNOOZE_KEY = 'cormux-sidebar-snoozed'
 
@@ -6,12 +6,7 @@ function readSnoozes(): Record<string, number> {
   try {
     const parsed: unknown = JSON.parse(readPref(SNOOZE_KEY) ?? '{}')
     if (parsed == null || typeof parsed !== 'object') return {}
-    return Object.fromEntries(
-      Object.entries(parsed).filter(
-        (entry): entry is [string, number] =>
-          typeof entry[1] === 'number' && Number.isFinite(entry[1]),
-      ),
-    )
+    return numberRecord(parsed)
   } catch {
     return {}
   }

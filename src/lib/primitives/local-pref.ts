@@ -18,3 +18,13 @@ export function writePref(key: string, value: string | null) {
     // See above: the choice still holds until the app restarts.
   }
 }
+
+/** The finite numbers of a saved `{ id: number }` record; anything else in it is dropped. */
+export function numberRecord(saved: object): Record<string, number> {
+  return Object.fromEntries(
+    Object.entries(saved).filter(
+      (entry): entry is [string, number] =>
+        typeof entry[1] === 'number' && Number.isFinite(entry[1]),
+    ),
+  )
+}

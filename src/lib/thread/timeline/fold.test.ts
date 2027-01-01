@@ -1,19 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import type {
-  PlanStepStatus,
-  ApprovalRow,
-  ToolRole,
-  TranscriptEvent,
-} from '$lib/ipc/bindings'
+import type { ApprovalRow, ToolRole, TranscriptEvent } from '$lib/ipc/bindings'
+import { commandRole as command, planEvent as plan } from '../fixtures'
 import type { RunStep, TimelineItem } from '../timeline-types'
 import { TimelineBuilder } from './builder'
 import { stepText } from './step-text'
-
-const command = (text: string): ToolRole => ({
-  kind: 'command',
-  command: text,
-  description: null,
-})
 
 type Timed = { seq?: number; atMs?: number; event: TranscriptEvent }
 
@@ -408,11 +398,6 @@ describe('the timeline fold', () => {
   })
 
   it('ticks a turn’s plan off rather than adding another', () => {
-    const plan = (status: PlanStepStatus): TranscriptEvent =>
-      ({
-        type: 'plan',
-        entries: [{ content: 'Step', status }],
-      }) as TranscriptEvent
     const shown = items([
       { type: 'messageChunk', role: 'user', text: 'go' },
       plan('pending'),
