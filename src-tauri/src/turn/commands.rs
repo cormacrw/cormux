@@ -20,6 +20,19 @@ pub async fn send_thread_prompt(
     super::submit(&state, &thread_id, text, attachments).await
 }
 
+/// ⌥↵: cuts the agent off and starts its next turn on the message, instead of steering the
+/// turn it's in.
+#[tauri::command]
+#[specta::specta]
+pub async fn interrupt_thread_with_prompt(
+    thread_id: String,
+    text: String,
+    attachments: Vec<PromptAttachment>,
+    state: State<'_, AppState>,
+) -> Result<Option<SentMessage>> {
+    super::interrupt_and_submit(&state, &thread_id, text, attachments).await
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn cancel_thread_turn(thread_id: String, state: State<'_, AppState>) -> Result<()> {
@@ -78,7 +91,7 @@ pub async fn engine_models(
 }
 
 fn engine_or_default(state: &AppState, engine: Option<EngineKind>) -> EngineKind {
-    engine.unwrap_or_else(|| crate::settings::Settings::load(&state.store).default_engine())
+    crate::settings::Settings::engine_or_default(&state.store, engine)
 }
 
 async fn engine_options(state: &AppState, engine: Option<EngineKind>) -> EngineOptions {

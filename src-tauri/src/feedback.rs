@@ -363,15 +363,7 @@ impl RecordingOutput {
         self.emitted()
             .into_iter()
             .filter_map(|event| match event {
-                Emitted::Toast(payload) => Some(
-                    payload
-                        .parts
-                        .iter()
-                        .map(|part| match part {
-                            ToastPart::Text { value } | ToastPart::Code { value } => value.as_str(),
-                        })
-                        .collect::<String>(),
-                ),
+                Emitted::Toast(payload) => Some(ToastPart::plain(&payload.parts)),
                 _ => None,
             })
             .collect()

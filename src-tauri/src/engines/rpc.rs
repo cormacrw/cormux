@@ -6,7 +6,9 @@ use std::collections::VecDeque;
 
 use serde_json::{Value, json};
 
-use super::child::{ChildSpec, JsonChild};
+use tokio::time::timeout;
+
+use super::child::{ChildSpec, HANDSHAKE_TIMEOUT, JsonChild};
 use crate::error::{Error, Result};
 
 /// Whether messages carry `"jsonrpc": "2.0"`.
@@ -53,6 +55,25 @@ impl Rpc {
             next_id: 0,
             backlog: VecDeque::new(),
         })
+    }
+
+    /// Runs a session's opening handshake, which gets [`HANDSHAKE_TIMEOUT`]. A CLI that fails
+    /// it or takes longer is stopped. `engine` is the CLI as the error names it.
+    pub async fn open<T>(
+        &mut self,
+        engine: &str,
+        handshake: impl AsyncFnOnce(&mut Self) -> Result<T>,
+    ) -> Result<T> {
+        let opened = match timeout(HANDSHAKE_TIMEOUT, handshake(self)).await {
+            Ok(opened) => opened,
+            Err(_) => Err(Error::Engine(format!(
+                "timed out waiting for {engine} to start"
+            ))),
+        };
+        if opened.is_err() {
+            self.shutdown().await;
+        }
+        opened
     }
 
     pub fn pid(&self) -> Option<u32> {

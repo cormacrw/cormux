@@ -4,34 +4,115 @@
 
 /** Where each choice is kept in localStorage. */
 export const APPEARANCE_KEYS = {
-  theme: 'cormux-theme',
-  wordmark: 'cormux-wordmark',
+  accent: 'cormux-accent',
+  /** Where the colour theme was kept before accents; read once to carry it over. */
+  legacyTheme: 'cormux-theme',
   uiFontSize: 'cormux-ui-font-size',
   codeFontSize: 'cormux-code-font-size',
   codeFont: 'cormux-code-font',
 } as const
 
 /**
- * Colour themes. Neutral is grey glass with a blue primary; the others tint
- * the window, the glass and the primary with one bold hue. The hues live in
- * app.css (`data-palette` on <html>); `hue` and `strength` (--tint-s,
- * default 1) here draw the picker's previews and the first paint, so keep
- * them in sync with app.css.
+ * Accent colours. The window, the glass and the text stay neutral grey whatever the accent;
+ * it colours the primary buttons, selected states, links and the aurora behind the glass.
+ * Focus rings, destructive red, warning amber and success green never take it (app.css),
+ * which is also why there's no red or amber swatch to be mistaken for them.
+ *
+ * Each swatch is tuned by hand rather than derived from its hue: the primary for light and
+ * dark, the text on it (dark on the light fills, where white wouldn't read), and the three
+ * hues the aurora drifts through, with `vivid` scaling their chroma.
  */
-export const THEMES = [
-  { id: 'neutral', label: 'Neutral', hue: null },
-  { id: 'blue', label: 'Blue', hue: 262 },
-  { id: 'violet', label: 'Violet', hue: 292 },
-  { id: 'pink', label: 'Pink', hue: 345 },
-  { id: 'red', label: 'Red', hue: 22, strength: 0.5 },
-  { id: 'orange', label: 'Orange', hue: 50, strength: 0.5 },
-  { id: 'green', label: 'Green', hue: 155, strength: 0.35 },
-  { id: 'teal', label: 'Teal', hue: 200 },
+export const ACCENTS = [
+  {
+    id: 'blue',
+    label: 'Blue',
+    light: ['oklch(0.56 0.19 257)', 'oklch(0.985 0 0)'],
+    dark: ['oklch(0.64 0.17 257)', 'oklch(0.985 0 0)'],
+    aurora: [257, 305, 205],
+    vivid: 1,
+  },
+  {
+    id: 'violet',
+    label: 'Violet',
+    light: ['oklch(0.52 0.2 292)', 'oklch(0.985 0 0)'],
+    dark: ['oklch(0.66 0.17 292)', 'oklch(0.985 0 0)'],
+    aurora: [292, 340, 250],
+    vivid: 1,
+  },
+  {
+    id: 'pink',
+    label: 'Pink',
+    light: ['oklch(0.56 0.2 345)', 'oklch(0.985 0 0)'],
+    dark: ['oklch(0.7 0.17 350)', 'oklch(0.2 0.02 350)'],
+    aurora: [345, 15, 295],
+    vivid: 1,
+  },
+  {
+    id: 'orange',
+    label: 'Orange',
+    light: ['oklch(0.58 0.16 50)', 'oklch(0.985 0 0)'],
+    dark: ['oklch(0.76 0.15 60)', 'oklch(0.22 0.03 60)'],
+    aurora: [55, 80, 330],
+    vivid: 0.9,
+  },
+  {
+    id: 'green',
+    label: 'Green',
+    light: ['oklch(0.52 0.13 160)', 'oklch(0.985 0 0)'],
+    dark: ['oklch(0.74 0.15 160)', 'oklch(0.2 0.03 160)'],
+    aurora: [160, 200, 255],
+    vivid: 0.8,
+  },
+  {
+    id: 'teal',
+    label: 'Teal',
+    light: ['oklch(0.53 0.1 205)', 'oklch(0.985 0 0)'],
+    dark: ['oklch(0.74 0.12 200)', 'oklch(0.2 0.03 200)'],
+    aurora: [200, 160, 250],
+    vivid: 0.9,
+  },
+  {
+    id: 'graphite',
+    label: 'Graphite',
+    light: ['oklch(0.32 0.01 265)', 'oklch(0.985 0 0)'],
+    dark: ['oklch(0.9 0.005 265)', 'oklch(0.2 0.01 265)'],
+    aurora: [255, 285, 215],
+    vivid: 0.25,
+  },
 ] as const
 
-export type ThemeId = (typeof THEMES)[number]['id']
+export type AccentId = (typeof ACCENTS)[number]['id']
 
-export const DEFAULT_THEME: ThemeId = 'blue'
+export const DEFAULT_ACCENT: AccentId = 'blue'
+
+/** The colour themes accents replaced, and the accent each one carries over to. */
+export const LEGACY_THEMES: Record<string, AccentId> = {
+  neutral: 'graphite',
+  blue: 'blue',
+  violet: 'violet',
+  pink: 'pink',
+  red: 'orange',
+  orange: 'orange',
+  green: 'green',
+  teal: 'teal',
+}
+
+/** The CSS custom properties an accent sets on <html>; app.css and Backdrop.svelte read them. */
+export function accentVars(id: string | null): Record<string, string> {
+  const accent =
+    ACCENTS.find((row) => row.id === id) ??
+    ACCENTS.find((row) => row.id === DEFAULT_ACCENT)!
+  return {
+    '--brand-light': accent.light[0],
+    '--brand-on-light': accent.light[1],
+    '--brand-dark': accent.dark[0],
+    '--brand-on-dark': accent.dark[1],
+    '--aurora-h1': String(accent.aurora[0]),
+    '--aurora-h2': String(accent.aurora[1]),
+    '--aurora-h3': String(accent.aurora[2]),
+    '--aurora-vivid': String(accent.vivid),
+  }
+}
 
 export const UI_FONT_SIZES = [14, 15, 16, 17, 18] as const
 export const CODE_FONT_SIZES = [11, 12, 13, 14, 15, 16] as const
@@ -69,14 +150,11 @@ export function codeFontStack(id: string | null) {
 export function bootAppearance() {
   return {
     keys: APPEARANCE_KEYS,
-    defaultTheme: DEFAULT_THEME,
-    /** Each tinted theme's `[hue, strength]`; Neutral has none. */
-    palettes: Object.fromEntries(
-      THEMES.flatMap((theme) =>
-        theme.hue == null
-          ? []
-          : [[theme.id, [theme.hue, 'strength' in theme ? theme.strength : 1]]],
-      ),
+    defaultAccent: DEFAULT_ACCENT,
+    legacyThemes: LEGACY_THEMES,
+    /** Each accent's custom properties, as `accentVars` gives them. */
+    accents: Object.fromEntries(
+      ACCENTS.map((accent) => [accent.id, accentVars(accent.id)]),
     ),
     uiFontSizes: UI_FONT_SIZES,
     codeFontSizes: CODE_FONT_SIZES,

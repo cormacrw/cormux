@@ -45,6 +45,7 @@ mod snapshot;
 mod stack;
 mod state;
 mod store;
+mod sync;
 mod teardown;
 mod terminal;
 mod thread_media;

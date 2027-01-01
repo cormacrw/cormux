@@ -13,6 +13,7 @@ mod mcp_http;
 pub mod models;
 pub mod prompt;
 mod rpc;
+mod tool_use;
 mod words;
 
 use std::collections::BTreeMap;
@@ -53,6 +54,21 @@ pub struct LaunchConfig {
     /// Told to the agent once, at the start of the session.
     pub instructions: String,
     pub host_tools: Option<HostToolsConfig>,
+}
+
+impl LaunchConfig {
+    /// What the agent is told at the start: the thread's instructions, then what the host says
+    /// about its own tools.
+    pub fn brief(&self) -> String {
+        let mut brief = self.instructions.clone();
+        if let Some(tools) = &self.host_tools
+            && !tools.instructions.is_empty()
+        {
+            brief.push_str("\n\n");
+            brief.push_str(&tools.instructions);
+        }
+        brief
+    }
 }
 
 /// Tools the host serves itself, over the session's own connection.
@@ -99,6 +115,10 @@ pub enum EngineOutput {
         error: Option<String>,
         next_queued: bool,
     },
+    /// The engine took in the oldest prompt it was sent and hadn't yet, or couldn't send it on,
+    /// which counts the same: it won't take it later. Only from engines whose kind
+    /// `reports_prompts_taken`.
+    PromptTaken,
     Exited,
 }
 

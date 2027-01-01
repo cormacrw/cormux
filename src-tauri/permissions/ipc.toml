@@ -19,6 +19,7 @@ commands.allow = [
   "detect_engines",
   "installed_engines",
   "send_thread_prompt",
+  "interrupt_thread_with_prompt",
   "cancel_thread_turn",
   "pause_thread",
   "resume_thread",

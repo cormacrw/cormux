@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -62,7 +62,7 @@ pub struct BranchMoveGuard {
 
 impl Drop for BranchMoveGuard {
     fn drop(&mut self) {
-        let mut moves = self.moves.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut moves = crate::sync::lock(&self.moves);
         if let Some(entry) = moves.get_mut(&self.workspace_id) {
             entry.held = entry.held.saturating_sub(1);
         }
@@ -82,7 +82,7 @@ impl WorkspaceGit {
     /// adopt what they leave themselves; the branch watcher keeps out of a workspace while one
     /// is held.
     pub fn hold_branch(&self, workspace_id: &str) -> BranchMoveGuard {
-        let mut moves = self.moves.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut moves = crate::sync::lock(&self.moves);
         let entry = moves.entry(workspace_id.to_string()).or_default();
         entry.held += 1;
         entry.started += 1;
@@ -93,18 +93,12 @@ impl WorkspaceGit {
     }
 
     fn branch_moves(&self) -> MovesByWorkspace {
-        self.moves
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+        crate::sync::lock(&self.moves).clone()
     }
 
     /// Whether a branch operation in `workspace_id` is held now or started after `before`.
     fn branch_moved_since(&self, before: &MovesByWorkspace, workspace_id: &str) -> bool {
-        let now = self
-            .moves
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+        let now = crate::sync::lock(&self.moves)
             .get(workspace_id)
             .copied()
             .unwrap_or_default();
@@ -131,10 +125,7 @@ impl WorkspaceGit {
 
     pub async fn forget(&self, workspace_id: &str) {
         self.stats.write().await.remove(workspace_id);
-        self.moves
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(workspace_id);
+        crate::sync::lock(&self.moves).remove(workspace_id);
     }
 
     async fn get(&self, workspace_id: &str) -> Stats {
@@ -771,19 +762,10 @@ pub mod commands {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git::fixtures::git;
     use crate::model::{ThreadRole, ThreadStatus, WorkspaceKind};
     use crate::shell_env::ShellEnv;
     use crate::store::types::{RepoRecord, ThreadRow, WorkspaceRow};
-
-    fn git(cwd: &Path, args: &[&str]) {
-        let output = std::process::Command::new("git")
-            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
-            .args(args)
-            .current_dir(cwd)
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "git {args:?}: {output:?}");
-    }
 
     fn add_repo(state: &AppState, path: &Path) {
         state
@@ -1139,7 +1121,7 @@ mod tests {
                 base: "main".into(),
             }],
         };
-        let git = Git::new(crate::shell_env::SharedEnv::loaded(ShellEnv::new()));
+        let git = crate::git::fixtures::client();
         let updates = fetch_repos(&git, vec![target(&clone, "w1"), target(&broken, "w2")]).await;
         let counts: Vec<_> = updates
             .iter()

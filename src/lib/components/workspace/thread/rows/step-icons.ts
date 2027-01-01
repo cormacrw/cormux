@@ -9,6 +9,7 @@ const STEP_ICONS: Record<TimelineStep['kind'], IconName> = {
   agentStopped: 'stop',
   agentPaused: 'pause',
   agentResumed: 'play',
+  agentInterrupted: 'stop',
   sessionStarted: 'session',
   sessionResumed: 'tool',
   startedByThread: 'tool',

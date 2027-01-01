@@ -8,7 +8,7 @@ use specta::Type;
 use crate::error::{Error, Result};
 use crate::model::ThreadStatus;
 use crate::state::AppState;
-use crate::store::{Store, query_all};
+use crate::store::{Store, query_all, query_one};
 
 /// A titled one-off conversation against a repo checkout. Its thread's owner id is the scratch id.
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -45,21 +45,20 @@ impl Store {
         title: &str,
         thread_id: &str,
     ) -> Result<()> {
-        self.with_conn(|conn| {
-            conn.execute(
-                "INSERT INTO scratches (id, repo_id, title, thread_id) VALUES (?1, ?2, ?3, ?4)",
-                rusqlite::params![id, repo_id, title, thread_id],
-            )?;
-            Ok(())
-        })
+        self.execute(
+            "INSERT INTO scratches (id, repo_id, title, thread_id) VALUES (?1, ?2, ?3, ?4)",
+            rusqlite::params![id, repo_id, title, thread_id],
+        )
     }
 
     pub fn scratch_by_id(&self, scratch_id: &str) -> Result<Option<ScratchRow>> {
         self.with_read(|conn| {
-            Ok(conn
-                .prepare_cached(&format!("{SCRATCH_COLUMNS} WHERE s.id = ?1"))?
-                .query_row([scratch_id], row_to_scratch)
-                .optional()?)
+            query_one(
+                conn,
+                &format!("{SCRATCH_COLUMNS} WHERE s.id = ?1"),
+                [scratch_id],
+                row_to_scratch,
+            )
         })
     }
 

@@ -51,6 +51,42 @@ export function threadHandlers(runtime: HarnessRuntime) {
   }
   // Stops the reply running in a thread, as interrupting the engine would.
   const stopReply = new Map<string, () => void>()
+  // Queued messages each thread's agent hasn't read yet, by seq.
+  const untaken = new Map<string, number[]>()
+
+  /** The agent reads a queued message at its next step: one more tool call, then it lands. */
+  const landLater = (threadId: string, seq: number) => {
+    untaken.set(threadId, [...(untaken.get(threadId) ?? []), seq])
+    setTimeout(
+      () => {
+        const waiting = untaken.get(threadId) ?? []
+        if (!waiting.includes(seq)) return
+        untaken.set(
+          threadId,
+          waiting.filter((other) => other !== seq),
+        )
+        append(threadId, {
+          type: 'toolCall',
+          id: `harness-read-${runtime.newId()}`,
+          title: 'Read',
+          role: { kind: 'read' },
+          status: 'completed',
+          locations: ['src/lib/session.ts'],
+          detail: 'src/lib/session.ts',
+        })
+        append(threadId, { type: 'promptsLanded', message_seqs: [seq] })
+      },
+      typeof scenario.landAfterMs === 'number' ? scenario.landAfterMs : 300,
+    )
+  }
+
+  /** What's still queued lands at once: the turn it waited on is over. */
+  const landNow = (threadId: string) => {
+    const waiting = untaken.get(threadId) ?? []
+    untaken.delete(threadId)
+    if (waiting.length)
+      append(threadId, { type: 'promptsLanded', message_seqs: waiting })
+  }
 
   // Stream a reply the way a real engine does: many small chunks, then a turn end that
   // the backend follows with a state-changed refetch.
@@ -98,6 +134,7 @@ export function threadHandlers(runtime: HarnessRuntime) {
       () => {
         if (stopped) return
         stopReply.delete(threadId)
+        landNow(threadId)
         append(threadId, {
           type: 'turnEnd',
           stop_reason: 'end_turn',
@@ -176,12 +213,64 @@ export function threadHandlers(runtime: HarnessRuntime) {
         args.attachments.map((attachment) => attachment.name),
       )
       if (!text) return null
+      const thread = findThread(args.threadId)
+      // Mid-turn, a Claude agent reads it at its next tool call, as the core queues it.
+      if (
+        thread?.status === 'running' &&
+        stopReply.has(args.threadId) &&
+        (thread.engine ?? 'claude') === 'claude'
+      ) {
+        const seq = append(args.threadId, {
+          type: 'messageChunk',
+          role: 'user',
+          text,
+          queued: true,
+        })
+        landLater(args.threadId, seq)
+        return { seq, text }
+      }
       const seq = append(args.threadId, {
         type: 'messageChunk',
         role: 'user',
         text,
       })
+      if (thread) {
+        thread.status = 'running'
+        thread.sessionId ??= `session-${runtime.newId()}`
+      }
+      emitStateChanged(CHANGE.state)
+      streamReply(args.threadId, args.text)
+      return { seq, text }
+    },
+    interrupt_thread_with_prompt: (args: {
+      threadId: string
+      text: string
+      attachments: PromptAttachment[]
+    }) => {
+      controls.prompts.push(args)
+      const text = shownMessage(
+        args.text.trim(),
+        args.attachments.map((attachment) => attachment.name),
+      )
+      if (!text) return null
       const thread = findThread(args.threadId)
+      if (thread?.status === 'running' && stopReply.has(args.threadId)) {
+        stopReply.get(args.threadId)?.()
+        stopReply.delete(args.threadId)
+        landNow(args.threadId)
+        append(args.threadId, {
+          type: 'step',
+          id: `step-${runtime.newId()}`,
+          title: 'You interrupted the agent',
+          detail: null,
+          step: { kind: 'agentInterrupted' },
+        })
+      }
+      const seq = append(args.threadId, {
+        type: 'messageChunk',
+        role: 'user',
+        text,
+      })
       if (thread) {
         thread.status = 'running'
         thread.sessionId ??= `session-${runtime.newId()}`
@@ -193,6 +282,7 @@ export function threadHandlers(runtime: HarnessRuntime) {
     cancel_thread_turn: ({ threadId }: { threadId: string }) => {
       stopReply.get(threadId)?.()
       stopReply.delete(threadId)
+      landNow(threadId)
       append(threadId, {
         type: 'turnEnd',
         stop_reason: 'cancelled',

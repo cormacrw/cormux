@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Output as CommandOutput;
-use std::sync::{Mutex, PoisonError};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -633,18 +633,13 @@ impl RemoteStackCache {
     }
 
     pub(crate) fn recently_unstacked(&self, workspace_id: &str, branch: &str) -> bool {
-        self.unstacked
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+        crate::sync::lock(&self.unstacked)
             .get(&Self::key(workspace_id, branch))
             .is_some_and(|at| at.elapsed() < REMOTE_STACK_TTL)
     }
 
     pub(crate) fn remember_unstacked(&self, workspace_id: &str, branch: &str) {
-        let mut unstacked = self
-            .unstacked
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
+        let mut unstacked = crate::sync::lock(&self.unstacked);
         unstacked.retain(|_, at| at.elapsed() < REMOTE_STACK_TTL);
         unstacked.insert(Self::key(workspace_id, branch), Instant::now());
     }
@@ -656,7 +651,7 @@ impl RemoteStackCache {
             .iter()
             .filter_map(|branch| Some((branch.name.clone(), branch.pr.as_ref()?.number)))
             .collect();
-        let mut remembered = self.prs.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut remembered = crate::sync::lock(&self.prs);
         let before = remembered
             .get(&stack.workspace_id)
             .cloned()
@@ -671,9 +666,7 @@ impl RemoteStackCache {
 
     /// The pull request gh-stack last said `branch` has in the workspace's stack.
     pub fn pr(&self, workspace_id: &str, branch: &str) -> Option<u32> {
-        self.prs
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+        crate::sync::lock(&self.prs)
             .get(workspace_id)?
             .iter()
             .find(|(name, _)| name == branch)
@@ -682,14 +675,8 @@ impl RemoteStackCache {
 
     /// A torn-down workspace's answers go with it.
     pub fn forget(&self, workspace_id: &str) {
-        self.unstacked
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .retain(|(workspace, _), _| workspace != workspace_id);
-        self.prs
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .remove(workspace_id);
+        crate::sync::lock(&self.unstacked).retain(|(workspace, _), _| workspace != workspace_id);
+        crate::sync::lock(&self.prs).remove(workspace_id);
     }
 }
 
@@ -955,6 +942,7 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
+    use crate::git::fixtures::git as git_cmd;
 
     #[test]
     fn the_cache_keeps_the_stacks_prs_until_they_change_or_the_workspace_goes() {
@@ -1148,17 +1136,6 @@ mod tests {
             AppState::recorded(crate::paths::DataDir::new(std::env::temp_dir()));
         state.shell_env.replace(env).await;
         (state, recording)
-    }
-
-    fn git_cmd(cwd: &Path, args: &[&str]) {
-        let output = std::process::Command::new("git")
-            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
-            .args(["-c", "commit.gpgsign=false"])
-            .args(args)
-            .current_dir(cwd)
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "git {args:?}: {output:?}");
     }
 
     /// Bug: a new thread's view read its stack before setup had made the worktree, and git

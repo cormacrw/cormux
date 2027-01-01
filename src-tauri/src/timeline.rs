@@ -62,6 +62,8 @@ pub enum TimelineStep {
     AgentStopped,
     AgentPaused,
     AgentResumed,
+    /// Cut off by a message sent with ⌥↵, which starts the next turn.
+    AgentInterrupted,
     /// `ended_session` is what the conversation before it can be resumed from.
     SessionStarted {
         ended_session: Option<String>,
@@ -178,6 +180,7 @@ impl TimelineStep {
             Self::AgentStopped => "You stopped the agent".into(),
             Self::AgentPaused => "You paused the agent".into(),
             Self::AgentResumed => "You resumed the agent".into(),
+            Self::AgentInterrupted => "You interrupted the agent".into(),
             Self::SessionStarted { .. } => "Started a new session".into(),
             Self::SessionResumed { .. } => "Resumed an earlier conversation".into(),
             Self::StartedByThread { workspace } => format!("Started by {workspace}"),
@@ -216,6 +219,7 @@ impl TimelineStep {
             Self::AgentStopped
             | Self::AgentPaused
             | Self::AgentResumed
+            | Self::AgentInterrupted
             | Self::SessionStarted { .. }
             | Self::SessionResumed { .. }
             | Self::StartedByThread { .. }

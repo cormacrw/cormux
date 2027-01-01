@@ -18,7 +18,7 @@
     openWorkspaceFindings,
     revealFileInWorkspace,
   } from '$lib/nav/open'
-  import { wordmark } from '$lib/background/wordmark.svelte'
+  import { scene } from '$lib/background/scene.svelte'
   import type { Thread } from '$lib/state/threads.svelte'
   import type { Workspace } from '$lib/state/workspaces.svelte'
   import Pause from '@lucide/svelte/icons/pause'
@@ -112,8 +112,8 @@
     sendLabel: 'Send to agent',
     placeholder: 'Message the agent…',
     disabled: false,
-    send: async (text, modEnter, attachments) => {
-      const sent = await sendToThread(threadId, text, attachments)
+    send: async (text, modEnter, attachments, interrupt) => {
+      const sent = await sendToThread(threadId, text, attachments, interrupt)
       // ⌘↵: on to the next thread that needs you, if there is one.
       const next =
         sent && modEnter && sidebarWorkspaces.nextAfterSend(workspace.id)
@@ -132,7 +132,7 @@
   let liveStatusHeight = $state(0)
 
   $effect(() => {
-    if (view.loaded) wordmark.showConversation(!showHero)
+    if (view.loaded) scene.showConversation(!showHero)
   })
 
   // The greeting offers the earlier conversations the core lists. A resumed conversation can
@@ -151,7 +151,7 @@
     }
   })
 
-  onDestroy(() => wordmark.reset())
+  onDestroy(() => scene.reset())
 </script>
 
 <div
