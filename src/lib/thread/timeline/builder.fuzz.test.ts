@@ -6,7 +6,11 @@ import { EventSource, random } from './fuzz-events'
 // The builder reuses earlier work; whatever it keeps, it must hand back what a fold from scratch
 // gives, and never change a timeline it already handed out.
 describe('TimelineBuilder against a full fold', () => {
-  const SEEDS = 100
+  // 25 by default, which takes a second or so; seed 25 is the one that caught the old builder
+  // losing `reportsAt`. `BENCH=1` plays 100, and `FUZZ_SEEDS=n` any number.
+  const SEEDS = Number(
+    import.meta.env.FUZZ_SEEDS ?? (import.meta.env.BENCH ? 100 : 25),
+  )
 
   it(`matches foldTimeline over ${SEEDS} random transcripts`, () => {
     for (let seed = 1; seed <= SEEDS; seed += 1) {
