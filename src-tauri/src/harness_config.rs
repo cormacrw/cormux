@@ -47,16 +47,45 @@ impl HarnessEnv {
 
 /// The repo's committed config; `None` when it has none. A file that's there but can't be
 /// read or parsed is an error, so a typo in it isn't mistaken for "no config".
+///
+/// Every snapshot asks for each repo's config twice (its run command and its setup), so a parsed
+/// file is kept until the file's modified time or length changes; each ask is then one `stat`.
 pub fn read_committed_config(repo_path: &Path) -> Result<Option<CommittedRepoConfig>> {
     let file = crate::paths::repo_config(repo_path);
+    let stamp = match std::fs::metadata(&file) {
+        Ok(meta) => (meta.modified().ok(), meta.len()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(config_error(&file, error)),
+    };
+    if let Some((seen, config)) = crate::sync::lock(&CONFIG_CACHE).get(&file)
+        && *seen == stamp
+    {
+        return Ok(Some(config.clone()));
+    }
+    #[cfg(test)]
+    CONFIG_READS.with(|reads| reads.set(reads.get() + 1));
     let text = match std::fs::read_to_string(&file) {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(config_error(&file, error)),
     };
-    serde_json::from_str(&text)
-        .map(Some)
-        .map_err(|error| config_error(&file, error))
+    let config: CommittedRepoConfig =
+        serde_json::from_str(&text).map_err(|error| config_error(&file, error))?;
+    crate::sync::lock(&CONFIG_CACHE).insert(file, (stamp, config.clone()));
+    Ok(Some(config))
+}
+
+type ConfigStamp = (Option<std::time::SystemTime>, u64);
+
+static CONFIG_CACHE: std::sync::LazyLock<
+    std::sync::Mutex<
+        std::collections::HashMap<std::path::PathBuf, (ConfigStamp, CommittedRepoConfig)>,
+    >,
+> = std::sync::LazyLock::new(Default::default);
+
+#[cfg(test)]
+thread_local! {
+    static CONFIG_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 fn config_error(file: &Path, error: impl std::fmt::Display) -> Error {
@@ -684,5 +713,31 @@ mod tests {
         );
         assert!(effective_setup("", dir.path()).is_err());
         assert_eq!(effective_setup("pnpm i", dir.path()).unwrap(), "pnpm i");
+    }
+
+    /// Bug: every snapshot read and parsed each repo's config file twice.
+    #[test]
+    fn the_committed_config_is_read_again_only_once_the_file_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let reads = || CONFIG_READS.with(std::cell::Cell::get);
+        commit_config(dir.path(), r#"{"runCommand": "pnpm dev"}"#);
+        let before = reads();
+        let repos = [repo(dir.path(), None)];
+        for _ in 0..3 {
+            assert_eq!(repo_run_commands(&repos)[0].command, "pnpm dev");
+            assert!(committed_setups(&repos).is_empty());
+        }
+        assert_eq!(reads() - before, 1);
+
+        commit_config(
+            dir.path(),
+            r#"{"runCommand": "pnpm start", "setupCommands": "pnpm i"}"#,
+        );
+        assert_eq!(repo_run_commands(&repos)[0].command, "pnpm start");
+        assert_eq!(committed_setups(&repos)[0].setup_commands, "pnpm i");
+        assert_eq!(reads() - before, 2);
+
+        std::fs::remove_file(crate::paths::repo_config(dir.path())).unwrap();
+        assert!(read_committed_config(dir.path()).unwrap().is_none());
     }
 }
