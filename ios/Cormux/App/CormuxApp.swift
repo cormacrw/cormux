@@ -4,10 +4,14 @@ import SwiftUI
 struct CormuxApp: App {
     @State private var client = RunnerClient()
     @State private var router = Router()
-    @AppStorage(Prefs.theme) private var themeName = AppTheme.neutral.rawValue
+    @AppStorage(Prefs.accent) private var accentName = Accent.standard.rawValue
     @Environment(\.scenePhase) private var scenePhase
 
-    private var theme: AppTheme { AppTheme(rawValue: themeName) ?? .neutral }
+    private var theme: Accent { Accent(rawValue: accentName) ?? .standard }
+
+    init() {
+        Prefs.migrateTheme()
+    }
 
     /// `CORMUX_DEBUG_SCHEME=dark` or `light` in a debug build's launch environment fixes the
     /// appearance, for screenshots. Otherwise, and always in release, the phone's setting.
@@ -85,7 +89,6 @@ final class Router {
         case thread(String)
         case newThread
         case settings
-        case theme
     }
 
     var path: [Route] = []

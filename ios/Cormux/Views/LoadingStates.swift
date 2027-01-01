@@ -140,7 +140,7 @@ struct ConversationSkeleton: View {
 
     private func bubble(width: CGFloat) -> some View {
         RoundedRectangle(cornerRadius: 20, style: .continuous)
-            .fill(theme.bubble)
+            .fill(theme.card)
             .frame(width: width, height: 42)
             .frame(maxWidth: .infinity, alignment: .trailing)
     }
@@ -287,7 +287,7 @@ struct ErrorStateView: View {
                     } label: {
                         ZStack {
                             Text("Try again").opacity(retrying ? 0 : 1)
-                            if retrying { ProgressView().tint(.white) }
+                            if retrying { ProgressView().tint(theme.onFill) }
                         }
                         .font(.body.weight(.semibold))
                         .frame(minWidth: 160, minHeight: 24)
@@ -296,6 +296,7 @@ struct ErrorStateView: View {
                     .buttonBorderShape(.capsule)
                     .controlSize(.large)
                     .tint(theme.fill)
+                    .foregroundStyle(theme.onFill)
                     .accessibilityLabel(retrying ? "Trying again" : "Try again")
                 }
                 if let secondary {

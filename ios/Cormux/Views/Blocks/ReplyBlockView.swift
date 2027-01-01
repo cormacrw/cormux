@@ -130,9 +130,25 @@ struct WebBlockView: View {
             BlockCard(padding: Self.padding) {
                 ProgressView()
                     .frame(maxWidth: .infinity)
-                    .frame(height: kind == .mermaid ? 160 : 56)
+                    .frame(height: placeholderHeight)
             }
             .accessibilityLabel(kind == .mermaid ? "Drawing the diagram" : "Drawing the formula")
+        }
+    }
+
+    /// The height the picture will be drawn at, when it has been drawn before and let go;
+    /// otherwise a guess.
+    private var placeholderHeight: CGFloat {
+        guard let request, let size = WebBlockRenderer.shared.drawnSize(request), size.width > 0 else {
+            return kind == .mermaid ? 160 : 56
+        }
+        switch kind {
+        case .mermaid:
+            // Drawn to fit: no wider than itself or the card.
+            let inner = width - Self.padding * 2
+            return size.width > inner ? size.height * inner / size.width : size.height
+        case .math:
+            return size.height
         }
     }
 

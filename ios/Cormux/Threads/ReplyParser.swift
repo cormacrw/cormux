@@ -136,6 +136,36 @@ enum ReplyParser {
     /// A top-level fence or `$$…$$` paragraph that a block can show becomes that block, except
     /// the last one while the reply is still being written, which may not be finished.
     static func parse(_ text: String, streaming: Bool) -> [ReplySegment] {
+        parseUncached(text, streaming: streaming)
+    }
+
+    private final class Parsed {
+        let segments: [ReplySegment]
+        init(_ segments: [ReplySegment]) { self.segments = segments }
+    }
+
+    /// Recent parses by text. A view's body runs again for reasons that leave its reply as it
+    /// was, and a parse runs regexes over the whole reply, so a reply is parsed once.
+    private static let cache: NSCache<NSString, Parsed> = {
+        let cache = NSCache<NSString, Parsed>()
+        cache.countLimit = 300
+        // Charged by the reply's length, so a few long replies can't hold much memory.
+        cache.totalCostLimit = 8 << 20
+        return cache
+    }()
+
+    /// `parse`, kept for the next time the same text is asked for. A reply still being written
+    /// is different text each time, so it isn't kept.
+    static func parseCached(_ text: String, streaming: Bool) -> [ReplySegment] {
+        if streaming { return parseUncached(text, streaming: true) }
+        let key = text as NSString
+        if let hit = cache.object(forKey: key) { return hit.segments }
+        let segments = parseUncached(text, streaming: false)
+        cache.setObject(Parsed(segments), forKey: key, cost: text.utf8.count)
+        return segments
+    }
+
+    private static func parseUncached(_ text: String, streaming: Bool) -> [ReplySegment] {
         let prose = takeTagBlocks(text, streaming: streaming)
 
         var segments: [ReplySegment] = []
