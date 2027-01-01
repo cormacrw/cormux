@@ -14,20 +14,11 @@
 </script>
 
 <RowShell id={item.id} {ctx} pop>
-  <div class="space-y-1.5">
-    <ul class="space-y-1.5">
-      <li
-        class="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground"
-        title={formatThreadTimeTitle(item.atMs)}
-      >
-        <Clock
-          class="size-3 shrink-0 text-muted-foreground/80"
-          aria-hidden="true"
-        />
-        <span class="shrink-0"
-          >{workedForLabel(item.startedAtMs, item.atMs)}</span
-        >
-      </li>
-    </ul>
+  <div class="step-line" title={formatThreadTimeTitle(item.atMs)}>
+    <Clock
+      class="size-3.5 shrink-0 text-muted-foreground/80"
+      aria-hidden="true"
+    />
+    <span class="shrink-0">{workedForLabel(item.startedAtMs, item.atMs)}</span>
   </div>
 </RowShell>
