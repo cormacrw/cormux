@@ -42,10 +42,11 @@ pub async fn set_target(
 ) -> Result<WorktreeDiff> {
     let workspace = load(state, workspace_id).await?;
     state.diffs.set_diff_target(workspace_id, target);
-    state
+    let diff = state
         .diffs
         .compute(workspace_id, Path::new(&workspace.worktree_path))
-        .await
+        .await?;
+    Ok(std::sync::Arc::unwrap_or_clone(diff))
 }
 
 /// Throws away the uncommitted change to the file at `path`, or every one when `None`. A renamed

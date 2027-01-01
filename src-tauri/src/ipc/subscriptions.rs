@@ -27,7 +27,8 @@ pub struct PtyChunk {
 #[serde(rename_all = "camelCase")]
 pub struct DiffUpdate {
     pub workspace_id: String,
-    pub diff: Option<WorktreeDiff>,
+    /// Shared with the engine's stored diff, which can be megabytes: serialised, not copied.
+    pub diff: Option<Arc<WorktreeDiff>>,
 }
 
 /// High-volume ordered stream of normalised agent events for one thread.
@@ -231,7 +232,7 @@ async fn stream_diffs(
             {
                 let update = DiffUpdate {
                     workspace_id: workspace_id.clone(),
-                    diff: Some((*diff).clone()),
+                    diff: Some(diff.clone()),
                 };
                 if channel.send(update).is_err() {
                     break;

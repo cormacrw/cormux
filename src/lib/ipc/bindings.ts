@@ -897,7 +897,11 @@ export type DiffTarget = {
  * A branch, or `HEAD` for whatever the worktree has checked out.
  */
 head: string; base: string }
-export type DiffUpdate = { workspaceId: string; diff: WorktreeDiff | null }
+export type DiffUpdate = { workspaceId: string; 
+/**
+ * Shared with the engine's stored diff, which can be megabytes: serialised, not copied.
+ */
+diff: WorktreeDiff | null }
 export type EditVerb = "Edited" | "Created" | "Deleted"
 /**
  * The engine a thread runs on, named on threads and in settings by its wire word.

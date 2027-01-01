@@ -339,14 +339,16 @@ impl LiveDiffEngine {
         let git_dirs = git_dirs(&root);
         let state_dirs = git_dirs.clone();
         let event_root = canonical_root.clone();
+        let targets = self.diff_target.clone();
         let mut watcher = notify::recommended_watcher(move |result: notify::Result<Event>| {
             let Ok(event) = result else {
                 return;
             };
+            let target = || targets.lock().unwrap().get(&id).cloned().flatten();
             if event.paths.iter().any(|changed| {
                 should_refresh(&root, changed, &gitignore)
                     || should_refresh(&event_root, changed, &gitignore)
-                    || moves_git_state(&state_dirs, changed)
+                    || moves_git_state(&state_dirs, changed, target)
             }) {
                 let _ = tx.send(id.clone());
             }
@@ -392,7 +394,7 @@ impl LiveDiffEngine {
     }
 
     /// The diff of what the workspace shows now, stored for its subscribers.
-    pub async fn compute(&self, workspace_id: &str, path: &Path) -> Result<WorktreeDiff> {
+    pub async fn compute(&self, workspace_id: &str, path: &Path) -> Result<Arc<WorktreeDiff>> {
         let lock = self
             .computing
             .lock()
@@ -402,22 +404,25 @@ impl LiveDiffEngine {
             .clone();
         let _computing = lock.lock().await;
         let target = self.diff_target(workspace_id);
-        let diff = compute_diff(&self.git, workspace_id, path, target.as_ref()).await?;
+        let diff = Arc::new(compute_diff(&self.git, workspace_id, path, target.as_ref()).await?);
         self.publish(workspace_id, &diff);
         Ok(diff)
     }
 
     /// A diff for a target the workspace has since moved off isn't stored: it would replace the
     /// one asked for with one nobody wants any more.
-    fn publish(&self, workspace_id: &str, diff: &WorktreeDiff) {
+    fn publish(&self, workspace_id: &str, diff: &Arc<WorktreeDiff>) {
         if !self.is_subscribed(workspace_id) || diff.target != self.diff_target(workspace_id) {
             return;
         }
         let mut latest = self.latest.lock().unwrap();
-        if latest.get(workspace_id).is_some_and(|last| **last == *diff) {
+        if latest
+            .get(workspace_id)
+            .is_some_and(|last| **last == **diff)
+        {
             return;
         }
-        latest.insert(workspace_id.to_string(), Arc::new(diff.clone()));
+        latest.insert(workspace_id.to_string(), Arc::clone(diff));
         drop(latest);
         self.updates.send_modify(|version| *version += 1);
     }
@@ -486,14 +491,35 @@ fn git_dirs(root: &Path) -> Vec<PathBuf> {
 }
 
 /// Whether `path`, reported by the watcher, moved this worktree's own git state. The first dir
-/// is the worktree's; the shared one's `HEAD` and index belong to the main checkout.
-fn moves_git_state(git_dirs: &[PathBuf], path: &Path) -> bool {
+/// is the worktree's; the shared one's `HEAD` and index belong to the main checkout. A ref only
+/// counts when the diff reads it: a commit in a sibling worktree moves a branch in the shared
+/// refs, and shouldn't recompute this one's diff.
+fn moves_git_state(
+    git_dirs: &[PathBuf],
+    path: &Path,
+    target: impl Fn() -> Option<DiffTarget>,
+) -> bool {
     let mut dirs = git_dirs.iter();
-    dirs.next().is_some_and(|own| is_git_state(own, path))
-        || dirs.any(|shared| is_shared_ref(shared, path))
+    let Some(own) = dirs.next() else {
+        return false;
+    };
+    if let Ok(relative) = path.strip_prefix(own)
+        && (relative == Path::new("HEAD") || relative == Path::new("index"))
+    {
+        return true;
+    }
+    let Some(relative) = std::iter::once(own)
+        .chain(dirs)
+        .find_map(|dir| path.strip_prefix(dir).ok())
+        .filter(|relative| is_ref(relative))
+    else {
+        return false;
+    };
+    ref_matters(relative, own, &target())
 }
 
 /// Files that move `HEAD` or the index: commits, resets, checkouts, staging.
+#[cfg(test)]
 fn is_git_state(git_dir: &Path, path: &Path) -> bool {
     let Ok(relative) = path.strip_prefix(git_dir) else {
         return false;
@@ -501,14 +527,37 @@ fn is_git_state(git_dir: &Path, path: &Path) -> bool {
     relative == Path::new("HEAD") || relative == Path::new("index") || is_ref(relative)
 }
 
-fn is_shared_ref(git_dir: &Path, path: &Path) -> bool {
-    path.strip_prefix(git_dir).is_ok_and(is_ref)
-}
-
 fn is_ref(relative: &Path) -> bool {
     relative == Path::new("packed-refs")
         || relative.starts_with("refs/heads")
         || relative.starts_with("refs/remotes")
+}
+
+/// Whether the diff reads the ref at `relative` (under a git dir): the branch checked out in the
+/// worktree whose git dir is `own`, and a target's base (local or origin's) and head. Packed refs
+/// could hold any of them, and a `HEAD` that can't be read could be on any branch.
+fn ref_matters(relative: &Path, own: &Path, target: &Option<DiffTarget>) -> bool {
+    if relative == Path::new("packed-refs") {
+        return true;
+    }
+    let Some(branch) = std::fs::read_to_string(own.join("HEAD"))
+        .ok()
+        .and_then(|head| crate::git::parse_head(&head))
+    else {
+        return true;
+    };
+    let mut read = Vec::new();
+    if !branch.is_empty() {
+        read.push(format!("refs/heads/{branch}"));
+    }
+    if let Some(target) = target {
+        read.push(format!("refs/heads/{}", target.base));
+        read.push(format!("refs/remotes/origin/{}", target.base));
+        if target.head != "HEAD" {
+            read.push(format!("refs/heads/{}", target.head));
+        }
+    }
+    read.iter().any(|name| relative == Path::new(name))
 }
 
 async fn compute_diff(
@@ -692,11 +741,13 @@ mod tests {
     fn a_diff_for_a_target_moved_off_is_not_stored() {
         let engine = LiveDiffEngine::new(fixtures::client());
         let _subscription = engine.subscribe("w");
-        let diff = |target: Option<DiffTarget>| WorktreeDiff {
-            workspace_id: "w".into(),
-            target,
-            files: Vec::new(),
-            uncommitted: LineCounts::default(),
+        let diff = |target: Option<DiffTarget>| {
+            Arc::new(WorktreeDiff {
+                workspace_id: "w".into(),
+                target,
+                files: Vec::new(),
+                uncommitted: LineCounts::default(),
+            })
         };
         let branch = DiffTarget {
             head: "feat/a".into(),
@@ -866,16 +917,98 @@ mod tests {
         let dirs = [PathBuf::from("/repo/.git/worktrees/a"), git_dir.into()];
         assert!(moves_git_state(
             &dirs,
-            Path::new("/repo/.git/worktrees/a/index")
+            Path::new("/repo/.git/worktrees/a/index"),
+            || None
         ));
-        assert!(moves_git_state(&dirs, Path::new("/repo/.git/refs/heads/a")));
+        // A HEAD that can't be read could be on any branch.
+        assert!(moves_git_state(
+            &dirs,
+            Path::new("/repo/.git/refs/heads/a"),
+            || None
+        ));
         // The main checkout staging something changes nothing here.
-        assert!(!moves_git_state(&dirs, Path::new("/repo/.git/index")));
+        assert!(!moves_git_state(
+            &dirs,
+            Path::new("/repo/.git/index"),
+            || None
+        ));
         assert!(!is_git_state(
             git_dir,
             Path::new("/repo/.git/objects/ab/cd")
         ));
         assert!(!is_git_state(git_dir, Path::new("/repo/src/main.rs")));
+    }
+
+    #[test]
+    fn only_the_refs_a_diff_reads_refresh_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let common = dir.path().join(".git");
+        let own = common.join("worktrees/a");
+        std::fs::create_dir_all(&own).unwrap();
+        std::fs::write(own.join("HEAD"), "ref: refs/heads/feat/a\n").unwrap();
+        let dirs = [own.clone(), common.clone()];
+        let moves = |path: &str, target: Option<DiffTarget>| {
+            moves_git_state(&dirs, &common.join(path), || target.clone())
+        };
+        assert!(moves("refs/heads/feat/a", None), "its own branch");
+        assert!(!moves("refs/heads/feat/b", None), "a sibling's branch");
+        assert!(!moves("refs/remotes/origin/main", None));
+        assert!(moves("packed-refs", None));
+        let target = DiffTarget {
+            head: "HEAD".into(),
+            base: "main".into(),
+        };
+        assert!(moves("refs/heads/main", Some(target.clone())), "the base");
+        assert!(moves("refs/remotes/origin/main", Some(target.clone())));
+        assert!(!moves("refs/heads/feat/b", Some(target)));
+        let stacked = DiffTarget {
+            head: "feat/b".into(),
+            base: "feat/a".into(),
+        };
+        assert!(moves("refs/heads/feat/b", Some(stacked)), "the head shown");
+        std::fs::write(own.join("HEAD"), "0123abcd\n").unwrap();
+        assert!(
+            !moves("refs/heads/feat/a", None),
+            "detached: no branch read"
+        );
+    }
+
+    /// Bug: a commit in one worktree recomputed the diff of every other open worktree of the
+    /// repo, since it moves a branch in the refs they share.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_commit_in_a_sibling_worktree_leaves_the_diff_alone() {
+        let engine = LiveDiffEngine::new(fixtures::client());
+        engine.start();
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path().join("repo");
+        let tree = dir.path().join("tree");
+        let sibling = dir.path().join("sibling");
+        std::fs::create_dir(&repo).unwrap();
+        let git = fixtures::git;
+        git(&repo, &["init", "-q", "-b", "main"]);
+        commit_file(&repo, "a.txt");
+        git(&repo, &["worktree", "add", "-q", tree.to_str().unwrap()]);
+        git(&repo, &["worktree", "add", "-q", sibling.to_str().unwrap()]);
+        engine.watch("ws", &tree).unwrap();
+        let _subscription = engine.subscribe("ws");
+        let mut updates = engine.updates();
+        tokio::time::timeout(Duration::from_secs(10), updates.changed())
+            .await
+            .unwrap()
+            .unwrap();
+        tokio::time::sleep(DEBOUNCE * 3).await;
+
+        let before = engine.git.spawns();
+        commit_file(&sibling, "b.txt");
+        tokio::time::sleep(DEBOUNCE * 4).await;
+        assert_eq!(engine.git.spawns(), before, "nothing recomputed");
+
+        commit_file(&tree, "c.txt");
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while engine.git.spawns() == before && std::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        assert!(engine.git.spawns() > before, "its own commit recomputes");
     }
 
     #[test]
@@ -894,5 +1027,26 @@ mod tests {
             vec![common.join("worktrees/tree"), common.clone()]
         );
         assert_eq!(git_dirs(&repo), vec![common]);
+    }
+    /// Bug: each refresh's copy of the index was an APFS clone, which FSEvents reports as a
+    /// change to the index itself, so a linked worktree's diff recomputed itself about twice a
+    /// second with nothing changing.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_unchanged_worktree_is_not_recomputed() {
+        let engine = LiveDiffEngine::new(fixtures::client());
+        engine.start();
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path().join("repo");
+        let tree = dir.path().join("tree");
+        std::fs::create_dir(&repo).unwrap();
+        fixtures::git(&repo, &["init", "-q", "-b", "main"]);
+        commit_file(&repo, "a.txt");
+        fixtures::git(&repo, &["worktree", "add", "-q", tree.to_str().unwrap()]);
+        engine.watch("ws", &tree).unwrap();
+        let _subscription = engine.subscribe("ws");
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        let before = engine.git.spawns();
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        assert_eq!(engine.git.spawns() - before, 0);
     }
 }

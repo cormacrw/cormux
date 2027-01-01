@@ -39,6 +39,34 @@ const PATCH_ARGS: [&str; 8] = [
     "-M",
 ];
 
+/// Added to `PATCH_ARGS`: each file's counts first, then the patch, from one diff.
+const NUMSTAT_WITH_PATCH: [&str; 3] = ["--numstat", "-z", "-p"];
+
+/// A scratch copy of an index, deleted when dropped.
+struct ScratchIndex(PathBuf);
+
+impl Drop for ScratchIndex {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// `src`'s bytes into a new file `dst`. Not `fs::copy`, which clones on APFS: FSEvents reports
+/// a clone as a change to its source, so the diff watcher took each refresh's copy of the index
+/// for the index moving, and refreshed again, about twice a second for as long as it watched.
+fn byte_copy(src: &Path, dst: &Path) -> std::io::Result<()> {
+    let mut from = std::fs::File::open(src)?;
+    let mut to = std::fs::File::create(dst)?;
+    let mut buffer = vec![0u8; 256 * 1024];
+    loop {
+        let read = std::io::Read::read(&mut from, &mut buffer)?;
+        if read == 0 {
+            return Ok(());
+        }
+        std::io::Write::write_all(&mut to, &buffer[..read])?;
+    }
+}
+
 /// System `git` wrapper. Credential helpers, hooks and LFS apply because this
 /// shells out instead of using git2/gix. Calls for one worktree are serialised.
 #[derive(Clone)]
@@ -499,15 +527,6 @@ impl Git {
             .collect())
     }
 
-    /// Files changed by `range`, e.g. `main...feature`.
-    pub async fn numstat_range(&self, worktree: &Path, range: &str) -> Result<Vec<FileStat>> {
-        let output = self
-            .run(worktree, &["diff", "--numstat", "-z", "-M", range])
-            .await?;
-        Self::diff_ok(&output, "diff --numstat")?;
-        Ok(parse_numstat_z(&output.stdout))
-    }
-
     /// `git diff HEAD` can't see untracked files, so a moved file would show as a
     /// deletion and a separate addition. They are marked intent-to-add in a copy of
     /// the index, which leaves the real one alone and lets git pair renames.
@@ -517,12 +536,10 @@ impl Git {
         with_patches: bool,
     ) -> Result<Vec<(FileStat, String)>> {
         self.with_queue(worktree, || async {
+            // Removed when dropped, so a diff abandoned half way leaves no copy behind.
             let index = self.scratch_index(worktree).await?;
-            let result = self
-                .uncommitted_changes_in(worktree, &index, with_patches)
-                .await;
-            let _ = tokio::fs::remove_file(&index).await;
-            result
+            self.uncommitted_changes_in(worktree, &index.0, with_patches)
+                .await
         })
         .await
     }
@@ -539,26 +556,27 @@ impl Git {
             .run_with_env(Some(worktree), &["add", "--intent-to-add", "--", "."], &env)
             .await?;
         Self::require_success(&added, "add --intent-to-add")?;
-        let output = self
-            .run_with_env(
-                Some(worktree),
-                &["diff", "--numstat", "-z", "-M", "HEAD"],
-                &env,
-            )
-            .await?;
-        Self::diff_ok(&output, "diff --numstat")?;
-        let stats = parse_numstat_z(&output.stdout);
         if !with_patches {
-            return Ok(stats
+            let output = self
+                .run_with_env(
+                    Some(worktree),
+                    &["diff", "--numstat", "-z", "-M", "HEAD"],
+                    &env,
+                )
+                .await?;
+            Self::diff_ok(&output, "diff --numstat")?;
+            return Ok(parse_numstat_z(&output.stdout)
                 .into_iter()
                 .map(|stat| (stat, String::new()))
                 .collect());
         }
         let mut args = PATCH_ARGS.to_vec();
+        args.extend(NUMSTAT_WITH_PATCH);
         args.push("HEAD");
-        let whole = self.run_with_env(Some(worktree), &args, &env).await?;
-        Self::diff_ok(&whole, "diff")?;
-        with_patches_from(stats, &Self::stdout(&whole), |paths| async move {
+        let output = self.run_with_env(Some(worktree), &args, &env).await?;
+        Self::diff_ok(&output, "diff")?;
+        let (stats, whole) = parse_numstat_then_patch(&output.stdout);
+        with_patches_from(stats, &whole, |paths| async move {
             let mut args = vec!["--literal-pathspecs"];
             args.extend(PATCH_ARGS);
             args.extend(["HEAD", "--"]);
@@ -642,17 +660,28 @@ impl Git {
         .await
     }
 
-    async fn scratch_index(&self, worktree: &Path) -> Result<PathBuf> {
-        let output = self
-            .run_unlocked(Some(worktree), &["rev-parse", "--git-path", "index"])
-            .await?;
-        Self::require_success(&output, "rev-parse --git-path index")?;
-        let index = worktree.join(Self::stdout(&output).trim());
+    /// A copy of the worktree's index to mark untracked files in, made byte by byte: see
+    /// [`byte_copy`].
+    async fn scratch_index(&self, worktree: &Path) -> Result<ScratchIndex> {
+        let index = match worktree_git_dir(worktree) {
+            Some(git_dir) => git_dir.join("index"),
+            None => {
+                let output = self
+                    .run_unlocked(Some(worktree), &["rev-parse", "--git-path", "index"])
+                    .await?;
+                Self::require_success(&output, "rev-parse --git-path index")?;
+                worktree.join(Self::stdout(&output).trim())
+            }
+        };
         let scratch = std::env::temp_dir().join(format!("cormux-index-{}", uuid::Uuid::new_v4()));
-        tokio::fs::copy(&index, &scratch)
+        // Guarded before the copy, so a copy cut short is cleaned up too.
+        let guard = ScratchIndex(scratch);
+        let to = guard.0.clone();
+        tokio::task::spawn_blocking(move || byte_copy(&index, &to))
             .await
+            .map_err(|error| Error::Git(error.to_string()))?
             .map_err(|error| Error::Git(error.to_string()))?;
-        Ok(scratch)
+        Ok(guard)
     }
 
     pub async fn range_changes(
@@ -660,15 +689,16 @@ impl Git {
         worktree: &Path,
         range: &str,
     ) -> Result<Vec<(FileStat, String)>> {
-        let stats = self.numstat_range(worktree, range).await?;
+        let mut args = PATCH_ARGS.to_vec();
+        args.extend(NUMSTAT_WITH_PATCH);
+        args.push(range);
+        let output = self.run(worktree, &args).await?;
+        Self::diff_ok(&output, "diff range")?;
+        let (stats, whole) = parse_numstat_then_patch(&output.stdout);
         if stats.is_empty() {
             return Ok(Vec::new());
         }
-        let mut args = PATCH_ARGS.to_vec();
-        args.push(range);
-        let whole = self.run(worktree, &args).await?;
-        Self::diff_ok(&whole, "diff range")?;
-        with_patches_from(stats, &Self::stdout(&whole), |paths| async move {
+        with_patches_from(stats, &whole, |paths| async move {
             let mut args = vec!["--literal-pathspecs"];
             args.extend(PATCH_ARGS);
             args.extend([range, "--"]);
@@ -1123,12 +1153,55 @@ pub fn checked_out_branch(worktree: &Path) -> Option<String> {
     parse_head(&head)
 }
 
-fn parse_head(head: &str) -> Option<String> {
+pub(crate) fn parse_head(head: &str) -> Option<String> {
     let Some(reference) = head.trim().strip_prefix("ref:") else {
         return Some(String::new());
     };
     let branch = reference.trim().strip_prefix("refs/heads/")?;
     (branch != ".invalid").then(|| branch.to_string())
+}
+
+/// `git diff --numstat -z -p`: the numstat records, then an empty field, then the whole patch.
+fn parse_numstat_then_patch(bytes: &[u8]) -> (Vec<FileStat>, String) {
+    let field_at = |start: usize| -> (&[u8], usize) {
+        match bytes[start..].iter().position(|byte| *byte == 0) {
+            Some(length) => (&bytes[start..start + length], start + length + 1),
+            None => (&bytes[start..], bytes.len()),
+        }
+    };
+    let text = |field: &[u8]| String::from_utf8_lossy(field).into_owned();
+    let mut files = Vec::new();
+    let mut at = 0;
+    while at < bytes.len() {
+        let (record, next) = field_at(at);
+        if record.is_empty() {
+            at = next;
+            break;
+        }
+        let record = text(record);
+        let mut parts = record.splitn(3, '\t');
+        let (Some(added), Some(deleted), Some(path)) = (parts.next(), parts.next(), parts.next())
+        else {
+            // Not a count: the patch, with no separator before it.
+            break;
+        };
+        at = next;
+        let (path, old_path) = if path.is_empty() {
+            let (old, after_old) = field_at(at);
+            let (new, after_new) = field_at(after_old);
+            at = after_new;
+            (text(new), Some(text(old)))
+        } else {
+            (path.to_string(), None)
+        };
+        files.push(FileStat {
+            path,
+            old_path,
+            added: added.parse().unwrap_or(0),
+            deleted: deleted.parse().unwrap_or(0),
+        });
+    }
+    (files, text(&bytes[at.min(bytes.len())..]))
 }
 
 /// `git diff --numstat -z`: `added\tdeleted\tpath\0`, or for a rename
@@ -1305,8 +1378,8 @@ mod tests {
 
         let changes = git.uncommitted_changes(&repo, true).await.unwrap();
         assert_eq!(changes.len(), 8);
-        let index = git.scratch_index(&repo).await.unwrap();
-        let index = index.to_string_lossy().to_string();
+        let scratch = git.scratch_index(&repo).await.unwrap();
+        let index = scratch.0.to_string_lossy().to_string();
         let env = [("GIT_INDEX_FILE", index.as_str())];
         git.run_with_env(Some(&repo), &["add", "--intent-to-add", "--", "."], &env)
             .await
@@ -1832,5 +1905,102 @@ mod tests {
             .await;
         assert!(overlapped.is_err(), "ran while the worktree was busy");
         git.status_porcelain(&repo).await.unwrap();
+    }
+
+    /// Bug: each live-diff refresh ran `rev-parse --git-path index` for a path it could read
+    /// itself, and diffed twice, once for counts and once for the patch. Now it's one diff.
+    #[tokio::test]
+    async fn an_uncommitted_diff_is_one_git_diff() {
+        let git = fixtures::client();
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path();
+        fixtures::init_repo(repo);
+        std::fs::write(repo.join("a.txt"), "one\n").unwrap();
+        std::fs::write(repo.join("b.txt"), "one\ntwo\n").unwrap();
+        fixtures::git(repo, &["add", "-A"]);
+        fixtures::git(repo, &["commit", "-qm", "files"]);
+        std::fs::write(repo.join("a.txt"), "one\nmore\n").unwrap();
+        std::fs::rename(repo.join("b.txt"), repo.join("moved.txt")).unwrap();
+        std::fs::write(repo.join("new.txt"), "hi\n").unwrap();
+
+        let before = git.spawns();
+        let changes = git.uncommitted_changes(repo, true).await.unwrap();
+        // `add --intent-to-add`, then one diff for counts and patches.
+        assert_eq!(git.spawns() - before, 2);
+        let summary: Vec<_> = changes
+            .iter()
+            .map(|(stat, patch)| {
+                (
+                    stat.path.as_str(),
+                    stat.old_path.as_deref(),
+                    stat.added,
+                    stat.deleted,
+                    patch.starts_with(&stat.patch_header()),
+                )
+            })
+            .collect();
+        assert_eq!(
+            summary,
+            [
+                ("a.txt", None, 1, 0, true),
+                ("moved.txt", Some("b.txt"), 0, 0, true),
+                ("new.txt", None, 1, 0, true),
+            ]
+        );
+
+        let before = git.spawns();
+        let changes = git.range_changes(repo, "HEAD~1...HEAD").await.unwrap();
+        assert_eq!(git.spawns() - before, 1, "a range is one diff too");
+        let paths: Vec<_> = changes.iter().map(|(stat, _)| stat.path.as_str()).collect();
+        assert_eq!(paths, ["a.txt", "b.txt"]);
+    }
+
+    #[test]
+    fn counts_then_patch_split_at_the_empty_field() {
+        let raw = b"1\t0\ta.txt\0-\t-\tlogo.bin\x000\t0\t\0old.txt\0new.txt\0\0diff --git a/a.txt b/a.txt\n@@ -1 +1,2 @@\n a\n+b\n";
+        let (stats, patch) = parse_numstat_then_patch(raw);
+        assert_eq!(
+            stats,
+            [
+                FileStat {
+                    path: "a.txt".into(),
+                    old_path: None,
+                    added: 1,
+                    deleted: 0
+                },
+                FileStat {
+                    path: "logo.bin".into(),
+                    old_path: None,
+                    added: 0,
+                    deleted: 0
+                },
+                FileStat {
+                    path: "new.txt".into(),
+                    old_path: Some("old.txt".into()),
+                    added: 0,
+                    deleted: 0
+                },
+            ]
+        );
+        assert_eq!(patch, "diff --git a/a.txt b/a.txt\n@@ -1 +1,2 @@\n a\n+b\n");
+        assert_eq!(parse_numstat_then_patch(b""), (Vec::new(), String::new()));
+    }
+
+    /// A diff dropped half way (the panel closed, the app quit) left its index copy in `$TMPDIR`.
+    #[tokio::test]
+    async fn a_scratch_index_is_gone_once_dropped() {
+        let git = fixtures::client();
+        let dir = tempfile::tempdir().unwrap();
+        fixtures::init_repo(dir.path());
+        std::fs::write(dir.path().join("a.txt"), "a\n").unwrap();
+        fixtures::git(dir.path(), &["add", "a.txt"]);
+        let scratch = git.scratch_index(dir.path()).await.unwrap();
+        let path = scratch.0.clone();
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            std::fs::read(dir.path().join(".git/index")).unwrap()
+        );
+        drop(scratch);
+        assert!(!path.exists());
     }
 }
