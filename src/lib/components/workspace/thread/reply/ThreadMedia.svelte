@@ -12,16 +12,19 @@
     source,
     alt,
     workdir,
+    asOfMs,
   }: {
     /** The local path or file URL the agent referenced. */
     source: string
     alt: string
     /** The thread's worktree, for relative references. */
     workdir?: string
+    /** When the reply was written, so it shows the file as it was then. */
+    asOfMs?: number
   } = $props()
 
   let resolved = $state.raw<ResolvedMedia | null | undefined>(
-    untrack(() => resolvedMediaNow(source, workdir)),
+    untrack(() => resolvedMediaNow(source, workdir, asOfMs)),
   )
   let expanded = $state(false)
 
@@ -31,10 +34,10 @@
     let live = true
     // Read into a local, not back from `resolved`: reading it would make this effect re-run
     // on its own write.
-    const now = resolvedMediaNow(source, workdir)
+    const now = resolvedMediaNow(source, workdir, asOfMs)
     resolved = now
     if (now) return
-    void resolveLocalMedia(source, workdir).then((media) => {
+    void resolveLocalMedia(source, workdir, asOfMs).then((media) => {
       if (live) resolved = media
     })
     return () => {

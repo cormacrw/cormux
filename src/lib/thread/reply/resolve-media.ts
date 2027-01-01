@@ -17,8 +17,14 @@ const resolvedCache = new Map<string, Promise<ResolvedMedia | null>>()
 // draws its media at full size in its first frame, instead of a placeholder that then grows.
 const landed = new Map<string, ResolvedMedia>()
 
-function keyOf(source: string, workdir: string | undefined) {
-  return `${workdir ?? ''}\0${source}`
+// The same path in two replies can be two versions of the file, so the reply's time is part
+// of the key.
+function keyOf(
+  source: string,
+  workdir: string | undefined,
+  asOfMs: number | undefined,
+) {
+  return `${workdir ?? ''}\0${source}\0${asOfMs ?? ''}`
 }
 
 function toResolved(media: ThreadMedia): ResolvedMedia {
@@ -36,28 +42,32 @@ function toResolved(media: ThreadMedia): ResolvedMedia {
 export function resolvedMediaNow(
   source: string,
   workdir: string | undefined,
+  asOfMs?: number,
 ): ResolvedMedia | undefined {
-  return landed.get(keyOf(source, workdir))
+  return landed.get(keyOf(source, workdir, asOfMs))
 }
 
 /**
  * Asks the core to copy the referenced file into its media folder and say how
- * to show it. A file it found is cached per source and workdir, so re-renders and
+ * to show it, as it was when the reply was written (`asOfMs`): an overwritten
+ * screenshot still shows its old version in the reply that showed it. A file it
+ * found is cached per source, workdir and reply time, so re-renders and
  * re-opens of a thread resolve it once. A null result means it isn't showable media
  * (yet: it's asked again next time), and a failure is logged rather than kept.
  */
 export function resolveLocalMedia(
   source: string,
   workdir: string | undefined,
+  asOfMs?: number,
 ): Promise<ResolvedMedia | null> {
-  const key = keyOf(source, workdir)
+  const key = keyOf(source, workdir, asOfMs)
   const cached = resolvedCache.get(key)
   if (cached) return cached
   const forget = () => {
     if (resolvedCache.get(key) === pending) resolvedCache.delete(key)
   }
   const pending = commands
-    .resolveThreadMedia(source, workdir ?? null)
+    .resolveThreadMedia(source, workdir ?? null, asOfMs ?? null)
     .then((result) => {
       if (result.status === 'error') {
         console.warn(`could not resolve media ${source}`, result.error)

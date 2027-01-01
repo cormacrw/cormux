@@ -76,6 +76,7 @@ const ON_RESTART: &[state::OnRestart] = &[approvals::on_restart, workspaces::res
 /// The features that react to what happens in the core; the bus hands each event to them in
 /// `bus::Listener` order.
 fn start_listeners(state: &AppState) {
+    thread_media::start(state);
     feedback::start(&state.bus, &state.out, &state.store);
     orchestration::start(state);
 }
