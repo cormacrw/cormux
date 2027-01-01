@@ -270,7 +270,7 @@ fn copy_in_with(media_dir: &Path, path: &Path) -> Result<Option<ThreadMedia>> {
     let stored = media_dir.join(&stored_name);
     let already = std::fs::metadata(&stored).is_ok_and(|meta| meta.len() == metadata.len());
     if !already {
-        std::fs::copy(path, &stored)
+        media::put_whole(&stored, |temp| std::fs::copy(path, temp).map(|_| ()))
             .map_err(|error| crate::error::Error::Workspace(error.to_string()))?;
     }
     let size = match format.kind {
@@ -474,6 +474,52 @@ mod tests {
         .unwrap()
         .unwrap();
         assert_eq!(by_file_url.path, by_absolute.path);
+    }
+
+    /// Bug: a stored copy left part-written (a crash, a second resolve racing a slow copy) was
+    /// truncated and rewritten in place, so a phone reading it, which keeps media for a year,
+    /// could cache half a file. The new copy now takes the name whole; the old file, and a
+    /// reader partway through it, are left alone.
+    #[test]
+    fn a_partial_copy_is_replaced_whole_not_rewritten_in_place() {
+        use std::io::Read;
+        use std::os::unix::fs::MetadataExt;
+        let (_dir, root) = root();
+        let source = root.join("shot.png");
+        let mut png = PNG.to_vec();
+        png.resize(64 * 1024, 7);
+        std::fs::write(&source, &png).unwrap();
+        let media = root.join("media");
+        let first = resolve_with(&media, source.to_str().unwrap(), None)
+            .unwrap()
+            .unwrap();
+        let stored = PathBuf::from(&first.path);
+        std::fs::write(&stored, &png[..1000]).unwrap();
+        let partial = std::fs::metadata(&stored).unwrap().ino();
+        let mut reader = std::fs::File::open(&stored).unwrap();
+
+        let again = resolve_with(&media, source.to_str().unwrap(), None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(again.path, first.path);
+        assert_eq!(std::fs::read(&stored).unwrap(), png);
+        assert_ne!(
+            std::fs::metadata(&stored).unwrap().ino(),
+            partial,
+            "rewritten in place"
+        );
+        let mut read = Vec::new();
+        reader.read_to_end(&mut read).unwrap();
+        assert_eq!(
+            read,
+            &png[..1000],
+            "a reader partway through keeps its file"
+        );
+        assert_eq!(
+            std::fs::read_dir(&media).unwrap().count(),
+            1,
+            "no temp left"
+        );
     }
 
     #[test]
