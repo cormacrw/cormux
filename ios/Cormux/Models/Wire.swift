@@ -66,9 +66,11 @@ struct PersistedSnapshot: Decodable {
     var deleteWhenMerged: [String]
     /// The PRs the Mac has synced from GitHub.
     var pullRequests: [PrRow]
+    /// What the open threads' agents pinned with `attach_entity`, oldest first.
+    var entities: [EntityRow]
 
     enum CodingKeys: String, CodingKey {
-        case repos, workspaces, threads, threadActivity, approvals, deleteWhenMerged, pullRequests
+        case repos, workspaces, threads, threadActivity, approvals, deleteWhenMerged, pullRequests, entities
     }
 
     init(from decoder: Decoder) throws {
@@ -80,7 +82,15 @@ struct PersistedSnapshot: Decodable {
         approvals = c.lossy(ApprovalRow.self, .approvals)
         deleteWhenMerged = c.lossy(String.self, .deleteWhenMerged)
         pullRequests = c.lossy(PrRow.self, .pullRequests)
+        entities = c.lossy(EntityRow.self, .entities)
     }
+}
+
+/// A PR, ticket, doc or link a thread's agent attached to its work.
+struct EntityRow: Decodable {
+    var threadId: String
+    var name: String
+    var url: String
 }
 
 /// A synced pull request. Only what the PR icon and its link read.

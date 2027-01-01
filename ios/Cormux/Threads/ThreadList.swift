@@ -32,6 +32,9 @@ struct ThreadSummary: Identifiable, Equatable {
     var deleteWhenMerged = false
     /// The pull request for the thread's branch, the one the Mac's sidebar shows.
     var pr: ThreadPr? = nil
+    /// What its agent attached with `attach_entity`, oldest first, without the branch's PR,
+    /// which `pr` already shows.
+    var references: [ThreadReference] = []
 
     var isWaiting: Bool { need != nil }
 
@@ -160,6 +163,8 @@ struct HomeModel: Equatable {
         let opened = Dictionary(keepingFirst: persisted.workspaces.compactMap { row in row.prNumber.map { (row.id, (number: $0, url: row.prHtmlUrl)) } })
         var approvals: [String: [ApprovalRow]] = [:]
         for row in persisted.approvals { approvals[row.threadId, default: []].append(row) }
+        var attached: [String: [EntityRow]] = [:]
+        for row in persisted.entities { attached[row.threadId, default: []].append(row) }
 
         var waiting: [ThreadSummary] = []
         var working: [ThreadSummary] = []
@@ -182,6 +187,12 @@ struct HomeModel: Equatable {
             // A workspace's own thread is titled by its role; the workspace's name says what it is.
             let isOwn = ownThread[workspace.id] == thread.id
             let title = isOwn || thread.title.isEmpty ? workspace.name : thread.title
+            let pr = ThreadPr.find(
+                repoId: workspace.repoId,
+                branch: workspace.branch,
+                opened: opened[workspace.id],
+                synced: persisted.pullRequests
+            )
             let summary = ThreadSummary(
                 id: thread.id,
                 workspaceId: workspace.id,
@@ -198,12 +209,8 @@ struct HomeModel: Equatable {
                 pendingApprovals: pending,
                 canDeleteWhenMerged: isOwn,
                 deleteWhenMerged: deletingWhenMerged.contains(thread.id),
-                pr: ThreadPr.find(
-                    repoId: workspace.repoId,
-                    branch: workspace.branch,
-                    opened: opened[workspace.id],
-                    synced: persisted.pullRequests
-                )
+                pr: pr,
+                references: ThreadReference.list(attached[thread.id] ?? [], without: pr?.url)
             )
             if waits { waiting.append(summary) } else { working.append(summary) }
         }

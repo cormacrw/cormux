@@ -315,7 +315,8 @@ struct ErrorStateView: View {
 }
 
 #if DEBUG
-/// The loading and failure screens, for looking at them without a Mac. See `CormuxApp.states`.
+/// The loading and failure screens, and the thread sheet with references, for looking at them
+/// without a Mac. See `CormuxApp.states`.
 struct LoadingStatesGallery: View {
     let only: String
     @Environment(\.theme) private var theme
@@ -337,6 +338,12 @@ struct LoadingStatesGallery: View {
                         retry: { try? await Task.sleep(nanoseconds: 1_500_000_000) }
                     )
                     .background(theme.page.ignoresSafeArea())
+                case "thread-sheet":
+                    ConversationSkeleton()
+                        .background(theme.page.ignoresSafeArea())
+                        .sheet(isPresented: .constant(true)) {
+                            ThreadActionsSheet(thread: Self.sampleThread) {}
+                        }
                 default:
                     ThreadListSkeleton()
                         .scrollContentBackground(.hidden)
@@ -347,5 +354,21 @@ struct LoadingStatesGallery: View {
             .navigationBarTitleDisplayMode(.inline)
         }
     }
+
+    private static let sampleThread: ThreadSummary = {
+        let references = [
+            ("iOS references section", "https://linear.app/acme/issue/COR-204"),
+            ("Phone runner design", "https://www.notion.so/acme/phone-runner"),
+            ("Show references on the Mac", "https://github.com/acme/cormux/pull/48"),
+            ("Apple HIG: Sheets", "https://developer.apple.com/design/human-interface-guidelines/sheets"),
+        ].compactMap { ThreadReference(name: $0.0, url: $0.1) }
+        return ThreadSummary(
+            id: "sample", workspaceId: "w", title: "Fix the loading state", repoId: "r",
+            repoName: "cormux", branch: "feat/ios-references-section", engine: "claude",
+            status: .running, pendingApprovals: [],
+            pr: ThreadPr(number: 60, url: URL(string: "https://github.com/acme/cormux/pull/60"), state: .draft),
+            references: references
+        )
+    }()
 }
 #endif
