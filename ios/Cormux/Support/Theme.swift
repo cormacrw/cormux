@@ -225,6 +225,17 @@ extension View {
             background(.ultraThinMaterial, in: shape)
         }
     }
+
+    /// The system's glass button for the pills under a message field, and a bordered capsule
+    /// before it had one.
+    @ViewBuilder
+    func glassPills() -> some View {
+        if #available(iOS 26.0, *) {
+            buttonStyle(.glass).buttonBorderShape(.capsule)
+        } else {
+            buttonStyle(.bordered).buttonBorderShape(.capsule)
+        }
+    }
 }
 
 @available(iOS 18.0, *)

@@ -94,8 +94,18 @@ pub async fn for_thread(state: &AppState, thread_id: &str) -> Result<Vec<Skill>>
 /// Skills a new thread off this repo will have, before its worktree exists: none unless it will
 /// run on Claude, the default engine.
 pub async fn for_repo(state: &AppState, repo_id: &str) -> Result<Vec<Skill>> {
+    for_new_thread(state, repo_id, None).await
+}
+
+/// Skills a new thread off this repo on `engine` will have; without one, the default engine's.
+/// A phone picks the engine before the thread starts, so it says which.
+pub async fn for_new_thread(
+    state: &AppState,
+    repo_id: &str,
+    engine: Option<EngineKind>,
+) -> Result<Vec<Skill>> {
     let cwd = repo_path(state, repo_id)?;
-    if crate::settings::Settings::load(&state.store).default_engine() != EngineKind::Claude {
+    if crate::settings::Settings::engine_or_default(&state.store, engine) != EngineKind::Claude {
         return Ok(Vec::new());
     }
     list_in_background(cwd).await
