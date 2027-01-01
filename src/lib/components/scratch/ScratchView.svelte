@@ -10,14 +10,12 @@
   import { provideMediaHost } from '$lib/components/workspace/thread/reply/media-host'
   import { nav } from '$lib/core/nav.svelte'
   import type { Scratch } from '$lib/state/scratches.svelte'
-  import { engineDisplayName } from '$lib/engine/engines'
 
   const scratch = $derived<Scratch | undefined>(
     nav.scratchId ? scratches.getById(nav.scratchId) : undefined,
   )
   const repo = $derived(scratch ? repos.getById(scratch.repoId) : undefined)
   const repoPath = $derived(repo?.path ?? scratch?.repoId ?? '')
-  const engineName = $derived(engineDisplayName(scratch?.engine ?? 'claude'))
 
   let headingEl = $state<HTMLHeadingElement | null>(null)
   let sectionEl: HTMLElement | undefined = $state()
@@ -91,8 +89,6 @@
 
     <ThreadConversation
       threadId={scratch.threadId}
-      role=""
-      engine={engineName}
       {source}
       odId="session-thread"
       contentClass="pb-4 pt-6"

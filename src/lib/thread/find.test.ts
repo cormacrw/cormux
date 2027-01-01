@@ -6,8 +6,7 @@ const rows: TimelineRow[] = [
   {
     kind: 'speaker',
     id: 'speaker-1',
-    role: 'Lead',
-    engine: 'Claude Code',
+    model: 'Opus 5.6',
     seq: 1,
     atMs: 0,
   },
@@ -83,7 +82,7 @@ describe('findMatches', () => {
   })
 
   it('skips speaker rows, which only label a turn', () => {
-    expect(findMatches(rows, 'Lead')).toEqual([])
+    expect(findMatches(rows, 'Opus')).toEqual([])
   })
 
   it('searches what a reply shows, not the findings JSON it hides', () => {
