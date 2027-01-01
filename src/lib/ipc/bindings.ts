@@ -407,6 +407,17 @@ async getWorkspaceStack(workspaceId: string) : Promise<Result<WorkspaceStack, Er
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * Only what the sidebar's PR icons need, for the background refresh.
+ */
+async getWorkspaceStackPrs(workspaceId: string) : Promise<Result<WorkspaceStackPrs, Error>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("get_workspace_stack_prs", { workspaceId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async addStackBranch(input: CreateWorkspaceBranchInput) : Promise<Result<null, Error>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("add_stack_branch", { input }) };
@@ -1419,6 +1430,7 @@ parent: string; files: number; additions: number; deletions: number; commits: nu
  * Why this workspace can't check it out (another has it, or the repo's checkout).
  */
 hold: BranchHold | null }
+export type StackBranchPr = { name: string; merged: boolean; queued: boolean; pr: StackPullRequest | null }
 export type StackPrState = "open" | "merged" | "queued"
 export type StackPullRequest = { number: number; url: string | null; state: StackPrState }
 export type StackStatus = 
@@ -1500,8 +1512,9 @@ export type ThreadMedia = { kind: MediaKind; name: string;
  */
 path: string; 
 /**
- * A data URL for images small enough to show directly, for the phone; `None` otherwise,
- * and always for the desktop webview, which loads `path`.
+ * No longer filled: the desktop loads `path`, and the phone loads the copy from the
+ * runner, which is a third smaller than the data URL it was sent inline. Kept, always
+ * `None`, for phones built when it was.
  */
 previewUrl: string | null; 
 /**
@@ -1831,6 +1844,16 @@ branches: StackBranch[];
  * Why Add branch can't add here now, by the stack's shape; `None` when it can.
  */
 addBlock: string | null }
+/**
+ * What the sidebar's PR icons need of a workspace's stack: each branch's pull request and
+ * whether it merged or joined the merge queue. No line counts, rebase checks or holds.
+ */
+export type WorkspaceStackPrs = { workspaceId: string; 
+/**
+ * The checked-out branch is in a stack. When it isn't, nothing here says whether it
+ * merged; GitHub is asked about the branch instead (`check_workspace_merged`).
+ */
+stacked: boolean; branches: StackBranchPr[] }
 export type WorktreeDiff = { workspaceId: string; 
 /**
  * What the diff shows; `None` means uncommitted changes vs `HEAD`.

@@ -138,6 +138,19 @@ export function gitHandlers({
   return {
     get_workspace_stack: ({ workspaceId }: { workspaceId: string }) =>
       stackFor(workspaceId),
+    get_workspace_stack_prs: ({ workspaceId }: { workspaceId: string }) => {
+      const stack = stackFor(workspaceId)
+      return {
+        workspaceId,
+        stacked: stack.status === 'stacked',
+        branches: stack.branches.map(({ name, merged, queued, pr }) => ({
+          name,
+          merged,
+          queued,
+          pr,
+        })),
+      }
+    },
     switch_workspace_branch: ({ input }: Input<'switch_workspace_branch'>) => {
       setFixtureBranch(input.workspaceId, input.branch)
       return null
