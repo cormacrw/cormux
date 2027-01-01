@@ -61,6 +61,9 @@ final class RunnerClient {
     var deletionFailure: String?
 
     @ObservationIgnored private let tokens: TokenStore
+    /// The Keychain's token, read once: `api` is asked for on every request and image, and a
+    /// Keychain read is a synchronous trip to `securityd`. Set wherever the pairing changes.
+    @ObservationIgnored private var token: String?
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var sync = SnapshotSync()
     @ObservationIgnored private var backoff = Backoff()
@@ -85,8 +88,9 @@ final class RunnerClient {
         #endif
         if let data = defaults.data(forKey: Self.pairingKey),
            let saved = try? JSONDecoder().decode(Pairing.self, from: data),
-           tokens.read() != nil {
+           let token = tokens.read() {
             pairing = saved
+            self.token = token
             link = .connecting
         }
         if let saved = defaults.dictionary(forKey: Self.seenKey) as? [String: Double] { seenAtMs = saved }
@@ -118,7 +122,7 @@ final class RunnerClient {
 
     var api: RunnerAPI? {
         guard let pairing else { return nil }
-        return RunnerAPI(endpoint: pairing.endpoint, token: tokens.read())
+        return RunnerAPI(endpoint: pairing.endpoint, token: token)
     }
 
     /// The API, or the error an unpaired phone gets for asking.
@@ -139,6 +143,7 @@ final class RunnerClient {
         let health = try? await open.health()
         let name = pairingLink.macName ?? health?.name ?? "Mac"
         try tokens.write(paired.token)
+        token = paired.token
         savePairing(Pairing(endpoint: pairingLink.endpoint, macName: name))
         resetState()
         link = .connecting
@@ -148,6 +153,7 @@ final class RunnerClient {
     func unpair() {
         stop()
         tokens.delete()
+        token = nil
         defaults.removeObject(forKey: Self.pairingKey)
         pairing = nil
         resetState()
