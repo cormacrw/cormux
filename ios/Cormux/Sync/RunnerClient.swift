@@ -121,6 +121,12 @@ final class RunnerClient {
         return RunnerAPI(endpoint: pairing.endpoint, token: tokens.read())
     }
 
+    /// The API, or the error an unpaired phone gets for asking.
+    private func pairedAPI() throws -> RunnerAPI {
+        guard let api else { throw RunnerError.unauthorized }
+        return api
+    }
+
     var macName: String { pairing?.macName ?? "Your Mac" }
 
     // MARK: Pairing
@@ -186,14 +192,23 @@ final class RunnerClient {
         guard pairing != nil, loop == nil else { return }
         if link == .unpaired { link = .connecting }
         watchNetwork()
+        startLoop()
+    }
+
+    private func startLoop() {
         loop = Task { [weak self] in await self?.run() }
     }
 
-    func stop() {
+    /// Ends the loop and the socket it holds.
+    private func dropConnection() {
         loop?.cancel()
         loop = nil
         socket?.close()
         socket = nil
+    }
+
+    func stop() {
+        dropConnection()
         pathMonitor?.cancel()
         pathMonitor = nil
         lastPath = nil
@@ -203,13 +218,10 @@ final class RunnerClient {
     /// changed, or the user asked.
     func reconnectNow() {
         guard pairing != nil else { return }
-        loop?.cancel()
-        loop = nil
-        socket?.close()
-        socket = nil
+        dropConnection()
         backoff.reset()
         if link != .connected { link = link == .notPaired ? .notPaired : .connecting }
-        loop = Task { [weak self] in await self?.run() }
+        startLoop()
     }
 
     /// The app is in front again. A connection that still answers is kept; anything else is retried.
@@ -355,7 +367,7 @@ final class RunnerClient {
         guard model != home else { return }
         home = model
         if seenBaselineMs == 0 {
-            seenBaselineMs = Date().timeIntervalSince1970 * 1000
+            seenBaselineMs = Date().epochMs
             defaults.set(seenBaselineMs, forKey: Self.seenBaselineKey)
         }
         // Threads that are gone take their record with them.
@@ -365,7 +377,7 @@ final class RunnerClient {
             defaults.set(seenAtMs, forKey: Self.seenKey)
         }
         // So do snoozes, and ones that have run out.
-        let now = Date().timeIntervalSince1970 * 1000
+        let now = Date().epochMs
         let kept = snoozedUntilMs.filter { live.contains($0.key) && $0.value > now }
         if kept.count != snoozedUntilMs.count { saveSnoozes(kept) }
         // A deletion is done once the Mac's snapshot no longer has the thread.
@@ -407,7 +419,7 @@ final class RunnerClient {
 
     /// The thread is open on this phone, or just was: what it holds so far has been read.
     func markSeen(_ threadId: String) {
-        let now = Date().timeIntervalSince1970 * 1000
+        let now = Date().epochMs
         seenAtMs[threadId] = max(now, home?.thread(threadId)?.lastActivityMs ?? 0)
         defaults.set(seenAtMs, forKey: Self.seenKey)
     }
@@ -415,7 +427,7 @@ final class RunnerClient {
     /// Puts the thread away for `Snooze.durationMs`.
     func snooze(_ threadId: String) {
         var next = snoozedUntilMs
-        next[threadId] = Date().timeIntervalSince1970 * 1000 + Snooze.durationMs
+        next[threadId] = Date().epochMs + Snooze.durationMs
         saveSnoozes(next)
     }
 
@@ -445,19 +457,19 @@ final class RunnerClient {
     }
 
     func createThread(_ input: CreateWorkspaceInput) async throws -> CreatedThread {
-        guard let api else { throw RunnerError.unauthorized }
+        let api = try pairedAPI()
         let created = try await api.createThread(input)
         refresh()
         return created
     }
 
     func stop(threadId: String) async throws {
-        guard let api else { throw RunnerError.unauthorized }
+        let api = try pairedAPI()
         try await api.stop(threadId: threadId)
     }
 
     func deletePreview(threadId: String) async throws -> TeardownPreview {
-        guard let api else { throw RunnerError.unauthorized }
+        let api = try pairedAPI()
         return try await api.teardownPreview(threadId: threadId)
     }
 
@@ -491,7 +503,7 @@ final class RunnerClient {
     /// Deletes the thread on the Mac, branch and all if the Mac's preview said so.
     private func teardown(_ deletion: ThreadDeletion) async {
         do {
-            guard let api else { throw RunnerError.unauthorized }
+            let api = try pairedAPI()
             try await api.teardown(
                 threadId: deletion.thread.id,
                 deleteBranch: deletion.preview.deleteBranchDefault
@@ -508,7 +520,7 @@ final class RunnerClient {
     }
 
     func setDeleteWhenMerged(threadId: String, on: Bool) async throws {
-        guard let api else { throw RunnerError.unauthorized }
+        let api = try pairedAPI()
         try await api.setDeleteWhenMerged(threadId: threadId, on: on)
         refresh()
     }
@@ -541,7 +553,7 @@ final class RunnerClient {
         as state: Settlement,
         send: (RunnerAPI) async throws -> Void
     ) async throws -> AnswerOutcome {
-        guard let api else { throw RunnerError.unauthorized }
+        let api = try pairedAPI()
         do {
             try await send(api)
             settled[id] = state

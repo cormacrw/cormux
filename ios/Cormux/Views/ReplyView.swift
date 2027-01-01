@@ -33,10 +33,7 @@ struct ReplyView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .environment(\.openURL, OpenURLAction { url in
             // Web links go to Safari. Any other scheme in agent output is dropped.
-            guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
-                return .discarded
-            }
-            return .systemAction
+            url.isWebLink ? .systemAction : .discarded
         })
     }
 
@@ -93,7 +90,7 @@ private struct RunnerImageProvider: ImageProvider {
                     reference: MediaReference(source: source, alt: "", kind: .image),
                     workdir: workdir
                 )
-            } else if let url, let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" {
+            } else if let url, url.isWebLink {
                 Link(destination: url) {
                     Label(url.host ?? "Image", systemImage: "photo")
                         .font(.subheadline)

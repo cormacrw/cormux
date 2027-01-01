@@ -15,6 +15,7 @@ function palette(state: Partial<PaletteState>) {
   return buildPaletteCommands({
     reduceMotion: false,
     clickupConfigured: false,
+    recentWorkspaceIds: [],
     workspaces: [workspaceFixture()],
     scratches: [],
     bangs: [],
@@ -87,6 +88,37 @@ describe('buildPaletteCommands', () => {
     expect(labels).toContain('Run app in Auth')
     expect(labels).toContain('Pull 2 commits from main into Auth')
     expect(labels).toContain('Open Findings in Auth')
+  })
+
+  it('marks the core actions and ranks the recent workspaces', () => {
+    const commands = palette({
+      clickupConfigured: true,
+      recentWorkspaceIds: ['ws-2', 'ws-1'],
+      workspaces: [
+        workspaceFixture({ id: 'ws-1', name: 'One' }),
+        workspaceFixture({ id: 'ws-2', name: 'Two' }),
+        workspaceFixture({ id: 'ws-3', name: 'Three' }),
+      ],
+      appControlsFor: () =>
+        appControlsFor({
+          appStatus: 'stopped',
+          runBlock: null,
+          runCommand: '',
+        }),
+    })
+    expect(commands.filter((c) => c.core).map((c) => c.label)).toEqual([
+      'New thread',
+      'Go to sprint',
+      'Open settings',
+    ])
+    expect(
+      commands
+        .filter((c) => c.recentRank != null)
+        .map((c) => [c.label, c.recentRank]),
+    ).toEqual([
+      ['Open One', 1],
+      ['Open Two', 0],
+    ])
   })
 
   it("offers a workspace's retired threads, not its live one", () => {

@@ -11,9 +11,8 @@
 
   let { item, ctx }: RowProps<'toolRun'> = $props()
 
-  const collapsed = $derived(
-    runCollapses(item.steps, item.id === ctx.activeIds.run),
-  )
+  const live = $derived(item.id === ctx.activeIds.run)
+  const collapsed = $derived(runCollapses(item.steps, live))
 </script>
 
 <RowShell id={item.id} {ctx}>
@@ -24,21 +23,24 @@
       {ctx}
       class="group/run"
       odId="tool-run-summary"
-      summaryClass="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground select-none hover:text-foreground"
+      summaryClass="step-line cursor-pointer select-none hover:text-foreground"
     >
       {#snippet summary()}
         <ChevronRight
-          class="size-3 shrink-0 transition-transform group-open/run:rotate-90"
+          class="size-3.5 shrink-0 transition-transform group-open/run:rotate-90"
           aria-hidden="true"
         />
         <span class="truncate">{toolRunSummary(item.steps)}</span>
       {/snippet}
-      <div class="mt-1.5 border-l-2 border-border pl-3">
-        <RunSteps steps={item.steps} {ctx} />
+      <div class="step-children mt-0.5">
+        <RunSteps steps={item.steps} {ctx} {live} />
       </div>
     </Fold>
     {#if edited.length}
-      <ul class="mt-1.5 flex flex-wrap gap-1" data-od-id="files-touched">
+      <ul
+        class="step-indent mt-1 flex flex-wrap gap-1"
+        data-od-id="files-touched"
+      >
         {#each edited as path (path)}
           {@const file = ctx.workspace?.diffFile(path)}
           <li>
@@ -60,6 +62,6 @@
       </ul>
     {/if}
   {:else}
-    <RunSteps steps={item.steps} {ctx} />
+    <RunSteps steps={item.steps} {ctx} {live} />
   {/if}
 </RowShell>

@@ -2,8 +2,13 @@ import XCTest
 @testable import Cormux
 
 final class TimelineTests: XCTestCase {
-    private func timed(_ page: TranscriptPage) -> [TimedEvent] {
-        page.events.map { TimedEvent(seq: $0.seq, atMs: $0.atMs, conversation: $0.conversation, event: $0.event) }
+    /// The steps of the tool run at `index`, which fails the test when it isn't one.
+    private func run(_ fold: TimelineFold, at index: Int, line: UInt = #line) throws -> [RunStep] {
+        guard case .toolRun(let steps) = fold.items[index].kind else {
+            XCTFail("expected a run", line: line)
+            throw XCTSkip("not a run")
+        }
+        return steps
     }
 
     private func event(_ json: String) throws -> TranscriptEvent {
@@ -17,7 +22,7 @@ final class TimelineTests: XCTestCase {
     func testARealThreadFoldsIntoAConversation() throws {
         let page = try Fixture.decode(TranscriptPage.self, "thread-events")
         let snapshot = try Fixture.decode(Snapshot.self, "snapshot")
-        let events = Timeline.currentConversation(timed(page))
+        let events = Timeline.currentConversation(page.events.map(TimedEvent.init))
         let fold = Timeline.fold(events: events, approvals: snapshot.persisted.approvals)
         XCTAssertFalse(fold.items.isEmpty)
         XCTAssertEqual(Set(fold.items.map(\.id)).count, fold.items.count, "ids key the list, so they are unique")
@@ -68,7 +73,7 @@ final class TimelineTests: XCTestCase {
             try event(#"{"type":"messageChunk","role":"agent","text":"Done"}"#),
         ]), approvals: [])
         XCTAssertEqual(fold.items.count, 3)
-        guard case .toolRun(let steps) = fold.items[1].kind else { return XCTFail("expected a run") }
+        let steps = try run(fold, at: 1)
         XCTAssertEqual(steps.map(\.id), ["a", "b", "c"])
         XCTAssertEqual(steps[1].status, .completed)
         XCTAssertEqual(steps[1].locations, ["src/a.ts"])
@@ -85,7 +90,7 @@ final class TimelineTests: XCTestCase {
             try event(#"{"type":"toolCall","id":"child","title":"Read","role":{"kind":"read"},"status":"completed","locations":[],"detail":null,"parent_id":"agent"}"#),
         ]), approvals: [])
         XCTAssertEqual(fold.items.count, 2)
-        guard case .toolRun(let steps) = fold.items[0].kind else { return XCTFail("expected a run") }
+        let steps = try run(fold, at: 0)
         XCTAssertEqual(steps.first?.children.map(\.id), ["child"])
         XCTAssertTrue(steps[0].isRunningAgent)
     }
@@ -99,7 +104,7 @@ final class TimelineTests: XCTestCase {
             try event(#"{"type":"messageChunk","role":"agent","text":"Answer"}"#),
         ]), approvals: [])
         XCTAssertEqual(fold.items.count, 2)
-        guard case .toolRun(let steps) = fold.items[0].kind else { return XCTFail("expected a run") }
+        let steps = try run(fold, at: 0)
         XCTAssertTrue(steps[0].autoApproved)
         XCTAssertEqual(fold.items[1].kind, .reply("Answer"))
     }
