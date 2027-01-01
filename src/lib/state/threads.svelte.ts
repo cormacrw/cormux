@@ -23,8 +23,10 @@ export type Thread = {
   usage: ThreadUsage
   /** Readable but can't be continued: a workspace's older thread. */
   retired: boolean
-  /** The thread that started this one, when an agent did. */
+  /** The thread this one reports to, when an agent started it as a sub-thread. */
   parentThreadId: string | null
+  /** The thread that started this one, when an agent did, sub-thread or not. */
+  startedByThreadId: string | null
 }
 
 /** The snapshot's workspace threads, grouped in workspace order and created order within one. */
@@ -48,6 +50,7 @@ export function threadsFromSnapshot(snapshot: Snapshot): Thread[] {
       hasSession: thread.sessionId != null,
       retired: thread.retired,
       parentThreadId: thread.parentThreadId,
+      startedByThreadId: thread.startedByThreadId,
       usage: {
         usedTokens: thread.usedTokens,
         contextSize: thread.contextSize,
@@ -92,6 +95,17 @@ export class ThreadsStore {
     return map
   })
 
+  private readonly byStarter = $derived.by(() => {
+    const map = new Map<string, Thread[]>()
+    for (const thread of this.items) {
+      if (!thread.startedByThreadId) continue
+      const list = map.get(thread.startedByThreadId)
+      if (list) list.push(thread)
+      else map.set(thread.startedByThreadId, [thread])
+    }
+    return map
+  })
+
   hydrate(items: Thread[]) {
     this.items = reuseRows(this.items, items)
   }
@@ -118,6 +132,11 @@ export class ThreadsStore {
 
   childrenOf(threadId: string): Thread[] {
     return this.byParent.get(threadId) ?? NO_THREADS
+  }
+
+  /** The threads this one's agent started, sub-threads or not; the same array until it changes. */
+  startedBy(threadId: string): Thread[] {
+    return this.byStarter.get(threadId) ?? NO_THREADS
   }
 
   retiredFor(workspaceId: string) {

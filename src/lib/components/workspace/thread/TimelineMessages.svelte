@@ -7,7 +7,6 @@
   import FindingsRow from './rows/FindingsRow.svelte'
   import PlanRow from './rows/PlanRow.svelte'
   import ReplyRow from './rows/ReplyRow.svelte'
-  import ReportsRow from './rows/ReportsRow.svelte'
   import ThoughtRow from './rows/ThoughtRow.svelte'
   import ToolRunRow from './rows/ToolRunRow.svelte'
   import UserRow from './rows/UserRow.svelte'
@@ -18,7 +17,6 @@
   /** How each kind of item draws; a new kind doesn't compile until it has a row here. */
   const ROW = {
     user: UserRow,
-    reports: ReportsRow,
     reply: ReplyRow,
     thought: ThoughtRow,
     toolRun: ToolRunRow,

@@ -172,7 +172,11 @@ export function seedFixtures(db: HarnessDb, scenario: HarnessScenario) {
     })
     persisted.workspaces.push(row)
     snapshot.workspaces.push(record)
-    persisted.threads.push(leadThreadFixture('th-billing', 'ws-billing'))
+    persisted.threads.push({
+      ...leadThreadFixture('th-billing', 'ws-billing'),
+      startedByThreadId: scenario.startedByLead ? 'th-lead' : null,
+      parentThreadId: scenario.startedByLead === 'subThread' ? 'th-lead' : null,
+    })
     snapshot.workspaceOwnThreads.push({
       workspaceId: 'ws-billing',
       threadId: 'th-billing',

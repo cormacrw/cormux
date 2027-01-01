@@ -114,3 +114,87 @@ test('the panel is off until turned on in Settings › Experimental', async ({
   await expect(panel).toBeVisible()
   await expect(panel.getByRole('link')).toHaveCount(3)
 })
+
+const spawn = (seq: number, id: string, action: string) => ({
+  id: 9000 + seq,
+  threadId: 'th-lead',
+  seq,
+  kind: 'tool',
+  payload: JSON.stringify({
+    type: 'toolCall',
+    id,
+    title: `Cormux: ${action}`,
+    role: { kind: 'mcp', server: 'Cormux', action },
+    status: 'completed',
+    locations: [],
+    detail: null,
+  }),
+  createdAt: '2026-11-07 10:00:00',
+})
+const said = (seq: number, role: string, text: string) => ({
+  id: 9000 + seq,
+  threadId: 'th-lead',
+  seq,
+  kind: 'message',
+  payload: JSON.stringify({ type: 'messageChunk', role, text }),
+  createdAt: '2026-11-07 10:00:00',
+})
+
+test('a thread the agent started is a reference on both threads, and nothing in the conversation', async ({
+  page,
+}) => {
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  await setScenario(page, {
+    secondWorkspace: true,
+    startedByLead: 'subThread',
+    timeline: [
+      said(1, 'user', 'Hand the billing bug to another thread'),
+      spawn(2, 'call-spawn', 'Create thread'),
+      spawn(3, 'call-check', 'Get thread'),
+      said(4, 'agent', 'I started a thread for the billing bug.'),
+    ],
+  })
+  await page.setViewportSize({ width: 1680, height: 900 })
+  await page.goto('/')
+  await page.getByRole('button', { name: /^OAuth login,/ }).click()
+  const timeline = page.locator('#timeline')
+  await expect(timeline).toContainText(
+    'I started a thread for the billing bug.',
+  )
+  // The calls that started and checked on it aren't steps in the conversation.
+  await expect(timeline).not.toContainText('Cormux')
+
+  // Off by default, the experiment only hides pinned links: threads always show.
+  const panel = page.getByRole('complementary', { name: /References/ })
+  const started = panel.locator('[data-od-id="thread-reference"]')
+  await expect(started).toHaveCount(1)
+  await expect(started).toContainText('Billing fix')
+  await expect(started).toContainText('Sub-thread')
+  await expect(started).toHaveAttribute('data-direction', 'started')
+
+  // The sidebar lists it like any other thread, not under its starter.
+  const row = page.locator('[data-od-id="thread-row-ws-billing"]')
+  await expect(row).not.toContainText('Started by')
+
+  mkdirSync('e2e/output', { recursive: true })
+  await page.screenshot({
+    path: 'e2e/output/thread-references-started.png',
+    animations: 'disabled',
+  })
+
+  await started.click()
+  const back = panel.locator('[data-od-id="thread-reference"]')
+  await expect(back).toHaveCount(1)
+  await expect(back).toContainText('OAuth login')
+  await expect(back).toContainText('Started this thread')
+  await expect(back).toHaveAttribute('data-direction', 'starter')
+  await page.screenshot({
+    path: 'e2e/output/thread-references-starter.png',
+    animations: 'disabled',
+  })
+
+  await back.click()
+  await expect(started).toContainText('Billing fix')
+  expect(errors).toEqual([])
+})

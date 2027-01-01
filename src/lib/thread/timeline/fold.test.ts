@@ -113,8 +113,8 @@ describe('the timeline fold', () => {
     ])
   })
 
-  // Bug: a sub-thread's report was a message from the user, markup and all.
-  it("shows sub-threads' reports as their own item, and times the turn they start", () => {
+  // A sub-thread shows in the References panel, so its report draws nothing here.
+  it("draws nothing for sub-threads' reports, and times the turn they start", () => {
     const report = {
       thread_id: 'c1',
       title: 'Fix login',
@@ -141,13 +141,39 @@ describe('the timeline fold', () => {
       },
     ])
 
-    expect(timeline.map((item) => item.kind)).toEqual([
-      'reports',
-      'reply',
-      'worked',
+    expect(timeline.map((item) => item.kind)).toEqual(['reply', 'worked'])
+    expect(timeline[1]).toMatchObject({ startedAtMs: 1000 })
+  })
+
+  it('starts a new plan in the turn reports start', () => {
+    const plan = (content: string): TranscriptEvent => ({
+      type: 'plan',
+      entries: [{ content, status: 'pending' }],
+    })
+    const timeline = items([
+      { type: 'messageChunk', role: 'user', text: 'Go' },
+      plan('First'),
+      { type: 'turnEnd', stop_reason: 'end_turn', error: null },
+      { type: 'threadReports', role: 'user', text: '', reports: [] },
+      plan('Second'),
     ])
-    expect(timeline[0]).toMatchObject({ id: 'reports-1', reports: [report] })
-    expect(timeline[2]).toMatchObject({ startedAtMs: 1000 })
+    expect(
+      timeline.flatMap((item) => (item.kind === 'plan' ? [item.steps] : [])),
+    ).toEqual([['First'], ['Second']])
+  })
+
+  it('leaves out calls to other threads, which the References panel shows', () => {
+    const call = (id: string, server: string, action: string) =>
+      toolCall(id, { kind: 'mcp', server, action })
+    const steps = stepsOf(
+      items([
+        call('spawn', 'Cormux', 'Create thread'),
+        call('pin', 'Cormux', 'Attach entity'),
+        call('fixed', 'Cormux', 'Mark finding fixed'),
+        call('pr', 'GitHub', 'Create thread'),
+      ])[0],
+    )
+    expect(steps.map((step) => step.id)).toEqual(['fixed', 'pr'])
   })
 
   it('marks steps that ran without asking', () => {

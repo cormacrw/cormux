@@ -20,32 +20,6 @@ export function splitThreadList<
 }
 
 /**
- * A thread's children sit right under it. One whose parent isn't in this list stays where it is,
- * since it has nothing to sit under.
- */
-export function nestThreadList<
-  T extends { id: string; parentId: string | null },
->(items: T[]): (T & { nested: boolean })[] {
-  const ids = new Set(items.map((item) => item.id))
-  const children = new Map<string, T[]>()
-  for (const item of items) {
-    if (item.parentId == null || !ids.has(item.parentId)) continue
-    const list = children.get(item.parentId)
-    if (list) list.push(item)
-    else children.set(item.parentId, [item])
-  }
-  const nested: (T & { nested: boolean })[] = []
-  for (const item of items) {
-    if (item.parentId != null && ids.has(item.parentId)) continue
-    nested.push({ ...item, nested: false })
-    for (const child of children.get(item.id) ?? []) {
-      nested.push({ ...child, nested: true })
-    }
-  }
-  return nested
-}
-
-/**
  * Most recent activity first, whether or not it needs you. Ties keep their order, so rows don't
  * swap for no reason.
  */

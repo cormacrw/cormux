@@ -3,7 +3,6 @@ import type {
   PlanStepStatus,
   TimelineStep,
   ToolCallStatus,
-  ThreadReport,
   ToolRole,
 } from '$lib/ipc/bindings'
 import type { RunSummary } from './reply/blocks/run'
@@ -45,14 +44,6 @@ export type RunStep = ToolStep | CoreStep
 
 export type TimelineItem =
   | { kind: 'user'; id: string; text: string; seq: number; atMs: number }
-  | {
-      /** What the thread's sub-threads reported to it, which its next turn starts on. */
-      kind: 'reports'
-      id: string
-      reports: ThreadReport[]
-      seq: number
-      atMs: number
-    }
   | { kind: 'reply'; id: string; text: string; seq: number; atMs: number }
   | { kind: 'thought'; id: string; text: string; seq: number; atMs: number }
   | { kind: 'toolRun'; id: string; steps: RunStep[]; seq: number }

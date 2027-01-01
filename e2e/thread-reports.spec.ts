@@ -2,9 +2,9 @@ import { expect, test } from '@playwright/test'
 import { mkdirSync } from 'node:fs'
 import { setScenario } from './harness'
 
-// Bug: a sub-thread's report was drawn as a message from the user, showing the
-// <thread_report> markup the engine is prompted with in a bubble signed "You".
-test('sub-thread reports draw as cards, not as a message from you', async ({
+// A sub-thread is a reference beside the conversation, so its report draws nothing in it: not
+// as a card, and never as the <thread_report> prompt in a bubble signed "You".
+test('sub-thread reports draw nothing in the conversation', async ({
   page,
 }) => {
   const errors: string[] = []
@@ -57,18 +57,12 @@ test('sub-thread reports draw as cards, not as a message from you', async ({
     .first()
     .click()
   const timeline = page.locator('#timeline')
-  const cards = timeline.locator('[data-od-id="thread-report"]')
 
-  await expect(cards).toHaveCount(2)
-  await expect(cards.first()).toContainText('Report from Thread spawn test')
-  await expect(cards.first()).toContainText('Finished its turn')
-  await expect(cards.first().locator('code')).toHaveText('src/app.ts')
-  await expect(cards.nth(1)).toContainText('Needs your approval')
-  // The prompt's markup is the engine's to read, and the user sent one message, not two.
+  await expect(timeline).toContainText('The first sub-thread said hello.')
+  await expect(timeline.locator('[data-od-id="thread-report"]')).toHaveCount(0)
+  await expect(timeline).not.toContainText('Thread spawn test')
   await expect(timeline).not.toContainText('thread_report')
   await expect(timeline.getByText(/^You/)).toHaveCount(1)
-  // The agent is named again where it answers the reports.
-  await expect(timeline.getByText('Claude Code')).toHaveCount(2)
   mkdirSync('e2e/output', { recursive: true })
   await timeline.screenshot({ path: 'e2e/output/thread-reports.png' })
   expect(errors).toEqual([])
