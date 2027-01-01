@@ -681,6 +681,7 @@ dependencies = [
  "libc",
  "log",
  "notify",
+ "objc2",
  "portable-pty",
  "qrcode",
  "reqwest 0.12.28",

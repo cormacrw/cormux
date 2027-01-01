@@ -43,6 +43,9 @@ axum = { version = "0.8", features = ["ws"] }
 qrcode = { version = "0.15.0", default-features = false }
 tokio-util = { version = "0.7.20", features = ["io"] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+
 [dev-dependencies]
 futures-util = "0.3.34"
 tempfile = "3"

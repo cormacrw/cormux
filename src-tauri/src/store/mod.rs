@@ -207,6 +207,29 @@ impl Store {
         self.with_read(workspace_threads_in)
     }
 
+    /// Every open thread with work to finish (see [`ThreadStatus::is_unfinished`]), scratches'
+    /// included, each with its workspace's name: what quitting would cut off.
+    pub fn unfinished_threads(&self) -> Result<Vec<(ThreadRow, String)>> {
+        let statuses = [
+            ThreadStatus::Running,
+            ThreadStatus::Provisioning,
+            ThreadStatus::Paused,
+        ];
+        debug_assert!(statuses.iter().all(|status| status.is_unfinished()));
+        self.with_read(|conn| {
+            let mut stmt = conn.prepare_cached(&format!(
+                "SELECT {}, w.name FROM threads t JOIN workspaces w ON w.id = t.workspace_id
+                 WHERE t.closed_at IS NULL AND t.status IN (?1, ?2, ?3)
+                 ORDER BY t.created_at, t.rowid",
+                thread_columns("t")
+            ))?;
+            let rows = stmt.query_map(statuses.map(ThreadStatus::as_str), |row| {
+                Ok((row_to_thread(row)?, row.get(THREAD_WIDTH)?))
+            })?;
+            Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+        })
+    }
+
     /// Runs `f` in one read transaction, so a write landing midway can't hand back rows that
     /// disagree (a thread whose workspace isn't in the same read).
     pub(crate) fn read_consistent<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
@@ -602,6 +625,39 @@ mod tests {
         assert_eq!(store.get_setting("k").unwrap().as_deref(), Some("v"));
         let refused = store.with_read(|conn| Ok(conn.execute("DELETE FROM settings", [])?));
         assert!(refused.is_err(), "the reader is read-only");
+    }
+
+    #[test]
+    fn unfinished_threads_are_the_open_ones_with_work_left_named_by_workspace() {
+        use ThreadStatus::{Idle, Paused, Provisioning, Running};
+        let store = Store::in_memory().unwrap();
+        store.seed_workspace("w1", WorkspaceLifecycle::Running);
+        store.seed_workspace("w2", WorkspaceLifecycle::Provisioning);
+        store.seed_thread("busy", "w1", Running);
+        store.seed_thread("held", "w1", Paused);
+        store.seed_thread("done", "w1", Idle);
+        store.seed_thread("setup", "w2", Provisioning);
+        store.seed_thread("shut", "w1", Running);
+        store
+            .with_conn(|conn| {
+                conn.execute(
+                    "UPDATE threads SET closed_at = datetime('now') WHERE id = 'shut'",
+                    [],
+                )?;
+                Ok(())
+            })
+            .unwrap();
+
+        let found: Vec<(String, String)> = store
+            .unfinished_threads()
+            .unwrap()
+            .into_iter()
+            .map(|(thread, workspace)| (thread.id, workspace))
+            .collect();
+        let mut ids: Vec<&str> = found.iter().map(|(id, _)| id.as_str()).collect();
+        ids.sort_unstable();
+        assert_eq!(ids, ["busy", "held", "setup"]);
+        assert!(found.contains(&("setup".into(), "w2".into())));
     }
 
     #[test]
