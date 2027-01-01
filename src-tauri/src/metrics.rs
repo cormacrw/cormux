@@ -1,12 +1,9 @@
-use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
-use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
 
 use crate::error::{Error, Result};
-use crate::process_tree::children_by_parent;
 use crate::state::AppState;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -19,37 +16,24 @@ pub struct MemorySample {
 /// The webview's content process is an XPC service rather than a child, so it isn't counted.
 #[derive(Clone)]
 pub struct Metrics {
-    system: Arc<Mutex<System>>,
     latest: Arc<Mutex<Option<MemorySample>>>,
 }
 
 impl Metrics {
     pub fn new() -> Self {
         Self {
-            system: Arc::new(Mutex::new(System::new())),
             latest: Arc::new(Mutex::new(None)),
         }
     }
 
-    /// The last reading, for readers that shouldn't pay for a walk of every process.
+    /// The last reading, for readers that shouldn't pay for a walk of the process tree.
     pub fn latest(&self) -> Option<MemorySample> {
         self.latest.lock().ok()?.clone()
     }
 
     pub fn sample(&self) -> Result<MemorySample> {
-        let mut system = self
-            .system
-            .lock()
-            .map_err(|error| crate::error::Error::Metrics(error.to_string()))?;
-        system.refresh_processes_specifics(
-            ProcessesToUpdate::All,
-            true,
-            ProcessRefreshKind::nothing().with_memory(),
-        );
-
-        let children = children_by_parent(&system);
         let sample = MemorySample {
-            total_bytes: tree_memory(&system, &children, std::process::id()),
+            total_bytes: tree_memory(std::process::id()),
         };
         if let Ok(mut latest) = self.latest.lock() {
             *latest = Some(sample.clone());
@@ -58,21 +42,13 @@ impl Metrics {
     }
 }
 
-fn tree_memory(system: &System, children: &HashMap<u32, Vec<u32>>, root: u32) -> u64 {
-    let mut total = 0u64;
-    let mut seen = HashSet::from([root]);
-    let mut stack = vec![root];
-    while let Some(pid) = stack.pop() {
-        if let Some(process) = system.process(Pid::from_u32(pid)) {
-            total = total.saturating_add(process.memory());
-        }
-        for child in children.get(&pid).into_iter().flatten() {
-            if seen.insert(*child) {
-                stack.push(*child);
-            }
-        }
-    }
-    total
+/// `root`'s resident memory and all its descendants'.
+fn tree_memory(root: u32) -> u64 {
+    crate::process_tree::descendants(&[root])
+        .into_iter()
+        .chain([root])
+        .filter_map(crate::process_tree::resident_bytes)
+        .fold(0u64, u64::saturating_add)
 }
 
 impl Default for Metrics {
@@ -136,27 +112,45 @@ mod tests {
             .args(["-c", "sleep 5 & wait"])
             .spawn()
             .unwrap();
-        let mut system = System::new();
-        let mut children = HashMap::new();
         for _ in 0..200 {
+            if !crate::process_tree::descendants(&[shell.id()]).is_empty() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let own = crate::process_tree::resident_bytes(shell.id()).unwrap_or(0);
+        let tree = tree_memory(shell.id());
+        shell.kill().unwrap();
+        shell.wait().unwrap();
+        assert!(own > 0);
+        assert!(tree > own, "the shell's sleep is counted: {tree} vs {own}");
+    }
+
+    /// What a sample costs: the walk of Cormux's own tree against the scan of every process it
+    /// replaced. `cargo test --release -- --ignored --nocapture sample_cost`.
+    #[test]
+    #[ignore = "a measurement, not a check"]
+    fn sample_cost() {
+        use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
+        let runs = 50;
+        let started = std::time::Instant::now();
+        let mut system = System::new();
+        for _ in 0..runs {
             system.refresh_processes_specifics(
                 ProcessesToUpdate::All,
                 true,
                 ProcessRefreshKind::nothing().with_memory(),
             );
-            children = children_by_parent(&system);
-            if children.contains_key(&shell.id()) {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        let own = system
-            .process(sysinfo::Pid::from_u32(shell.id()))
-            .map_or(0, sysinfo::Process::memory);
-        let tree = tree_memory(&system, &children, shell.id());
-        shell.kill().unwrap();
-        shell.wait().unwrap();
-        assert!(own > 0);
-        assert!(tree > own, "the shell's sleep is counted: {tree} vs {own}");
+        let scan = started.elapsed() / runs;
+        let started = std::time::Instant::now();
+        for _ in 0..runs {
+            tree_memory(std::process::id());
+        }
+        let walk = started.elapsed() / runs;
+        println!(
+            "processes on the machine: {}; every process: {scan:?}; own tree: {walk:?}",
+            system.processes().len()
+        );
     }
 }
