@@ -24,6 +24,8 @@ export type HarnessScenario = {
   secondRepo?: boolean
   /** URL `?slowReply`: a long reply at a real agent's pace instead of a quick one. */
   slowReply?: boolean
+  /** How long a message sent mid-turn waits before the agent reads it; 300ms if unset. */
+  landAfterMs?: number
   /**
    * Commands that take this many milliseconds to answer, for a test that wants to see their
    * loading state. Everything else answers at once. URL `?slowDiff` holds diff fetches long

@@ -8,7 +8,7 @@
 #[cfg(test)]
 pub mod fake;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -69,6 +69,18 @@ struct EngineTurn {
     open: bool,
     /// Cancelled while open; the turn's end says so.
     interrupted: bool,
+    /// Set for an engine that reports taking each prompt in (`EngineKind::reports_prompts_taken`).
+    tracks_takes: bool,
+    /// What each prompt it hasn't taken yet stands for, oldest first: the queued messages (by
+    /// seq) to land where the engine takes it, or nothing for one that started a turn.
+    untaken: VecDeque<Vec<i64>>,
+}
+
+impl EngineTurn {
+    /// Every queued message still waiting: none of them will be taken now.
+    fn release(&mut self) -> Vec<i64> {
+        self.untaken.drain(..).flatten().collect()
+    }
 }
 
 #[derive(Clone)]
@@ -276,7 +288,10 @@ impl ThreadRuntime {
             host_tools: Some((self.host_tools)(&settings, &thread)),
         };
         let last_active = Arc::new(Mutex::new(Instant::now()));
-        let turn = Arc::new(Mutex::new(EngineTurn::default()));
+        let turn = Arc::new(Mutex::new(EngineTurn {
+            tracks_takes: engine.reports_prompts_taken(),
+            ..EngineTurn::default()
+        }));
         let engine = self.launches.fetch_add(1, Ordering::Relaxed) + 1;
         let (output, reported) = mpsc::unbounded_channel();
         let (launched, launch_settled) = oneshot::channel();
@@ -409,13 +424,37 @@ impl ThreadRuntime {
     }
 
     pub fn prompt(&self, op: &ThreadOp, prompt: impl Into<Prompt>) -> Result<()> {
+        self.prompt_queued(op, prompt, Vec::new())
+    }
+
+    /// `prompt`, for a prompt that stands for the queued messages at `queued` (their seqs): once
+    /// the engine takes it, the transcript says so (`HostEvent::PromptsLanded`).
+    pub fn prompt_queued(
+        &self,
+        op: &ThreadOp,
+        prompt: impl Into<Prompt>,
+        queued: Vec<i64>,
+    ) -> Result<()> {
         self.send_with(
             op.thread_id(),
             EngineCommand::Prompt(prompt.into()),
             |turn| {
                 turn.open = true;
+                if turn.tracks_takes {
+                    turn.untaken.push_back(queued);
+                }
             },
         )
+    }
+
+    /// Whether the thread's engine says when it takes a prompt in, so one sent mid-turn can be
+    /// held back in the timeline until it does.
+    pub fn reports_takes(&self, thread_id: &str) -> bool {
+        self.threads.lock().is_ok_and(|threads| {
+            threads
+                .get(thread_id)
+                .is_some_and(|slot| slot.turn.lock().is_ok_and(|turn| turn.tracks_takes))
+        })
     }
 
     /// Whether the thread's engine has been prompted, or reported, since its last turn end.
@@ -437,10 +476,16 @@ impl ThreadRuntime {
     }
 
     /// Interrupts the engine's turn. If one is open, its end will say it was interrupted.
+    /// Queued messages it hadn't taken in land here: whatever the engine does with them now,
+    /// the timeline stops holding them back.
     pub fn cancel(&self, op: &ThreadOp) -> Result<()> {
+        let mut released = Vec::new();
         self.send_with(op.thread_id(), EngineCommand::Cancel, |turn| {
             turn.interrupted |= turn.open;
-        })
+            released = turn.release();
+        })?;
+        land(&self.transcript, op.thread_id(), released);
+        Ok(())
     }
 
     /// Signals every live engine's process group, and everything the engines started. For app
@@ -607,6 +652,16 @@ impl ThreadRuntime {
     }
 }
 
+/// Saves where queued messages landed, if any did.
+fn land(transcript: &Transcript, thread_id: &str, message_seqs: Vec<i64>) {
+    if message_seqs.is_empty() {
+        return;
+    }
+    if let Err(error) = transcript.append(thread_id, HostEvent::PromptsLanded { message_seqs }) {
+        log::warn!("saving where {thread_id}'s messages landed: {error}");
+    }
+}
+
 fn is_current(current: &Mutex<HashMap<String, u64>>, thread_id: &str, engine: u64) -> bool {
     current
         .lock()
@@ -644,6 +699,7 @@ impl Pump {
                     error,
                     next_queued,
                 } => self.turn_ended(HostEvent::TurnEnd { stop_reason, error }, next_queued),
+                EngineOutput::PromptTaken => self.taken(),
                 EngineOutput::Usage {
                     used_tokens,
                     context_size,
@@ -679,10 +735,34 @@ impl Pump {
         self.save(event);
     }
 
-    /// Saved, so after a reload the thread still says how its turn ended.
+    /// Saved, so after a reload the thread still says how its turn ended. A turn that ends with
+    /// nothing queued leaves nothing to take: what's still waiting lands with it.
     fn turn_ended(&self, end: HostEvent, next_queued: bool) {
+        if !next_queued {
+            self.release();
+        }
         self.save(end);
         self.ended(next_queued);
+    }
+
+    /// The engine took in its oldest prompt; the messages it stands for land here.
+    fn taken(&self) {
+        let landed = self
+            .turn
+            .lock()
+            .ok()
+            .and_then(|mut turn| turn.untaken.pop_front())
+            .unwrap_or_default();
+        land(&self.transcript, &self.thread_id, landed);
+    }
+
+    fn release(&self) {
+        let released = self
+            .turn
+            .lock()
+            .map(|mut turn| turn.release())
+            .unwrap_or_default();
+        land(&self.transcript, &self.thread_id, released);
     }
 
     fn save(&self, event: impl Into<TranscriptEvent>) {
@@ -714,6 +794,7 @@ impl Pump {
     /// The engine is gone. That ends its turn only if one was open: a turn that already
     /// reported its end (as a failed read does just before the output closes) ends once.
     fn gone(&self) {
+        self.release();
         let open = self.turn.lock().is_ok_and(|turn| turn.open);
         if open {
             self.ended(false);

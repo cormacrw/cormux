@@ -29,9 +29,14 @@
   origin="right bottom"
   class="flex flex-col items-end gap-1"
 >
-  <div class="group relative max-w-[min(100%,34rem)]">
+  <div
+    class="group relative max-w-[min(100%,34rem)] transition-opacity duration-300"
+    class:opacity-60={item.queued}
+    data-queued={item.queued ? '' : undefined}
+  >
     <div
       class="rounded-[18px] rounded-br-md user-bubble border border-[color-mix(in_oklch,var(--primary)_60%,white_10%)] px-3.5 py-2 text-sm leading-5"
+      class:border-dashed={item.queued}
     >
       <p class="whitespace-pre-wrap">{item.text}</p>
     </div>
@@ -48,10 +53,19 @@
       {/if}
     </button>
   </div>
-  <p
-    class="text-[11px] text-muted-foreground"
-    title={formatThreadTimeTitle(item.atMs)}
-  >
-    You{clock ? ` · ${clock}` : ''}
-  </p>
+  {#if item.queued}
+    <p
+      class="text-[11px] text-muted-foreground"
+      title="The agent reads this at its next step. ⌥↵ cuts it off to send right away."
+    >
+      Queued · the agent reads it at its next step
+    </p>
+  {:else}
+    <p
+      class="text-[11px] text-muted-foreground"
+      title={formatThreadTimeTitle(item.atMs)}
+    >
+      You{clock ? ` · ${clock}` : ''}
+    </p>
+  {/if}
 </RowShell>

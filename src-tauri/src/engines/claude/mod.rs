@@ -161,7 +161,11 @@ async fn run(
             command = commands.recv() => match command {
                 Some(EngineCommand::Prompt(prompt)) => match session.send_prompt(&prompt).await {
                     Ok(()) => gate.prompted(),
-                    Err(error) => log::warn!("claude prompt: {error}"),
+                    Err(error) => {
+                        log::warn!("claude prompt: {error}");
+                        // The CLI will never echo it, so it stops waiting to be taken.
+                        let _ = output.send(EngineOutput::PromptTaken);
+                    }
                 },
                 Some(EngineCommand::Cancel) => {
                     if let Err(error) = session.interrupt().await {
@@ -221,6 +225,9 @@ async fn run(
                         }
                         other => {
                             gate.observe(&other);
+                            if other == Event::PromptTaken {
+                                let _ = output.send(EngineOutput::PromptTaken);
+                            }
                             for mapped in map::map_claude_event(&other) {
                                 let _ = output.send(EngineOutput::Event(mapped));
                             }

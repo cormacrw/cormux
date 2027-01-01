@@ -91,8 +91,8 @@
     sendLabel: 'Send to agent',
     placeholder: `Message ${thread.role}…`,
     disabled: false,
-    send: async (text, modEnter, attachments) => {
-      const sent = await sendToThread(threadId, text, attachments)
+    send: async (text, modEnter, attachments, interrupt) => {
+      const sent = await sendToThread(threadId, text, attachments, interrupt)
       // ⌘↵: on to the next thread that needs you, if there is one.
       const next =
         sent && modEnter && sidebarWorkspaces.nextAfterSend(workspace.id)

@@ -324,16 +324,21 @@ class ThreadTimelineStore {
 
   /**
    * Posts a message to the thread's agent. The core shows it in the thread and moves the
-   * thread's status; resolves why it didn't send, or null.
+   * thread's status; resolves why it didn't send, or null. `interrupt` cuts a working agent off
+   * first, so it starts on the message rather than reading it at its next step.
    */
   async send(
     threadId: string,
     text: string,
     attachments: ComposerAttachment[] = [],
+    interrupt = false,
   ): Promise<ActionFailure | null> {
     const doing = 'Could not reach the agent'
     try {
-      const result = await commands.sendThreadPrompt(
+      const post = interrupt
+        ? commands.interruptThreadWithPrompt
+        : commands.sendThreadPrompt
+      const result = await post(
         threadId,
         text,
         attachments.map(toPromptAttachment),
