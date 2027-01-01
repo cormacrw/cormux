@@ -1,9 +1,8 @@
 <script lang="ts">
+  import SettingsSwitchRow from '$lib/settings/components/SettingsSwitchRow.svelte'
   import { updateSettings } from '$lib/settings/actions'
   import { onMount } from 'svelte'
-  import { Switch } from '$lib/components/ui/switch'
   import SettingsPanel from '$lib/settings/components/SettingsPanel.svelte'
-  import SettingsRow from '$lib/settings/components/SettingsRow.svelte'
   import { commands } from '$lib/ipc'
   import type { EngineKind } from '$lib/ipc/bindings'
   import { coreErrorText } from '$lib/core/core-error'
@@ -114,19 +113,10 @@
 
 <div class="mt-3" data-od-id="settings-agent-permissions">
   <SettingsPanel>
-    <SettingsRow
+    <SettingsSwitchRow
       title="Run everything"
       description="On, the agent uses tools without asking. Off, it asks before every tool."
-    >
-      {#snippet control()}
-        <Switch
-          bind:checked={
-            () => settings.values.runEverything,
-            (next) => void updateSettings({ runEverything: next })
-          }
-          aria-label="Run everything"
-        />
-      {/snippet}
-    </SettingsRow>
+      setting="runEverything"
+    />
   </SettingsPanel>
 </div>

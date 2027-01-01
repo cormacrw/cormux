@@ -3,17 +3,12 @@
     formatThreadTime,
     formatThreadTimeTitle,
   } from '$lib/thread/thread-time'
-  import type { TimelineItem } from '$lib/thread/timeline-types'
-  import type { RowContext } from './context'
+  import type { RowProps } from './context'
   import { ICONS } from './icons'
   import RowShell from './RowShell.svelte'
   import { stepIcon } from './step-icons'
 
-  let {
-    item,
-    ctx,
-  }: { item: Extract<TimelineItem, { kind: 'event' }>; ctx: RowContext } =
-    $props()
+  let { item, ctx }: RowProps<'event'> = $props()
 
   const Icon = $derived(ICONS[stepIcon(item.step)])
   const clock = $derived(formatThreadTime(item.atMs))

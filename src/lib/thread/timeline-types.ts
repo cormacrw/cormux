@@ -113,6 +113,12 @@ export type TimelineItem =
       seq: number
     }
 
+/** The item of one kind: `TimelineItemOf<'approval'>`. */
+export type TimelineItemOf<K extends TimelineItem['kind']> = Extract<
+  TimelineItem,
+  { kind: K }
+>
+
 /** A subagent still working, with the last thing it did. */
 export type RunningAgent = {
   id: string

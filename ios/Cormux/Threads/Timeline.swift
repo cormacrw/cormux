@@ -14,6 +14,13 @@ struct TimedEvent: Equatable {
     var signal = false
 }
 
+extension TimedEvent {
+    /// A row as the store saved it.
+    init(_ saved: SavedEvent) {
+        self.init(seq: saved.seq, atMs: saved.atMs, conversation: saved.conversation, event: saved.event)
+    }
+}
+
 /// A tool call the agent made, or something the core did among them.
 struct RunStep: Identifiable, Equatable {
     var id: String
@@ -124,7 +131,7 @@ enum Timeline {
     }
 
     static func fold(events: [TimedEvent], approvals: [ApprovalRow]) -> TimelineFold {
-        let approvalById = Dictionary(approvals.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let approvalById = Dictionary(keepingFirst: approvals.map { ($0.id, $0) })
         var items: [TimelineItem] = []
         var run: [RunStep] = []
         var runSeq = 0
@@ -442,7 +449,7 @@ enum StepText {
 
     /// What a decided card says instead of its buttons, as `approvals/payload.ts`.
     static func resolvedChip(_ item: ApprovalItem, now: Date) -> String {
-        let age = WaitLabel.since(item.doneAtMs ?? now.timeIntervalSince1970 * 1000, now: now)
+        let age = WaitLabel.since(item.doneAtMs ?? now.epochMs, now: now)
         let when = age == "now" ? "just now" : "\(age) ago"
         if item.isQuestion { return "\(item.state == .approved ? "Answered" : "Skipped") · \(when)" }
         if item.state == .approved { return "Approved by you · \(when)" }

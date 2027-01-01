@@ -1,13 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import type { TranscriptEvent } from '$lib/ipc/bindings'
+import { agentChunk, userChunk } from '$lib/thread/fixtures'
 import { promptHistory, stepPromptHistory } from './prompt-history'
 
-const user = (text: string): { event: TranscriptEvent } => ({
-  event: { type: 'messageChunk', role: 'user', text },
-})
-const agent = (text: string): { event: TranscriptEvent } => ({
-  event: { type: 'messageChunk', role: 'agent', text },
-})
+const user = (text: string) => ({ event: userChunk(text) })
+const agent = (text: string) => ({ event: agentChunk(text) })
 
 describe('promptHistory', () => {
   it('lists user prompts oldest first, joining back-to-back chunks', () => {

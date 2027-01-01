@@ -5,6 +5,8 @@ commands.allow = [
   "get_snapshot",
   "remote_begin_pairing",
   "remote_revoke_device",
+  "usage_summary",
+  "export_usage",
   "reload_environment",
   "get_thread_events",
   "get_thread_conversations",

@@ -29,8 +29,7 @@ enum AppTheme: String, CaseIterable, Identifiable {
     }
 
     private func dynamic(_ lightHex: UInt32, dark: UIColor) -> Color {
-        let light = UIColor(hex: lightHex)
-        return Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? dark : light })
+        Color(light: UIColor(hex: lightHex), dark: dark)
     }
 
     /// The fill, mixed towards black or white: how the dark values are made.
@@ -98,20 +97,23 @@ enum AppTheme: String, CaseIterable, Identifiable {
 
     /// Behind an approval or question card.
     var attention: Color {
-        Color(uiColor: UIColor { $0.userInterfaceStyle == .dark
-            ? UIColor(hex: 0xff9500).withAlphaComponent(0.2)
-            : UIColor(hex: 0xfff3e2) })
+        dynamic(0xfff3e2, dark: UIColor(hex: 0xff9500).withAlphaComponent(0.2))
     }
 
     /// A row in the list that wants approving.
     var attentionCell: Color {
-        Color(uiColor: UIColor { $0.userInterfaceStyle == .dark
-            ? UIColor(hex: 0xff9500).withAlphaComponent(0.13)
-            : UIColor(hex: 0xfffaf2) })
+        dynamic(0xfffaf2, dark: UIColor(hex: 0xff9500).withAlphaComponent(0.13))
     }
 
     var attentionText: Color {
-        Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: 0xffb340) : UIColor(hex: 0xa34a00) })
+        dynamic(0xa34a00, dark: UIColor(hex: 0xffb340))
+    }
+}
+
+extension Color {
+    /// One colour in light mode and another in dark.
+    init(light: UIColor, dark: UIColor) {
+        self.init(uiColor: UIColor { $0.userInterfaceStyle == .dark ? dark : light })
     }
 }
 
@@ -215,6 +217,15 @@ extension View {
 }
 
 extension View {
+    /// Says why something the user asked for didn't happen, until they dismiss it.
+    func failureAlert(_ failure: Binding<String?>, title: String = "That didn’t go through") -> some View {
+        alert(title, isPresented: .constant(failure.wrappedValue != nil), presenting: failure.wrappedValue) { _ in
+            Button("OK") { failure.wrappedValue = nil }
+        } message: { text in
+            Text(text)
+        }
+    }
+
     /// Liquid Glass where the system has it, and a thin blur before that.
     @ViewBuilder
     func glass<S: Shape>(in shape: S, interactive: Bool = false) -> some View {

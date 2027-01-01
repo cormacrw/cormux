@@ -1,12 +1,12 @@
 <script lang="ts">
-  import { mount, onDestroy, unmount, untrack } from 'svelte'
+  import { mount, unmount, untrack } from 'svelte'
   import {
     addCopyButtons,
     copyClicked,
     openClickedLink,
     showCopied,
   } from '$lib/components/markdown/markdown-clicks'
-  import { CopyFeedback } from '$lib/primitives/copy-feedback.svelte'
+  import { copyFeedback } from '$lib/primitives/copy-feedback.svelte'
   import {
     enhanceMarkdown,
     fileRefAt,
@@ -110,12 +110,11 @@
     }
   })
 
-  const clipboard = new CopyFeedback()
+  const clipboard = copyFeedback()
   $effect(() => {
     const copied = clipboard.copied
     if (root) showCopied(root, copied)
   })
-  onDestroy(() => clipboard.dispose())
 
   /**
    * Media inside a table, list or quote stays in the prose (cutting it out would break the

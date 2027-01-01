@@ -9,15 +9,11 @@ struct TaskDraftsView: View {
     private var summary: [String] {
         let rollup = DraftRollup(drafts)
         return [
-            rollup.epics > 0 ? Self.count(rollup.epics, "epic") : nil,
-            rollup.tasks > 0 ? Self.count(rollup.tasks, "task") : nil,
-            rollup.subtasks > 0 ? Self.count(rollup.subtasks, "subtask") : nil,
+            rollup.epics > 0 ? StepText.plural(rollup.epics, "epic") : nil,
+            rollup.tasks > 0 ? StepText.plural(rollup.tasks, "task") : nil,
+            rollup.subtasks > 0 ? StepText.plural(rollup.subtasks, "subtask") : nil,
             rollup.points > 0 ? "\(OrderedJSON.format(rollup.points)) pts" : nil,
         ].compactMap { $0 }
-    }
-
-    static func count(_ count: Int, _ word: String) -> String {
-        "\(count) \(count == 1 ? word : word + "s")"
     }
 
     var body: some View {
@@ -32,7 +28,7 @@ struct TaskDraftsView: View {
                             Text(summary.joined(separator: " · "))
                         }
                         if unestimated > 0 {
-                            Label("\(Self.count(unestimated, "task")) without points", systemImage: "circle.dashed")
+                            Label("\(StepText.plural(unestimated, "task")) without points", systemImage: "circle.dashed")
                                 .foregroundStyle(.orange)
                         }
                     }
@@ -90,9 +86,7 @@ private struct EpicView: View {
             }
             if !draft.acceptance.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Done when")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(theme.secondary)
+                    DraftCaption(title: "Done when")
                     AcceptanceList(items: draft.acceptance)
                 }
             }
@@ -170,39 +164,57 @@ private struct ScopeList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(theme.secondary)
+            DraftCaption(title: title)
             ForEach(items, id: \.self) { item in
-                Label {
-                    Text(item)
-                } icon: {
-                    Image(systemName: included ? "checkmark" : "xmark")
-                        .foregroundStyle(included ? Color.green : theme.secondary)
-                }
-                .font(.caption)
-                .foregroundStyle(theme.secondary)
+                DraftBullet(
+                    text: item,
+                    symbol: included ? "checkmark" : "xmark",
+                    tint: included ? Color.green : theme.secondary
+                )
             }
         }
     }
 }
 
+/// The small heading over a list inside an epic.
+private struct DraftCaption: View {
+    let title: String
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        Text(title)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(theme.secondary)
+    }
+}
+
+/// One line of a scope or acceptance list, under its mark.
+private struct DraftBullet: View {
+    let text: String
+    let symbol: String
+    let tint: Color
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        Label {
+            Text(text)
+        } icon: {
+            Image(systemName: symbol)
+                .foregroundStyle(tint)
+        }
+        .font(.caption)
+        .foregroundStyle(theme.secondary)
+    }
+}
+
 private struct AcceptanceList: View {
     let items: [String]
-    @Environment(\.theme) private var theme
 
     var body: some View {
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: 5) {
                 ForEach(items, id: \.self) { item in
-                    Label {
-                        Text(item)
-                    } icon: {
-                        Image(systemName: "checkmark.circle")
-                            .foregroundStyle(.green)
-                    }
-                    .font(.caption)
-                    .foregroundStyle(theme.secondary)
+                    DraftBullet(text: item, symbol: "checkmark.circle", tint: .green)
                 }
             }
         }
@@ -215,9 +227,7 @@ private struct DraftMeta: View {
     @Environment(\.theme) private var theme
 
     private var link: URL? {
-        guard let text = draft.url, let url = URL(string: text),
-              let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https"
-        else { return nil }
+        guard let text = draft.url, let url = URL(string: text), url.isWebLink else { return nil }
         return url
     }
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { TranscriptEvent } from '$lib/ipc/bindings'
+import { agentChunk as agent, userChunk as user } from './fixtures'
 import type { TimedEvent } from './timed-events'
 import {
   ThreadViewBuilder,
@@ -14,17 +15,6 @@ const timed = (...events: TranscriptEvent[]): TimedEvent[] =>
     conversation: 'first',
     event,
   }))
-
-const user = (text: string): TranscriptEvent => ({
-  type: 'messageChunk',
-  role: 'user',
-  text,
-})
-const agent = (text: string): TranscriptEvent => ({
-  type: 'messageChunk',
-  role: 'agent',
-  text,
-})
 
 const running: ThreadMeta = {
   status: 'running',

@@ -1,7 +1,7 @@
 import type { ApprovalRow, TranscriptEvent } from '$lib/ipc/bindings'
-import type { TimelineItem } from '../timeline-types'
+import type { TimelineItemOf } from '../timeline-types'
 
-type ApprovalItem = Extract<TimelineItem, { kind: 'approval' }>
+type ApprovalItem = TimelineItemOf<'approval'>
 
 function approvalState(row: ApprovalRow | undefined): ApprovalItem['state'] {
   if (!row) return 'pending'
