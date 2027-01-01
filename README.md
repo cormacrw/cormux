@@ -64,6 +64,12 @@ cargo test --manifest-path src-tauri/Cargo.toml
 
 `pnpm test:e2e` is how UI changes get verified without the native window. It stubs Tauri invoke (see `src/lib/dev/browser-harness.ts`, with one handler per command in `src/lib/dev/harness/`; specs pick a starting state with `setScenario` from `e2e/harness.ts`), clicks through the Svelte shell, and writes `e2e/output/*.png`. The harness holds the core's decisions as data (run and review blocks, branch locks and holds, refusals), seeded by the fixtures and set per scenario, and never re-implements the rules behind them: those are the Rust tests'. e2e checks the UI against what the core sends. Overlay traffic lights still need `pnpm tauri dev`.
 
+## Live HTML in the thread
+
+For quick iteration on a small component or layout, an agent can put HTML, CSS and JavaScript in a fenced `html-preview` block, and the thread runs it in place, sized to its content. A fragment sits right in the reply, in its type and colours; a whole document is drawn on white with a thin edge. Hover a preview for **Copy code** and **Show code**; on the iPhone app, long-press it. Ask for a change and the next reply carries a new preview. An ordinary `html` fence is still shown as code.
+
+The preview runs sandboxed with no origin, served on a scheme of its own (by the core on the Mac, by the web view itself on iPhone), so it can't reach the app, its files or other previews. It can load resources over https (a CDN stylesheet, fonts, images) but nothing over plain http, including `localhost`. Agents are told about the block when their session starts.
+
 ## Screenshots and recordings in the thread
 
 Agents can show their work visually: a local image or recording referenced in a reply's markdown (`![caption](/path/to/shot.png)`, `[caption](/path/to/flow.webm)`) renders inline in the thread, which is how a screenshot from a browser tool becomes something you can actually look at. Cormux copies the file into its own media folder first, so it survives worktree teardown, and only that folder is served to the webview. No skill or setup is needed: the agent is told once, when its session starts, that the thread renders media this way, so agents embed captures instead of only naming the path in prose.

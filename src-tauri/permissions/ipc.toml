@@ -75,6 +75,7 @@ commands.allow = [
   "dismiss_workspace_findings",
   "image_preview",
   "resolve_thread_media",
+  "html_preview_url",
   "refresh_workspace_diff",
   "unsubscribe",
 ]

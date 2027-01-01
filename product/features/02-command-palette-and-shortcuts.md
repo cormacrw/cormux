@@ -23,10 +23,10 @@ Harness is keyboard-first. A user supervising several workspaces needs to jump b
 
 An empty query lists only two groups, so the palette opens on where you're likely to go:
 
-1. **Recent threads**: the three workspaces with the latest activity, the same ones `⌘U` steps through in turn (the one you're on, snoozed threads and read-only scratches left out).
-2. **Actions**: the core actions only: New thread, Go to sprint (once ClickUp is set up) and Open settings.
+1. **Recent threads**: the three workspaces with the latest activity, the same ones `⌘U` steps through in turn (the one you're on and snoozed threads left out).
+2. **Actions**: the core actions only: New thread and Open settings.
 
-Everything below (settings shortcuts, repos, bangs, scratches, app and git commands, the other workspaces) is still there, but only shows up once a query matches it.
+Everything below (settings shortcuts, repos, app and git commands, the other workspaces) is still there, but only shows up once a query matches it.
 
 ## Commands
 

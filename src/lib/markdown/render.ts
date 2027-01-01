@@ -146,7 +146,9 @@ export function markdownRenderer(images?: KeptImages): MarkdownRenderer {
     return markCallouts(purify.sanitize(raw, ALLOWED))
   }
 
-  const renderCached = memoByText(renderSafe, 300)
+  // Sized for a long thread: scrolling back brings rows back on screen, and each one that fell
+  // out of a smaller cache was parsed and sanitised again mid-scroll.
+  const renderCached = memoByText(renderSafe, 3000)
 
   return {
     chat: (source, growing = false) =>

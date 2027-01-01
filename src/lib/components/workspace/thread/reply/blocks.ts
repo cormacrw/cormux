@@ -2,6 +2,7 @@ import type { Component } from 'svelte'
 import type { BlockKind, ReplyBlock } from '$lib/thread/reply/registry'
 import ChartBlock from './ChartBlock.svelte'
 import DiffBlock from './DiffBlock.svelte'
+import HtmlPreviewBlock from './HtmlPreviewBlock.svelte'
 import JsonBlock from './JsonBlock.svelte'
 import MathBlock from './MathBlock.svelte'
 import MermaidBlock from './MermaidBlock.svelte'
@@ -22,6 +23,7 @@ export const BLOCK_COMPONENTS: {
   diff: DiffBlock,
   mermaid: MermaidBlock,
   chart: ChartBlock,
+  htmlPreview: HtmlPreviewBlock,
   json: JsonBlock,
   run: RunSummaryCard,
   math: MathBlock,

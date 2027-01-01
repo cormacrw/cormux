@@ -13,6 +13,7 @@ mod git;
 mod github;
 mod harness_config;
 mod host_tools;
+mod html_preview;
 mod ipc;
 mod llm;
 mod media;
@@ -91,6 +92,11 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .invoke_handler(ipc.invoke_handler())
+        .manage(html_preview::HtmlPreviews::default())
+        .register_uri_scheme_protocol(html_preview::SCHEME, |ctx, request| {
+            let previews = ctx.app_handle().state::<html_preview::HtmlPreviews>();
+            html_preview::respond(&previews, request.uri())
+        })
         .on_menu_event(|app, event| {
             menu::handle(app, event.id().as_ref());
         })

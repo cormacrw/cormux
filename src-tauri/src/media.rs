@@ -135,6 +135,95 @@ fn read_head(path: &Path, count: usize) -> Vec<u8> {
     buffer
 }
 
+/// An image's width and height in pixels, read from its header, so the webview can reserve its
+/// box before the image loads instead of growing it and moving everything below.
+pub fn image_size(path: &Path) -> Option<(u32, u32)> {
+    let format = sniff_image(path)?;
+    // A JPEG's size marker can sit after large metadata, so it's read further in.
+    let head = read_head(
+        path,
+        if format.canonical == "jpg" {
+            256 * 1024
+        } else {
+            64
+        },
+    );
+    let size = match format.canonical {
+        "png" => png_size(&head),
+        "gif" => gif_size(&head),
+        "webp" => webp_size(&head),
+        "jpg" => jpeg_size(&head),
+        _ => None,
+    }?;
+    (size.0 > 0 && size.1 > 0).then_some(size)
+}
+
+fn be16(bytes: &[u8], at: usize) -> Option<u32> {
+    Some(u16::from_be_bytes(bytes.get(at..at + 2)?.try_into().ok()?) as u32)
+}
+
+fn le16(bytes: &[u8], at: usize) -> Option<u32> {
+    Some(u16::from_le_bytes(bytes.get(at..at + 2)?.try_into().ok()?) as u32)
+}
+
+fn le24(bytes: &[u8], at: usize) -> Option<u32> {
+    let b = bytes.get(at..at + 3)?;
+    Some(b[0] as u32 | (b[1] as u32) << 8 | (b[2] as u32) << 16)
+}
+
+fn png_size(head: &[u8]) -> Option<(u32, u32)> {
+    // The IHDR chunk comes first: width and height at 16 and 20.
+    if head.get(12..16)? != b"IHDR" {
+        return None;
+    }
+    let width = u32::from_be_bytes(head.get(16..20)?.try_into().ok()?);
+    let height = u32::from_be_bytes(head.get(20..24)?.try_into().ok()?);
+    Some((width, height))
+}
+
+fn gif_size(head: &[u8]) -> Option<(u32, u32)> {
+    Some((le16(head, 6)?, le16(head, 8)?))
+}
+
+fn webp_size(head: &[u8]) -> Option<(u32, u32)> {
+    match head.get(12..16)? {
+        b"VP8 " => Some((le16(head, 26)? & 0x3FFF, le16(head, 28)? & 0x3FFF)),
+        b"VP8L" => {
+            let bits = u32::from_le_bytes(head.get(21..25)?.try_into().ok()?);
+            Some(((bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1))
+        }
+        b"VP8X" => Some((le24(head, 24)? + 1, le24(head, 27)? + 1)),
+        _ => None,
+    }
+}
+
+fn jpeg_size(head: &[u8]) -> Option<(u32, u32)> {
+    let mut at = 2;
+    loop {
+        while *head.get(at)? != 0xFF {
+            at += 1;
+        }
+        while *head.get(at)? == 0xFF {
+            at += 1;
+        }
+        let marker = *head.get(at)?;
+        at += 1;
+        // Markers without a length: the start of image, restarts, and padding.
+        if marker == 0xD8 || marker == 0x01 || (0xD0..=0xD7).contains(&marker) {
+            continue;
+        }
+        let length = be16(head, at)? as usize;
+        // Start-of-frame markers carry the size; C4, C8 and CC are tables, not frames.
+        if (0xC0..=0xCF).contains(&marker) && !matches!(marker, 0xC4 | 0xC8 | 0xCC) {
+            return Some((be16(head, at + 5)?, be16(head, at + 3)?));
+        }
+        if length < 2 {
+            return None;
+        }
+        at += length;
+    }
+}
+
 pub fn image_data_url(path: &Path) -> Option<String> {
     let format = sniff_image(path)?;
     if std::fs::metadata(path).ok()?.len() > INLINE_IMAGE_LIMIT {
@@ -180,7 +269,7 @@ fn extensions(kind: MediaKind) -> Vec<&'static str> {
 /// from anywhere: the core copies the file before serving it.
 pub fn instruction() -> String {
     format!(
-        "This conversation is rendered by Cormux, which shows Markdown images and linked videos inline in the thread. Embed a file in your reply as plain Markdown: ![short description](/absolute/path/to/screenshot.png) for images, [short description](/absolute/path/to/recording.mp4) for videos ({}; {}). Use the absolute path the tool saved to. When the user asked for a change with a visible result (UI, layout, styling, rendered output), your closing reply must embed a screenshot or recording of the finished result without being asked. For other work, embed a screenshot, recording, plot or diagram only when it helps the user, and do not embed every file you touch. Cormux caches images by path, so every embedded image must be a new file at a path not yet embedded in this conversation, for example with a version or timestamp suffix. Never overwrite a file and embed it again; if a tool always writes to the same path, copy the result to a new unique filename and embed the copy. Cormux also renders fenced mermaid blocks as diagrams, and a fenced chart block as a chart: JSON like {{\"type\":\"bar\",\"title\":\"Bundle size (kB)\",\"labels\":[\"a\",\"b\"],\"series\":[{{\"name\":\"Before\",\"values\":[1,2]}}]}}, where type is bar or line. Use them when a diagram or chart says it better than prose.",
+        "This conversation is rendered by Cormux, which shows Markdown images and linked videos inline in the thread. Embed a file in your reply as plain Markdown: ![short description](/absolute/path/to/screenshot.png) for images, [short description](/absolute/path/to/recording.mp4) for videos ({}; {}). Use the absolute path the tool saved to. When the user asked for a change with a visible result (UI, layout, styling, rendered output), your closing reply must embed a screenshot or recording of the finished result without being asked. For other work, embed a screenshot, recording, plot or diagram only when it helps the user, and do not embed every file you touch. Cormux caches images by path, so every embedded image must be a new file at a path not yet embedded in this conversation, for example with a version or timestamp suffix. Never overwrite a file and embed it again; if a tool always writes to the same path, copy the result to a new unique filename and embed the copy. Cormux also renders fenced mermaid blocks as diagrams, and a fenced chart block as a chart: JSON like {{\"type\":\"bar\",\"title\":\"Bundle size (kB)\",\"labels\":[\"a\",\"b\"],\"series\":[{{\"name\":\"Before\",\"values\":[1,2]}}]}}, where type is bar or line. Use them when a diagram or chart says it better than prose. A fenced html-preview block runs its HTML, CSS and JavaScript live in the thread, in a sandboxed frame: write a fragment or a whole document, self-contained apart from resources loaded over https. Use it to show a small component or layout the user is iterating on, and write a new block for each revision; an ordinary html fence stays code to read.",
         extensions(MediaKind::Image).join(", "),
         extensions(MediaKind::Video).join(", "),
     )
@@ -189,6 +278,41 @@ pub fn instruction() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn size_of(name: &str, bytes: &[u8]) -> Option<(u32, u32)> {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(name);
+        std::fs::write(&path, bytes).unwrap();
+        image_size(&path)
+    }
+
+    #[test]
+    fn reads_image_sizes_from_their_headers() {
+        let mut png = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13];
+        png.extend_from_slice(b"IHDR");
+        png.extend_from_slice(&2880u32.to_be_bytes());
+        png.extend_from_slice(&1800u32.to_be_bytes());
+        assert_eq!(size_of("shot.png", &png), Some((2880, 1800)));
+
+        let mut gif = b"GIF89a".to_vec();
+        gif.extend_from_slice(&[0x40, 0x01, 0xF0, 0x00]);
+        assert_eq!(size_of("a.gif", &gif), Some((320, 240)));
+
+        // A JFIF header, then the frame: 8-bit, 600 high, 800 wide.
+        let mut jpeg = vec![0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10];
+        jpeg.extend_from_slice(&[0; 14]);
+        jpeg.extend_from_slice(&[0xFF, 0xC0, 0x00, 0x11, 0x08, 0x02, 0x58, 0x03, 0x20]);
+        assert_eq!(size_of("photo.jpeg", &jpeg), Some((800, 600)));
+
+        let mut webp = b"RIFF\0\0\0\0WEBPVP8X".to_vec();
+        webp.extend_from_slice(&[0; 8]);
+        // 1024 wide and 768 high, each stored less one.
+        webp.extend_from_slice(&[0xFF, 0x03, 0x00, 0xFF, 0x02, 0x00]);
+        assert_eq!(size_of("a.webp", &webp), Some((1024, 768)));
+
+        assert_eq!(size_of("cut.png", &png[..14]), None);
+        assert_eq!(size_of("clip.mp4", b"\0\0\0\x18ftypisom"), None);
+    }
 
     #[test]
     fn formats_go_by_extension_in_any_case() {
