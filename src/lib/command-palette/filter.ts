@@ -82,3 +82,18 @@ export function groupFilteredCommands(commands: PaletteCommand[]) {
   }
   return ordered
 }
+
+/**
+ * What the palette shows before anything is typed: the recent threads, latest first, then the
+ * core actions. Everything else waits for a query.
+ */
+export function idleCommandGroups(commands: PaletteCommand[]) {
+  const recent = commands
+    .filter((command) => command.recentRank != null)
+    .sort((a, b) => (a.recentRank ?? 0) - (b.recentRank ?? 0))
+  const core = commands.filter((command) => command.core)
+  return [
+    { group: 'Recent threads', items: recent },
+    { group: 'Actions', items: core },
+  ].filter(({ items }) => items.length > 0)
+}

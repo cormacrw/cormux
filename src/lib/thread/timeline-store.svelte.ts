@@ -1,11 +1,10 @@
-// Bookkeeping that nothing renders; the reactive state is the $state fields.
-/* eslint-disable svelte/prefer-svelte-reactivity */
 import type {
   ApprovalRow,
   ConversationSummary,
   StreamedEvent,
 } from '$lib/ipc/bindings'
 import { commands } from '$lib/ipc/bindings'
+import { groupBy } from '$lib/group-by'
 import type { CoreError } from '$lib/ipc'
 import type { ActionFailure } from '$lib/feedback/action-failure'
 import { subscribeAgentEvents } from '$lib/ipc/channels'
@@ -98,15 +97,9 @@ class ThreadTimelineStore {
   }
 
   // Grouped once per approvals list, so a timeline rebuild on every chunk doesn't scan them all.
-  private approvalsByThread = $derived.by(() => {
-    const map = new Map<string, ApprovalRow[]>()
-    for (const row of this.approvals) {
-      const list = map.get(row.threadId)
-      if (list) list.push(row)
-      else map.set(row.threadId, [row])
-    }
-    return map
-  })
+  private approvalsByThread = $derived(
+    groupBy(this.approvals, (row) => row.threadId),
+  )
 
   /** Everything the thread's conversation shows; the same object until something in it changes. */
   threadView(threadId: string): ThreadView {
@@ -323,16 +316,21 @@ class ThreadTimelineStore {
 
   /**
    * Posts a message to the thread's agent. The core shows it in the thread and moves the
-   * thread's status; resolves why it didn't send, or null.
+   * thread's status; resolves why it didn't send, or null. `interrupt` cuts a working agent off
+   * first, so it starts on the message rather than reading it at its next step.
    */
   async send(
     threadId: string,
     text: string,
     attachments: ComposerAttachment[] = [],
+    interrupt = false,
   ): Promise<ActionFailure | null> {
     const doing = 'Could not reach the agent'
     try {
-      const result = await commands.sendThreadPrompt(
+      const post = interrupt
+        ? commands.interruptThreadWithPrompt
+        : commands.sendThreadPrompt
+      const result = await post(
         threadId,
         text,
         attachments.map(toPromptAttachment),

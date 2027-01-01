@@ -10,6 +10,7 @@
 //! install's id and the Mac's name, and exports from several Macs join with `cat`.
 
 pub mod commands;
+pub mod dashboard;
 pub mod session;
 
 use std::collections::BTreeMap;

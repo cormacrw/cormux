@@ -48,6 +48,8 @@ fn every_saved_event_type_is_filed_under_the_kind_the_harness_is_told() {
         json!({"type": "usage", "used_tokens": 1, "context_size": 2, "cost_usd": null}),
         json!({"type": "turnEnd", "stop_reason": "end_turn", "error": null}),
         json!({"type": "engineExited"}),
+        json!({"type": "promptsLanded", "message_seqs": [3]}),
+        json!({"type": "messageChunk", "role": "user", "text": "also", "queued": true}),
     ];
     let mut seen = std::collections::HashSet::new();
     for sample in samples {

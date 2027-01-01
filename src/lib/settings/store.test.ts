@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { deferred } from '$lib/core/fixtures'
 import type { Settings, Snapshot } from '$lib/ipc/bindings'
 import { defaultSettings } from './defaults'
 
@@ -29,12 +30,6 @@ vi.mock(import('$lib/core/sync'), async (importOriginal) => {
 
 const { settings } = await import('./store.svelte')
 const { refreshSnapshot } = await import('$lib/core/sync')
-
-function deferred<T>() {
-  let resolve!: (value: T) => void
-  const promise = new Promise<T>((done) => (resolve = done))
-  return { promise, resolve }
-}
 
 const snapshotNow = () =>
   ({ version: core.version, settings: core.settings }) as Snapshot

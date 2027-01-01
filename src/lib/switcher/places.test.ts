@@ -31,14 +31,20 @@ describe('switcherPlaces', () => {
     const history = [ws('b'), { kind: 'newThread' } as Place, ws('a')]
     expect(
       switcherPlaces(history, { workspaceIds: ['a', 'b', 'c'] }).map(placeKey),
-    ).toEqual(['workspace:b', 'newThread', 'workspace:a', 'workspace:c'])
+    ).toEqual([
+      'workspace:b',
+      'newThread',
+      'workspace:a',
+      'workspace:c',
+      'usage',
+    ])
   })
 
   it('leaves out deleted workspaces', () => {
     const history = [ws('gone'), ws('a')]
     expect(
       switcherPlaces(history, { workspaceIds: ['a'] }).map(placeKey),
-    ).toEqual(['workspace:a', 'newThread'])
+    ).toEqual(['workspace:a', 'newThread', 'usage'])
   })
 })
 

@@ -4,7 +4,7 @@ import { plural } from '$lib/format/plural'
 import { shortcutLabel } from '$lib/keyboard/shortcuts'
 import type { AppControls } from '$lib/run-app/controls'
 import { appControls, controlApp } from '$lib/run-app/actions'
-import { navigate } from '$lib/core/nav.svelte'
+import { nav, navigate } from '$lib/core/nav.svelte'
 import {
   openWorkspace,
   openWorkspaceFindings,
@@ -18,15 +18,21 @@ import { workspacePr } from '$lib/changes/workspace-pr'
 import { attention } from '$lib/state/attention.svelte'
 import { entities } from '$lib/state/entities.svelte'
 import { repos } from '$lib/state/repos.svelte'
+import { sidebarWorkspaces } from '$lib/sidebar/thread-list-store.svelte'
 import { threads, type Thread } from '$lib/state/threads.svelte'
 import { workspaces, type Workspace } from '$lib/state/workspaces.svelte'
 import { pullWorkspace } from '$lib/workspace/git-actions'
 import type { PaletteCommand } from './types'
 
+/** How many recent threads the palette lists before anything is typed. */
+const RECENT_THREADS = 3
+
 /** What the palette lists, read from the stores; tests hand in their own. */
 export type PaletteState = {
   reduceMotion: boolean
   workspaces: Workspace[]
+  /** What an empty query lists as recent threads, latest first. */
+  recentWorkspaceIds: string[]
   /** Retired threads too: the palette is one of the two ways back into them. */
   threadsOf: (workspaceId: string) => Thread[]
   repos: RepoRecord[]
@@ -43,6 +49,9 @@ function storeState(): PaletteState {
   return {
     reduceMotion: settings.values.reduceMotion,
     workspaces: workspaces.liveItems,
+    recentWorkspaceIds: sidebarWorkspaces
+      .recent(nav.view === 'workspace' ? nav.workspaceId : null, RECENT_THREADS)
+      .map((workspace) => workspace.id),
     threadsOf: (workspaceId) => threads.forWorkspace(workspaceId),
     repos: repos.items,
     prNumberOf: (workspace) => workspacePr(workspace)?.number ?? null,
@@ -66,13 +75,22 @@ export function buildPaletteCommands(
       id: 'action-new-thread',
       group: 'Actions',
       label: 'New thread',
+      core: true,
       kbd: shortcutLabel('newThread'),
       run: () => navigate({ view: 'newThread' }),
+    },
+    {
+      id: 'action-usage',
+      group: 'Actions',
+      label: 'Go to usage',
+      icon: 'usage',
+      run: () => navigate({ view: 'usage' }),
     },
     {
       id: 'action-settings',
       group: 'Actions',
       label: 'Open settings',
+      core: true,
       icon: 'settings',
       run: () => openSettings(),
     },
@@ -104,8 +122,10 @@ export function buildPaletteCommands(
 
   for (const workspace of state.workspaces) {
     const wsThreads = state.threadsOf(workspace.id)
+    const recentRank = state.recentWorkspaceIds.indexOf(workspace.id)
     cmds.push({
       id: `ws-open-${workspace.id}`,
+      recentRank: recentRank < 0 ? undefined : recentRank,
       group: 'Workspaces',
       label: `Open ${workspace.name}`,
       meta: withPr(

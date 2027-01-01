@@ -3,6 +3,7 @@ import type { SvelteSet } from 'svelte/reactivity'
 import type { DiffFile } from '$lib/ipc/bindings'
 import type { EntryScope } from '$lib/thread/entering'
 import type { FindPullRequest } from '$lib/thread/enhance-markdown'
+import type { TimelineItem, TimelineItemOf } from '$lib/thread/timeline-types'
 
 /** The workspace a conversation is in, and where its files and findings lead. */
 export type ConversationWorkspace = {
@@ -38,4 +39,10 @@ export type RowContext = ConversationSource & {
   readonly openFolds: SvelteSet<string>
   /** Put on each row's element with its key (`rowKey`), so the conversation can reach a drawn row. */
   readonly trackRow: Action<HTMLElement, string>
+}
+
+/** What a row of one kind of item is given. */
+export type RowProps<K extends TimelineItem['kind'] = TimelineItem['kind']> = {
+  item: TimelineItemOf<K>
+  ctx: RowContext
 }

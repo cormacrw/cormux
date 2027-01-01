@@ -8,11 +8,31 @@ use crate::error::Result;
 use crate::state::AppState;
 
 use super::UsageSummary;
+use super::dashboard::{UsageDashboard, UsageRange};
 
 #[tauri::command]
 #[specta::specta]
 pub async fn usage_summary(state: State<'_, AppState>) -> Result<UsageSummary> {
     state.store.blocking(|store| store.usage_summary()).await
+}
+
+/// The Usage page's numbers for `range`, its days split at local midnight in a time zone
+/// `utc_offset_minutes` ahead of UTC.
+#[tauri::command]
+#[specta::specta]
+pub async fn usage_dashboard(
+    range: UsageRange,
+    utc_offset_minutes: i32,
+    state: State<'_, AppState>,
+) -> Result<UsageDashboard> {
+    let mut dashboard = state
+        .store
+        .blocking(move |store| {
+            store.usage_dashboard(range, utc_offset_minutes, crate::time::unix_ms())
+        })
+        .await?;
+    dashboard.totals.focused_ms += super::session::focused_so_far() as f64;
+    Ok(dashboard)
 }
 
 /// Writes the log to `path` as JSON Lines, from `since_ms` on when given. Returns how many events

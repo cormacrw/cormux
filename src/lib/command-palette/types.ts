@@ -6,6 +6,7 @@ export type PaletteIcon =
   | 'settings'
   | 'stop'
   | 'thread'
+  | 'usage'
   | 'workspace'
 
 export type PaletteReference = { name: string; url: string }
@@ -22,5 +23,9 @@ export type PaletteCommand = {
    */
   references?: PaletteReference[]
   icon?: PaletteIcon
+  /** Listed before anything is typed, among the core actions. */
+  core?: boolean
+  /** Listed before anything is typed, as a recent thread: 0 is the latest. */
+  recentRank?: number
   run: () => void
 }

@@ -76,22 +76,7 @@ fn join(said: impl IntoIterator<Item = (Speaker, String)>) -> Vec<Entry> {
 impl Transcript {
     /// Everything the agent said since the user's last message.
     pub fn last_agent_reply(&self, thread_id: &str) -> Result<String> {
-        let mut since_user = Vec::new();
-        self.store
-            .visit_events(thread_id, Some(MESSAGE), true, |_, kind, payload| {
-                match said(kind, payload) {
-                    Some((Speaker::User, _)) => return false,
-                    Some(said) => since_user.push(said),
-                    None => {}
-                }
-                true
-            })?;
-        since_user.reverse();
-        Ok(join(since_user)
-            .into_iter()
-            .filter(|entry| entry.speaker == Speaker::Agent)
-            .map(|entry| entry.text)
-            .collect())
+        self.turn_reply(thread_id, None, i64::MAX)
     }
 
     /// What the agent said in one turn: after the message at `since` through the one at

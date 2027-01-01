@@ -220,6 +220,32 @@ test('a turn that ended off screen takes its tool out of the live status', async
   await expect(status).not.toContainText('Reading session.ts')
 })
 
+test('an empty conversation the agent is working in shows its status, not the greeting', async ({
+  page,
+}) => {
+  await setScenario(page, { secondWorkspace: true })
+  await page.goto('/')
+  await page.getByRole('button', { name: /^Billing fix,/ }).click()
+  const hero = page.locator('[data-od-id="thread-hero"]')
+  const status = page.locator('[data-od-id="live-status"]')
+  await expect(hero).toBeVisible()
+
+  // Working before anything has landed in the conversation, as a thread started by
+  // another agent can be: the greeting would ask what to build under a live status.
+  await page.evaluate(() =>
+    window.__HARNESS__!.setThreadStatus('th-billing', 'running'),
+  )
+  await expect(status).toBeVisible()
+  await expect(hero).toHaveCount(0)
+  await page.screenshot({ path: 'e2e/output/empty-working-thread.png' })
+
+  await page.evaluate(() =>
+    window.__HARNESS__!.setThreadStatus('th-billing', 'idle'),
+  )
+  await expect(hero).toBeVisible()
+  await expect(status).toHaveCount(0)
+})
+
 test('a push under way in one workspace’s stack leaves another’s buttons alone', async ({
   page,
 }) => {

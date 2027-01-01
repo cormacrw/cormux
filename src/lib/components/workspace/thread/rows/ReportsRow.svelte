@@ -8,16 +8,11 @@
     formatThreadTime,
     formatThreadTimeTitle,
   } from '$lib/thread/thread-time'
-  import type { TimelineItem } from '$lib/thread/timeline-types'
   import ReplyMarkdown from '../reply/ReplyMarkdown.svelte'
-  import type { RowContext } from './context'
+  import type { RowProps } from './context'
   import RowShell from './RowShell.svelte'
 
-  let {
-    item,
-    ctx,
-  }: { item: Extract<TimelineItem, { kind: 'reports' }>; ctx: RowContext } =
-    $props()
+  let { item, ctx }: RowProps<'reports'> = $props()
 
   const clock = $derived(formatThreadTime(item.atMs))
 

@@ -1,17 +1,19 @@
 import type { Route } from '$lib/core/route'
 
 /** Somewhere Ctrl+Tab can take you: a workspace or one of the main pages. */
-export type Place = { kind: 'workspace'; id: string } | { kind: 'newThread' }
+export type Place =
+  { kind: 'workspace'; id: string } | { kind: 'newThread' } | { kind: 'usage' }
 
 /** The route as a place the switcher knows, or null (Settings, a repo). */
 export function placeOf(route: Route): Place | null {
   if (route.view === 'workspace')
     return { kind: 'workspace', id: route.workspaceId }
-  if (route.view === 'newThread') return { kind: route.view }
+  if (route.view === 'newThread' || route.view === 'usage')
+    return { kind: route.view }
   return null
 }
 
-const MAIN_PAGES: Place[] = [{ kind: 'newThread' }]
+const MAIN_PAGES: Place[] = [{ kind: 'newThread' }, { kind: 'usage' }]
 
 const HISTORY_LIMIT = 40
 

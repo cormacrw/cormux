@@ -34,6 +34,7 @@ commands![
     environment::detect_engines,
     environment::installed_engines,
     turn::commands::send_thread_prompt,
+    turn::commands::interrupt_thread_with_prompt,
     turn::commands::cancel_thread_turn,
     turn::commands::pause_thread,
     turn::commands::resume_thread,
@@ -98,6 +99,7 @@ commands![
     remote::commands::remote_revoke_device,
     usage_log::commands::usage_summary,
     usage_log::commands::export_usage,
+    usage_log::commands::usage_dashboard,
 ];
 
 pub fn builder() -> Builder {

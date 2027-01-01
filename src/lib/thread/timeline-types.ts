@@ -44,7 +44,15 @@ type CoreStep = {
 export type RunStep = ToolStep | CoreStep
 
 export type TimelineItem =
-  | { kind: 'user'; id: string; text: string; seq: number; atMs: number }
+  | {
+      kind: 'user'
+      id: string
+      text: string
+      seq: number
+      atMs: number
+      /** Sent mid-turn, and the agent hasn't read it yet: it takes it in at its next step. */
+      queued?: true
+    }
   | {
       /** What the thread's sub-threads reported to it, which its next turn starts on. */
       kind: 'reports'
@@ -105,6 +113,12 @@ export type TimelineItem =
       seq: number
     }
 
+/** The item of one kind: `TimelineItemOf<'approval'>`. */
+export type TimelineItemOf<K extends TimelineItem['kind']> = Extract<
+  TimelineItem,
+  { kind: K }
+>
+
 /** A subagent still working, with the last thing it did. */
 export type RunningAgent = {
   id: string
@@ -125,8 +139,7 @@ export type TimelineRow =
   | {
       kind: 'speaker'
       id: string
-      role: string
-      engine: string
+      model: string
       seq: number
       atMs: number
     }

@@ -136,7 +136,7 @@ export type MatchedShortcutId = {
 }[ShortcutId]
 
 /** Buttons, tooltips and aria labels only ever show these: one key each. */
-type SingleKeyShortcutId = {
+export type SingleKeyShortcutId = {
   [K in ShortcutId]: (typeof SHORTCUTS)[K] extends { key: string } ? K : never
 }[ShortcutId]
 

@@ -1,4 +1,6 @@
 mod diff;
+#[cfg(test)]
+pub mod fixtures;
 mod queue;
 
 use std::collections::HashMap;
@@ -185,6 +187,28 @@ impl Git {
         }
     }
 
+    /// Runs a command that must succeed and whose output nobody reads.
+    async fn exec(&self, cwd: &Path, args: &[&str], context: &str) -> Result<()> {
+        let output = self.run(cwd, args).await?;
+        Self::require_success(&output, context)
+    }
+
+    /// What a command that must succeed printed, trimmed.
+    async fn read(&self, cwd: &Path, args: &[&str], context: &str) -> Result<String> {
+        let output = self.run(cwd, args).await?;
+        Self::require_success(&output, context)?;
+        Ok(Self::stdout(&output).trim().to_string())
+    }
+
+    /// A yes-or-no command's answer: git exits 0 for yes and 1 for no.
+    fn yes_or_no(output: &Output, context: &str) -> Result<bool> {
+        match output.status.code() {
+            Some(0) => Ok(true),
+            Some(1) => Ok(false),
+            _ => Err(Self::fail(output, context)),
+        }
+    }
+
     fn diff_ok(output: &Output, context: &str) -> Result<()> {
         match output.status.code() {
             Some(0 | 1) => Ok(()),
@@ -234,21 +258,20 @@ impl Git {
         base: &str,
     ) -> Result<()> {
         let path_str = path.to_string_lossy().to_string();
-        let output = self
-            .run(
-                repo,
-                &[
-                    "worktree",
-                    "add",
-                    "--no-track",
-                    "-b",
-                    branch,
-                    &path_str,
-                    base,
-                ],
-            )
-            .await?;
-        Self::require_success(&output, "worktree add")
+        self.exec(
+            repo,
+            &[
+                "worktree",
+                "add",
+                "--no-track",
+                "-b",
+                branch,
+                &path_str,
+                base,
+            ],
+            "worktree add",
+        )
+        .await
     }
 
     /// Where a new branch off `base` should start: the freshest of local and origin's, fetched
@@ -293,10 +316,12 @@ impl Git {
         start_point: &str,
     ) -> Result<()> {
         let path_str = path.to_string_lossy().to_string();
-        let output = self
-            .run(repo, &["worktree", "add", &path_str, start_point])
-            .await?;
-        Self::require_success(&output, "worktree add")
+        self.exec(
+            repo,
+            &["worktree", "add", &path_str, start_point],
+            "worktree add",
+        )
+        .await
     }
 
     /// Outside the repo's queue, like `fetch`: new threads in this repo shouldn't wait on the
@@ -584,8 +609,8 @@ impl Git {
             return Ok(());
         }
         let track = format!("origin/{branch}");
-        let output = self.run(worktree, &["switch", "--track", &track]).await?;
-        Self::require_success(&output, "switch --track")
+        self.exec(worktree, &["switch", "--track", &track], "switch --track")
+            .await
     }
 
     pub async fn switch_new_branch(
@@ -595,16 +620,18 @@ impl Git {
         start_point: &str,
     ) -> Result<()> {
         self.require_clean_worktree(worktree, "switch").await?;
-        let output = self
-            .run(worktree, &["switch", "-c", branch, start_point])
-            .await?;
-        Self::require_success(&output, "switch -c")
+        self.exec(
+            worktree,
+            &["switch", "-c", branch, start_point],
+            "switch -c",
+        )
+        .await
     }
 
     /// Renames the branch checked out in `worktree`, which stays checked out under its new name.
     pub async fn rename_current_branch(&self, worktree: &Path, branch: &str) -> Result<()> {
-        let output = self.run(worktree, &["branch", "-m", branch]).await?;
-        Self::require_success(&output, "branch -m")
+        self.exec(worktree, &["branch", "-m", branch], "branch -m")
+            .await
     }
 
     async fn require_clean_worktree(&self, worktree: &Path, action: &str) -> Result<()> {
@@ -649,8 +676,8 @@ impl Git {
         if !merging(worktree) {
             return Ok(());
         }
-        let output = self.run(worktree, &["merge", "--abort"]).await?;
-        Self::require_success(&output, "merge --abort")
+        self.exec(worktree, &["merge", "--abort"], "merge --abort")
+            .await
     }
 
     /// Local branch tips, newest commit first. `committed` is git's relative date.
@@ -728,8 +755,8 @@ impl Git {
     }
 
     pub async fn branch_delete(&self, repo: &Path, branch: &str) -> Result<()> {
-        let output = self.run(repo, &["branch", "-D", branch]).await?;
-        Self::require_success(&output, "branch -D")
+        self.exec(repo, &["branch", "-D", branch], "branch -D")
+            .await
     }
 
     /// A range git can't resolve is an error, not 0.
@@ -786,9 +813,12 @@ impl Git {
     }
 
     pub async fn current_branch(&self, worktree: &Path) -> Result<String> {
-        let output = self.run(worktree, &["branch", "--show-current"]).await?;
-        Self::require_success(&output, "branch --show-current")?;
-        Ok(Self::stdout(&output).trim().to_string())
+        self.read(
+            worktree,
+            &["branch", "--show-current"],
+            "branch --show-current",
+        )
+        .await
     }
 
     /// The worktree's own git dir and the repo's common one (the same for the main checkout).
@@ -827,22 +857,18 @@ impl Git {
         let output = self
             .run(worktree, &["rev-parse", "--verify", "--quiet", reference])
             .await?;
-        match output.status.code() {
-            Some(0) => Ok(true),
-            // git's "no such ref".
-            Some(1) => Ok(false),
-            _ => Err(Self::fail(&output, "rev-parse --verify")),
-        }
+        Self::yes_or_no(&output, "rev-parse --verify")
     }
 
     /// The commit `rev` names, as a full hash.
     pub async fn commit_of(&self, worktree: &Path, rev: &str) -> Result<String> {
         let commit = format!("{rev}^{{commit}}");
-        let output = self
-            .run(worktree, &["rev-parse", "--verify", "--quiet", &commit])
-            .await?;
-        Self::require_success(&output, "rev-parse --verify")?;
-        Ok(Self::stdout(&output).trim().to_string())
+        self.read(
+            worktree,
+            &["rev-parse", "--verify", "--quiet", &commit],
+            "rev-parse --verify",
+        )
+        .await
     }
 
     pub async fn is_ancestor(
@@ -857,12 +883,7 @@ impl Git {
                 &["merge-base", "--is-ancestor", ancestor, descendant],
             )
             .await?;
-        match output.status.code() {
-            Some(0) => Ok(true),
-            // git's "not an ancestor".
-            Some(1) => Ok(false),
-            _ => Err(Self::fail(&output, "merge-base --is-ancestor")),
-        }
+        Self::yes_or_no(&output, "merge-base --is-ancestor")
     }
 
     /// The ref that stands for `branch` wherever a workspace is compared with or brought up to
@@ -1126,9 +1147,7 @@ mod tests {
 
     /// Git with the test process's own environment, no login shell needed.
     async fn git_with_env() -> Git {
-        Git::new(crate::shell_env::SharedEnv::loaded(
-            crate::shell_env::ShellEnv::new(),
-        ))
+        fixtures::client()
     }
 
     fn init_repo() -> (tempfile::TempDir, PathBuf) {

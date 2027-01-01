@@ -21,13 +21,28 @@ struct ReplyBlockView: View {
 struct BlockCard<Content: View>: View {
     var padding: CGFloat = 14
     @ViewBuilder var content: Content
-    @Environment(\.theme) private var theme
 
     var body: some View {
         content
             .padding(padding)
+            .blockSurface()
+    }
+}
+
+/// The tile itself, for a block that pads its own rows.
+private struct BlockSurface: ViewModifier {
+    @Environment(\.theme) private var theme
+
+    func body(content: Content) -> some View {
+        content
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(theme.code, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+}
+
+extension View {
+    func blockSurface() -> some View {
+        modifier(BlockSurface())
     }
 }
 
@@ -55,9 +70,7 @@ enum ChartPalette {
 
     static func color(_ index: Int) -> Color {
         let at = index % light.count
-        return Color(uiColor: UIColor { traits in
-            UIColor(hex: traits.userInterfaceStyle == .dark ? dark[at] : light[at])
-        })
+        return Color(light: UIColor(hex: light[at]), dark: UIColor(hex: dark[at]))
     }
 }
 

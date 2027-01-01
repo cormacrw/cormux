@@ -16,12 +16,15 @@
     disabled: boolean
     /**
      * Sends the message; resolves false to put the draft back. `modEnter` is ⌘↵: a new thread
-     * stays on the greeting, a thread moves on to the next one that needs you.
+     * stays on the greeting, a thread moves on to the next one that needs you. `interrupt` is
+     * ⌥↵: a working agent is cut off and starts on the message, instead of reading it at its
+     * next step.
      */
     send: (
       text: string,
       modEnter: boolean,
       attachments: ComposerAttachment[],
+      interrupt?: boolean,
     ) => Promise<boolean>
     /** The `/` picker's skills; a new function reads them again. */
     listSkills: () => Promise<Result<Skill[], CoreError>>
@@ -291,7 +294,7 @@
     fitHeight()
   }
 
-  async function sendMessage(modEnter = false) {
+  async function sendMessage(modEnter = false, interrupt = false) {
     const text = draft.trim()
     if (!canSend) return
     // The composer is reused across thread tabs, so pin the id before awaiting.
@@ -310,7 +313,7 @@
     sendingDrafts.add(threadId)
     const outgoing = expandMessage(text)
     const sent = await target
-      .send(outgoing, modEnter, attached)
+      .send(outgoing, modEnter, attached, interrupt)
       .finally(() => sendingDrafts.delete(threadId))
     if (!sent) {
       composerDrafts.setFor(threadId, text)
@@ -405,7 +408,7 @@
     if (pickerOpen && !imeConfirm && onPickerKeydown(event)) return
     if (event.key === 'Enter' && !event.shiftKey && !imeConfirm) {
       event.preventDefault()
-      void sendMessage(event.metaKey || event.ctrlKey)
+      void sendMessage(event.metaKey || event.ctrlKey, event.altKey)
       return
     }
     const plain =

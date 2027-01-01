@@ -19,9 +19,18 @@ Harness is keyboard-first. A user supervising several workspaces needs to jump b
 2. **Result list**: commands grouped under small group headings. Each item has an icon, a label, optional right-aligned meta text, and an optional key hint.
 3. **Footer**: `↑ ↓ navigate` and `↵ run`.
 
+## Before anything is typed
+
+An empty query lists only two groups, so the palette opens on where you're likely to go:
+
+1. **Recent threads**: the three workspaces with the latest activity, the same ones `⌘U` steps through in turn (the one you're on, snoozed threads and read-only scratches left out).
+2. **Actions**: the core actions only: New thread, Go to sprint (once ClickUp is set up) and Open settings.
+
+Everything below (settings shortcuts, repos, bangs, scratches, app and git commands, the other workspaces) is still there, but only shows up once a query matches it.
+
 ## Commands
 
-Commands are rebuilt every time the palette renders, so they always reflect current state. Groups appear in this order:
+Commands are rebuilt every time the palette renders, so they always reflect current state. With a query, groups appear in this order:
 
 ### Actions (always present)
 
@@ -57,7 +66,7 @@ Run and Restart first open the workspace, then perform the action. Stop acts wit
 
 ## Behaviour
 
-- **Opening** clears the input, selects the first item and focuses the input. Any open popover is closed first.
+- **Opening** clears the input, shows the recent threads and core actions (see above), selects the first item and focuses the input. Any open popover is closed first.
 - **Toggle:** pressing `⌘K` while the palette is open closes it.
 - **Blocked:** the palette will not open while the New workspace dialog or a confirmation dialog is open.
 - **Filtering:** case-insensitive substring match against the label *and* the meta text, so typing `idle` finds idle workspaces and `pnpm` finds Run commands. `#` is ignored on both sides, so `482`, `#482` and `pr 482` all find the workspace whose PR is #482. A thread's references (the PRs, tickets and docs its agent pinned, see the References panel) are searched too, by name and URL, so a ticket id like `CU-86b2` or `ENG-118` finds the thread that worked on it; when a reference is what matched, its name shows under the label. Group headings are shown only for groups with matches. The selection resets to the first match on every keystroke.
@@ -116,5 +125,4 @@ Nothing beyond what the underlying actions simulate.
 - No commands for: Rebase, Teardown, New thread, Switch branch, Submit review, open Findings, open a specific thread, or jump to a Settings section.
 - No search across thread content, files, PRs or findings. Decide whether the palette should become a real search.
 - No fuzzy matching or ranking; results are in fixed group order.
-- No recently used commands.
 - `⌘N` is also the browser's "new window" shortcut; in a real desktop shell this is fine, but in a browser build it will conflict.

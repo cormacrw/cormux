@@ -1,5 +1,6 @@
 // Indexes built inside $derived are replaced whole, never mutated, so plain Map and Set are right.
 /* eslint-disable svelte/prefer-svelte-reactivity */
+import { groupBy } from '$lib/group-by'
 import type { FindingRow, FindingSeverity } from '$lib/ipc/bindings'
 import { snoozes } from '$lib/sidebar/snooze-store.svelte'
 import { commands, type CoreError } from '$lib/ipc'
@@ -29,15 +30,9 @@ export class FindingsStore {
   items = $state.raw<FindingRow[]>([])
   private picked = $state<Record<string, Set<string>>>({})
 
-  private readonly byWorkspace = $derived.by(() => {
-    const map = new Map<string, FindingRow[]>()
-    for (const row of this.items) {
-      const list = map.get(row.workspaceId)
-      if (list) list.push(row)
-      else map.set(row.workspaceId, [row])
-    }
-    return map
-  })
+  private readonly byWorkspace = $derived(
+    groupBy(this.items, (row) => row.workspaceId),
+  )
 
   hydrate(items: FindingRow[]) {
     this.picked = prunePicks(this.picked, this.items, items)

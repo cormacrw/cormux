@@ -13,7 +13,7 @@ function openPlace(place: Place) {
     const stillThere =
       thread && threads.getById(thread)?.workspaceId === place.id
     openWorkspace(place.id, { threadId: stillThere ? thread : undefined })
-  } else navigate({ view: 'newThread' })
+  } else navigate({ view: place.kind })
 }
 
 /** Goes to the selected place in the open switcher, or the one at `index` (a click). */

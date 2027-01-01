@@ -29,6 +29,13 @@ impl EngineKind {
         }
     }
 
+    /// Whether it reports taking each prompt in (`EngineOutput::PromptTaken`), in the order it
+    /// was sent. Only then can a message sent mid-turn be shown where the agent read it. Codex
+    /// steers its turn at once, and Antigravity folds the prompt in without saying when.
+    pub fn reports_prompts_taken(self) -> bool {
+        self == Self::Claude
+    }
+
     /// The CLI that runs it, as found on `PATH`.
     pub fn binary(self) -> &'static str {
         match self {
@@ -163,6 +170,18 @@ pub enum PlanStepStatus {
     Completed,
     #[serde(other)]
     Pending,
+}
+
+impl PlanStepStatus {
+    /// The status an engine's own word names, in either casing; any other word reads as not
+    /// started.
+    pub fn of(word: &str) -> Self {
+        match word {
+            "in_progress" | "inProgress" => Self::InProgress,
+            "completed" => Self::Completed,
+            _ => Self::Pending,
+        }
+    }
 }
 
 #[cfg(test)]

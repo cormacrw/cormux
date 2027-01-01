@@ -147,26 +147,14 @@ struct HomeModel: Equatable {
     init(snapshot: Snapshot) {
         version = snapshot.version
         let persisted = snapshot.persisted
-        let live = Dictionary(snapshot.workspaces.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let repoNames = Dictionary(persisted.repos.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+        let live = Dictionary(keepingFirst: snapshot.workspaces.map { ($0.id, $0) })
+        let repoNames = Dictionary(keepingFirst: persisted.repos.map { ($0.id, $0.name) })
         let needing = Set(snapshot.workspacesNeedingAttention)
-        let ownThread = Dictionary(
-            snapshot.workspaceOwnThreads.map { ($0.workspaceId, $0.threadId) },
-            uniquingKeysWith: { first, _ in first }
-        )
-        let activity = Dictionary(
-            persisted.threadActivity.map { ($0.threadId, $0.atMs) },
-            uniquingKeysWith: { first, _ in first }
-        )
-        let created = Dictionary(
-            persisted.workspaces.compactMap { row in row.createdAtMs.map { (row.id, $0) } },
-            uniquingKeysWith: { first, _ in first }
-        )
+        let ownThread = Dictionary(keepingFirst: snapshot.workspaceOwnThreads.map { ($0.workspaceId, $0.threadId) })
+        let activity = Dictionary(keepingFirst: persisted.threadActivity.map { ($0.threadId, $0.atMs) })
+        let created = Dictionary(keepingFirst: persisted.workspaces.compactMap { row in row.createdAtMs.map { (row.id, $0) } })
         let deletingWhenMerged = Set(persisted.deleteWhenMerged)
-        let opened = Dictionary(
-            persisted.workspaces.compactMap { row in row.prNumber.map { (row.id, (number: $0, url: row.prHtmlUrl)) } },
-            uniquingKeysWith: { first, _ in first }
-        )
+        let opened = Dictionary(keepingFirst: persisted.workspaces.compactMap { row in row.prNumber.map { (row.id, (number: $0, url: row.prHtmlUrl)) } })
         var approvals: [String: [ApprovalRow]] = [:]
         for row in persisted.approvals { approvals[row.threadId, default: []].append(row) }
 
@@ -309,5 +297,17 @@ enum WaitLabel {
         if seconds < 3600 { return "\(Int(seconds / 60)) min" }
         if seconds < 86400 { return "\(Int(seconds / 3600)) hr" }
         return "\(Int(seconds / 86400)) d"
+    }
+}
+
+extension Date {
+    /// Milliseconds since 1970, the unit the Mac stamps everything in.
+    var epochMs: Double { timeIntervalSince1970 * 1000 }
+}
+
+extension Dictionary {
+    /// From pairs whose keys may repeat; a repeated key keeps its first value.
+    init<S: Sequence>(keepingFirst pairs: S) where S.Element == (Key, Value) {
+        self.init(pairs, uniquingKeysWith: { first, _ in first })
     }
 }
