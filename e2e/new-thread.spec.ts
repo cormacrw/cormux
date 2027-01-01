@@ -134,7 +134,7 @@ test('a new thread runs on the agent picked in its prompt bar, with that agentâ€
   await page.goto('/')
   // Claude Code is the default; Codex is installed too, Antigravity isn't.
   await page.getByRole('button', { name: 'Model: Fable 5.2' }).click()
-  await page.getByRole('menuitemradio', { name: 'Opus' }).click()
+  await page.getByRole('menuitemradio', { name: 'Opus 5.6' }).click()
   await page.getByRole('button', { name: 'Agent: Claude Code' }).click()
   await expect(page.getByRole('menuitemradio')).toHaveText([
     'Claude Code',
@@ -322,7 +322,9 @@ test('the shortcuts swap one picker for another, keeping the arrow keys', async 
   await expect(menu).toContainText('Model')
   // The arrow keys start from the model the thread would start on.
   await page.keyboard.press('ArrowDown')
-  await expect(menu.getByRole('menuitemradio', { name: 'Opus' })).toBeFocused()
+  await expect(
+    menu.getByRole('menuitemradio', { name: 'Opus 5.6' }),
+  ).toBeFocused()
 
   await page.keyboard.press('ControlOrMeta+Shift+E')
   await expect(menu).toContainText('Effort')

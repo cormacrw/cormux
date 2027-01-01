@@ -11,6 +11,8 @@ enum ReplyBlock: Equatable {
     case run(RunOutput)
     case math(String)
     case tasks([TaskDraft])
+    /// HTML, CSS and JavaScript the agent wants run in the thread, not read as code.
+    case htmlPreview(String)
 
     /// A top-level fence, tried in the desktop's `BLOCKS` order. `language` is the first word of
     /// the info string, lowercased; `''` is a fence without one.
@@ -19,6 +21,8 @@ enum ReplyBlock: Equatable {
         case "diff", "patch": return .diff(DiffBlock.parse(body))
         case "mermaid": return .mermaid(body)
         case "chart": return ChartSpec.parse(body).map(ReplyBlock.chart)
+        case "html-preview":
+            return body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : .htmlPreview(body)
         case "json": return JSONTreeBlock.parse(body).map(ReplyBlock.json)
         case "", "text", "txt", "console", "log", "shell", "sh", "bash":
             return RunSummary.summarize(body).map { .run(RunOutput(summary: $0, output: body)) }

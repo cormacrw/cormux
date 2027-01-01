@@ -16,6 +16,7 @@ test('the composer picks a model per thread', async ({ page }) => {
   await expect(menu.getByRole('menuitemradio')).toHaveText([
     'Fable 5.2',
     'Opus 5.6',
+    'Opus 5.5',
     'Sonnet 5.5',
     'Haiku 5.5',
   ])
@@ -25,14 +26,14 @@ test('the composer picks a model per thread', async ({ page }) => {
   await page.waitForTimeout(400)
   await page.screenshot({ path: 'e2e/output/model-picker.png' })
 
-  await menu.getByRole('menuitemradio', { name: 'Opus' }).click()
+  await menu.getByRole('menuitemradio', { name: 'Opus 5.6' }).click()
   await expect(menu).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Model: Opus' })).toBeVisible()
 
   // The pick is saved, so a fresh load of the menu still shows it.
   await page.getByRole('button', { name: 'Model: Opus' }).click()
   await expect(
-    page.getByRole('menuitemradio', { name: 'Opus' }),
+    page.getByRole('menuitemradio', { name: 'Opus 5.6' }),
   ).toHaveAttribute('aria-checked', 'true')
   await page.keyboard.press('Escape')
 
@@ -80,7 +81,9 @@ test('⌘⇧M and ⌘⇧E pick with the arrow keys and ↵', async ({ page }) =>
   const menu = page.locator('[role="menu"][data-state="open"]')
   await expect(menu.getByRole('menuitemradio', { name: 'Fable' })).toBeFocused()
   await page.keyboard.press('ArrowDown')
-  await expect(menu.getByRole('menuitemradio', { name: 'Opus' })).toBeFocused()
+  await expect(
+    menu.getByRole('menuitemradio', { name: 'Opus 5.6' }),
+  ).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(menu).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Model: Opus' })).toBeVisible()
@@ -88,7 +91,9 @@ test('⌘⇧M and ⌘⇧E pick with the arrow keys and ↵', async ({ page }) =>
 
   // The next time, the arrow keys start from the pick.
   await page.keyboard.press('ControlOrMeta+Shift+M')
-  await expect(menu.getByRole('menuitemradio', { name: 'Opus' })).toBeFocused()
+  await expect(
+    menu.getByRole('menuitemradio', { name: 'Opus 5.6' }),
+  ).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(menu).toHaveCount(0)
   await expect(composer).toBeFocused()

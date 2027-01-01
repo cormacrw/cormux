@@ -421,6 +421,9 @@ export function threadHandlers(runtime: HarnessRuntime) {
         height: kind === 'image' ? 1000 : null,
       }
     },
+    // The core serves it on its own scheme; a browser has no app CSP to keep out of the frame.
+    html_preview_url: ({ html }: { html: string }) =>
+      `data:text/html;charset=utf-8,${encodeURIComponent(html)}`,
     // The core returns null for a file it can't decode, and the chip then goes without a thumbnail.
     image_preview: () => null,
   } satisfies HandlerSlice
