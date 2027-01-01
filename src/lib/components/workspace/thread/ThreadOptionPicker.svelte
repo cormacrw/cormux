@@ -104,8 +104,8 @@
 
   let { kind, source }: { kind: OptionKind; source: OptionSource } = $props()
 
-  /** The radio value for the engine's own default effort. A model is always a named one. */
-  const DEFAULT = ''
+  /** The radio value when nothing is picked: a thread from before efforts defaulted to medium. */
+  const NONE = ''
 
   const config = $derived(KINDS[kind])
 
@@ -128,11 +128,7 @@
   const pickedLabel = $derived(
     options.find((option) => option.id === models?.current)?.label,
   )
-  const hasDefault = $derived(kind === 'effort')
-  const currentLabel = $derived(
-    pickedLabel ?? (hasDefault ? 'Default' : 'Not set'),
-  )
-  // "Default" alone on the chip wouldn't say what it's the default of.
+  const currentLabel = $derived(pickedLabel ?? 'Not set')
   const buttonLabel = $derived(pickedLabel ?? config.name)
 
   $effect(() => {
@@ -165,8 +161,8 @@
   async function pick(value: string) {
     if (!models) return
     const to = source
-    const next = value === DEFAULT ? null : value
-    if (next === models.current) return
+    if (value === NONE || value === models.current) return
+    const next = value
     // A read already under way predates the pick.
     void loads(to.key)
     const error = await to.set(next)
@@ -214,7 +210,10 @@
         // after opening and runs this again; by then the arrow keys may have moved on.
         event.preventDefault()
         if (content?.contains(document.activeElement)) return
-        content?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus()
+        const picked =
+          content?.querySelector<HTMLElement>('[aria-checked="true"]') ??
+          content?.querySelector<HTMLElement>('[role="menuitemradio"]')
+        picked?.focus()
       }}
       onCloseAutoFocus={(event) => {
         // Back to the prompt rather than the picker's button.
@@ -226,15 +225,8 @@
         {config.name}
       </DropdownMenu.Label>
       <DropdownMenu.RadioGroup
-        bind:value={
-          () => models?.current ?? DEFAULT, (value) => void pick(value)
-        }
+        bind:value={() => models?.current ?? NONE, (value) => void pick(value)}
       >
-        {#if hasDefault}
-          <DropdownMenu.RadioItem value={DEFAULT}>
-            Default
-          </DropdownMenu.RadioItem>
-        {/if}
         {#each options as option (option.id)}
           <DropdownMenu.RadioItem value={option.id}>
             {option.label}
