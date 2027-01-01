@@ -36,7 +36,26 @@ test('the window title is only sent when it changes', async ({ page }) => {
   expect(await calls(page, 'plugin:window|set_title')).toBe(before)
 
   // Going somewhere else does change it, once.
-  await page.getByRole('button', { name: /^Billing fix,/ }).click()
-  await expect(page).toHaveTitle(/Billing fix/)
+  await page.locator('[data-od-id="nav-new-thread"]').click()
+  await expect(page).toHaveTitle(/New thread/)
   expect(await calls(page, 'plugin:window|set_title')).toBe(before + 1)
+})
+
+test('a change made in the window fetches the snapshot once', async ({
+  page,
+}) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Settings' }).click()
+  const runEverything = page.getByRole('switch', { name: 'Run everything' })
+  await expect(runEverything).toBeVisible()
+  await settle(page)
+
+  for (const checked of ['true', 'false']) {
+    const before = await calls(page, 'get_snapshot')
+    await runEverything.click()
+    await expect(runEverything).toHaveAttribute('aria-checked', checked)
+    await settle(page)
+    // The save's own read; the state event it raised needs no second one.
+    expect(await calls(page, 'get_snapshot')).toBe(before + 1)
+  }
 })

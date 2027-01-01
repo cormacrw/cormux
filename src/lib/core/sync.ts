@@ -9,6 +9,13 @@ import { coalesce } from './coalesce'
 type Change = StateChanged['change']
 
 /**
+ * How long an event waits before fetching. The core sends a change's event from inside the
+ * command that made it, so the event lands just before the command's answer, and the caller
+ * then re-reads to see what it did. Waiting this long lets that read answer the event too.
+ */
+const EVENT_SETTLE_MS = 16
+
+/**
  * Keeps the stores in step with the core. The core owns the truth and the webview re-reads a
  * whole snapshot after every state event, so this is the only place that fetches or applies
  * one: stores hand it their slice with `onSnapshot` and never see each other's.
@@ -27,7 +34,34 @@ export function createSync(fetch: () => Promise<Snapshot>) {
     for (const slice of slices) slice(snapshot)
   }
 
-  const refreshSnapshot = coalesce(async () => apply(await fetch()))
+  // The fetch on its way, so an event it already covers can wait for it instead of another.
+  let inFlight: Promise<Snapshot> | null = null
+
+  const refreshSnapshot = coalesce(async () => {
+    const fetching = fetch()
+    inFlight = fetching
+    try {
+      apply(await fetching)
+    } finally {
+      if (inFlight === fetching) inFlight = null
+    }
+  })
+
+  // The core reads a snapshot's version before its state, so one at `version` or later
+  // already holds every change that event announced.
+  const covers = (version: number) =>
+    applied !== null && applied.version >= version
+
+  /** Fetches for an event, unless the snapshot applied, or the one on its way, covers it. */
+  async function catchUp(version: number) {
+    if (covers(version)) return
+    const pending = inFlight
+    if (pending) {
+      await pending.catch(() => {})
+      if (covers(version)) return
+    }
+    await refreshSnapshot()
+  }
 
   function receive(event: StateChanged) {
     if (event.version > seenVersion + 1) {
@@ -36,7 +70,8 @@ export function createSync(fetch: () => Promise<Snapshot>) {
       seenVersion = Math.max(seenVersion, event.version)
       for (const listener of changeListeners) listener(event.change)
     }
-    void refreshSnapshot()
+    const { version } = event
+    setTimeout(() => void catchUp(version), EVENT_SETTLE_MS)
   }
 
   return {
