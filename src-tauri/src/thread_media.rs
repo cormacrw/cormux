@@ -19,8 +19,13 @@ pub struct ThreadMedia {
     pub name: String,
     /// The copy inside the media folder, loaded through the asset protocol.
     pub path: String,
-    /// A data URL for images small enough to show directly; `None` otherwise.
+    /// A data URL for images small enough to show directly, for the phone; `None` otherwise,
+    /// and always for the desktop webview, which loads `path`.
     pub preview_url: Option<String>,
+    /// An image's size in pixels, so its box is reserved before it loads; `None` for a
+    /// recording or a header that couldn't be read.
+    pub width: Option<u32>,
+    pub height: Option<u32>,
 }
 
 fn percent_decode(value: &str) -> String {
@@ -95,6 +100,18 @@ pub fn resolve(
     source: &str,
     workdir: Option<&Path>,
 ) -> Result<Option<ThreadMedia>> {
+    resolve_with(media_dir, source, workdir, true)
+}
+
+/// `resolve`, with or without the inline data URL. The desktop webview loads the copy through
+/// the asset protocol instead: a data URL is read, encoded and parsed on every resolve, up to
+/// megabytes per screenshot, on the thread that also scrolls the conversation.
+fn resolve_with(
+    media_dir: &Path,
+    source: &str,
+    workdir: Option<&Path>,
+    inline_preview: bool,
+) -> Result<Option<ThreadMedia>> {
     let Some(path) = resolve_path(source, workdir) else {
         return Ok(None);
     };
@@ -138,8 +155,13 @@ pub fn resolve(
         std::fs::copy(&path, &stored)
             .map_err(|error| crate::error::Error::Workspace(error.to_string()))?;
     }
+    let size = media::image_size(&stored);
     Ok(Some(ThreadMedia {
-        preview_url: media::image_data_url(&stored),
+        preview_url: inline_preview
+            .then(|| media::image_data_url(&stored))
+            .flatten(),
+        width: size.map(|(width, _)| width),
+        height: size.map(|(_, height)| height),
         kind: format.kind,
         name,
         path: stored.display().to_string(),
@@ -158,7 +180,12 @@ pub async fn resolve_thread_media(
     let media_dir = state.data_dir.media();
     // Copies a file of up to hundreds of megabytes; not on an async worker.
     tokio::task::spawn_blocking(move || {
-        resolve(&media_dir, &source, workdir.as_deref().map(Path::new))
+        resolve_with(
+            &media_dir,
+            &source,
+            workdir.as_deref().map(Path::new),
+            false,
+        )
     })
     .await?
 }
@@ -208,6 +235,23 @@ mod tests {
         .unwrap()
         .unwrap();
         assert_eq!(by_file_url.path, by_absolute.path);
+    }
+
+    #[test]
+    fn the_desktop_gets_a_path_and_a_size_but_no_data_url() {
+        let (_dir, root) = root();
+        let mut png = PNG[..8].to_vec();
+        png.extend_from_slice(&[0, 0, 0, 13]);
+        png.extend_from_slice(b"IHDR");
+        png.extend_from_slice(&1440u32.to_be_bytes());
+        png.extend_from_slice(&900u32.to_be_bytes());
+        std::fs::write(root.join("shot.png"), &png).unwrap();
+        let source = root.join("shot.png");
+        let media = resolve_with(&root.join("media"), source.to_str().unwrap(), None, false)
+            .unwrap()
+            .unwrap();
+        assert!(media.preview_url.is_none());
+        assert_eq!((media.width, media.height), (Some(1440), Some(900)));
     }
 
     #[test]

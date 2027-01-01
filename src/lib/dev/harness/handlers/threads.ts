@@ -413,8 +413,12 @@ export function threadHandlers(runtime: HarnessRuntime) {
       return {
         kind,
         name,
-        path: `/fixtures/${name}`,
-        previewUrl: kind === 'image' ? PIXEL_PNG : null,
+        // The harness's convertFileSrc hands a path back as is, so an image's path is its pixels.
+        path: kind === 'image' ? PIXEL_PNG : `/fixtures/${name}`,
+        previewUrl: null,
+        // A screenshot's proportions, so the reserved box matches a real one.
+        width: kind === 'image' ? 1600 : null,
+        height: kind === 'image' ? 1000 : null,
       }
     },
     // The core returns null for a file it can't decode, and the chip then goes without a thumbnail.

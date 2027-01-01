@@ -1,6 +1,8 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
   import {
     resolveLocalMedia,
+    resolvedMediaNow,
     type ResolvedMedia,
   } from '$lib/thread/reply/resolve-media'
 
@@ -10,12 +12,24 @@
     workdir,
   }: { before: string; after: string; workdir?: string } = $props()
 
-  let images = $state<[ResolvedMedia, ResolvedMedia] | null>(null)
+  // Both seen before: drawn at once, so a row coming back on screen doesn't grow.
+  function landedPair(): [ResolvedMedia, ResolvedMedia] | null {
+    const first = resolvedMediaNow(before, workdir)
+    const second = resolvedMediaNow(after, workdir)
+    return first && second ? [first, second] : null
+  }
+
+  let images = $state.raw<[ResolvedMedia, ResolvedMedia] | null>(
+    untrack(landedPair),
+  )
   let split = $state(50)
 
   $effect(() => {
     const sources = [before, after]
     let stale = false
+    const now = landedPair()
+    images = now
+    if (now) return
     void Promise.all(
       sources.map((source) => resolveLocalMedia(source, workdir)),
     ).then(([first, second]) => {
@@ -30,11 +44,22 @@
 {#if images}
   <figure class="reply-card reply-compare" data-od-id="reply-compare">
     <div class="relative overflow-hidden">
-      <img src={images[1].url} alt="After" class="block w-full" />
+      <img
+        src={images[1].url}
+        alt="After"
+        width={images[1].width}
+        height={images[1].height}
+        style:aspect-ratio={images[1].width && images[1].height
+          ? `${images[1].width} / ${images[1].height}`
+          : undefined}
+        class="block h-auto w-full"
+        decoding="async"
+      />
       <img
         src={images[0].url}
         alt="Before"
         class="absolute inset-0 block size-full object-cover"
+        decoding="async"
         style:clip-path="inset(0 {100 - split}% 0 0)"
       />
       <span class="reply-compare-rule" style:left="{split}%"></span>
