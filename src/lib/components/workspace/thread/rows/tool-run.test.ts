@@ -133,14 +133,14 @@ describe('step status', () => {
   it('shows a tool running only while its run is live', () => {
     const [ran] = stepsOf(call('c', command('pnpm build'), 'inProgress'))
     expect(stepStatus(ran!, true)).toBe('running')
-    expect(iconTone(ran!, true)).toBe('animate-pulse text-primary')
+    expect(iconTone(ran!, true)).toBe('animate-pulse text-primary-ink')
     // A call the engine never closed out, in a turn long over.
     expect(stepStatus(ran!, false)).toBe('')
   })
 
   it('draws an edit in the accent', () => {
     const [edit] = stepsOf(call('e', { kind: 'edit', verb: 'Edited' }))
-    expect(iconTone(edit!, false)).toBe('text-primary')
+    expect(iconTone(edit!, false)).toBe('text-primary-ink')
   })
 })
 
@@ -173,7 +173,7 @@ describe('agent steps', () => {
       call('c1', { kind: 'read' }, 'completed', 'a'),
     )
     expect(stepStatus(running!, false)).toBe('running · 1 step')
-    expect(iconTone(running!, false)).toBe('animate-pulse text-primary')
+    expect(iconTone(running!, false)).toBe('animate-pulse text-primary-ink')
     const [failed] = stepsOf(call('a', agent, 'failed'))
     expect(stepStatus(failed!, false)).toBe('failed')
     expect(iconTone(failed!, false)).toBe('text-destructive')

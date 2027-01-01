@@ -80,7 +80,7 @@
             <span class="text-sm font-medium">{option.label}</span>
             {#if selected}
               <span
-                class="rounded-md bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary"
+                class="rounded-md bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary-ink"
                 >Default</span
               >
             {/if}

@@ -155,7 +155,7 @@
       data-od-id="sidebar-command-bar"
       onclick={() => palette.toggle()}
     >
-      <Sparkle class="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+      <Sparkle class="size-3.5 shrink-0 text-primary-ink" aria-hidden="true" />
       <span class="min-w-0 flex-1 truncate">Search or start…</span>
       <kbd
         class="rounded-md bg-foreground/10 px-1.5 py-1 font-mono text-[10px] leading-none"
