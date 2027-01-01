@@ -1684,9 +1684,15 @@ export type ThreadMedia = { kind: MediaKind; name: string;
  */
 path: string; 
 /**
- * A data URL for images small enough to show directly; `None` otherwise.
+ * A data URL for images small enough to show directly, for the phone; `None` otherwise,
+ * and always for the desktop webview, which loads `path`.
  */
-previewUrl: string | null }
+previewUrl: string | null; 
+/**
+ * An image's size in pixels, so its box is reserved before it loads; `None` for a
+ * recording or a header that couldn't be read.
+ */
+width: number | null; height: number | null }
 /**
  * The models or effort levels a thread can switch to, and the one it's on. A model is always
  * named; `None` for an effort is the engine's default, which only threads from before efforts
