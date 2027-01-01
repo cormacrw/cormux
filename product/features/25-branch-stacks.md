@@ -2,7 +2,7 @@
 
 ## Summary
 
-The left pane of the **Git** tab (14) shows the workspace's stack of branches and pull requests. The stack belongs to GitHub's [`gh stack`](https://github.com/github/gh-stack) CLI extension, so it matches what `gh stack view` prints and what github.com shows. Uncommitted changes sit on top as their own level. Clicking a level shows its diff on the right. Each branch is a card with its line counts and commit count against the branch below it, its pull request, and a **Check out** button. **Add branch**, **Push** and **Sync** run the matching `gh stack` commands. Pull requests are always opened by hand with **Create PR**, which works exactly as before; nothing in the Stack tab creates or edits one.
+The left pane of the **Git** tab (14) shows the workspace's stack of branches and pull requests. The stack belongs to GitHub's [`gh stack`](https://github.com/github/gh-stack) CLI extension, so it matches what `gh stack view` prints and what github.com shows. Uncommitted changes sit on top as their own level. Clicking a level shows its diff on the right. Each branch is a card with its line counts and commit count against the branch below it, its pull request, and a **Check out** button. **Add branch**, **Push** and **Sync** run the matching `gh stack` commands. Nothing in the Stack tab creates or edits a pull request; ask the agent to open one.
 
 ## Why it exists
 

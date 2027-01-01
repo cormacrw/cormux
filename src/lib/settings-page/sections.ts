@@ -2,13 +2,13 @@ import type { Component } from 'svelte'
 import type { SettingsSectionId } from '$lib/core/route'
 import AgentsSettings from '$lib/settings/components/AgentsSettings.svelte'
 import AppearanceSettings from '$lib/settings/components/AppearanceSettings.svelte'
-import ExperimentalSettings from '$lib/settings/components/ExperimentalSettings.svelte'
 import GeneralSettings from '$lib/settings/components/GeneralSettings.svelte'
 import GithubSettings from '$lib/settings/components/GithubSettings.svelte'
 import NotificationsSettings from '$lib/settings/components/NotificationsSettings.svelte'
 import RemoteSettings from '$lib/remote/RemoteSettings.svelte'
 import ReposSettings from '$lib/settings/components/ReposSettings.svelte'
 import ShortcutsSettings from '$lib/settings/components/ShortcutsSettings.svelte'
+import UsageLogSettings from '$lib/usage/UsageLogSettings.svelte'
 
 type SettingsSection = {
   id: SettingsSectionId
@@ -71,16 +71,18 @@ export const SETTINGS_SECTIONS = [
     odId: 'settings-remote-section',
   },
   {
+    id: 'usage',
+    label: 'Usage',
+    description:
+      'A log of how you use Cormux on this Mac, kept here for you to export.',
+    component: UsageLogSettings,
+    odId: 'settings-usage-section',
+  },
+  {
     id: 'shortcuts',
     label: 'Keyboard shortcuts',
     description: 'Keys for getting around Cormux.',
     component: ShortcutsSettings,
-  },
-  {
-    id: 'experimental',
-    label: 'Experimental',
-    description: 'Features still taking shape. They may change or go away.',
-    component: ExperimentalSettings,
   },
 ] as const satisfies readonly SettingsSection[]
 

@@ -271,7 +271,7 @@ Name and branch refinement ([06](features/06-new-workspace.md)) uses a fast, che
 
 ### Storage (`store`)
 
-SQLite (`rusqlite`, bundled) in the app data directory. Settings, repos and repo config, workspaces, threads, the full timeline of each thread as an append-only event log, approvals, findings, and a PR cache. A PR Cormux opens is cached at once as `github`'s `PullRequestPayload::opened_by_viewer` builds it, in the form a sync would write; whether a workspace has one comes from `Workspaces::pr_number`. Keeping transcripts here means a workspace's history can outlive its worktree, which answers the "transcripts are lost on teardown" gap in [08](features/08-teardown.md) if the product wants an archive.
+SQLite (`rusqlite`, bundled) in the app data directory. Settings, repos and repo config, workspaces, threads, the full timeline of each thread as an append-only event log, approvals, findings, and a PR cache. Whether a workspace has a PR comes from `Workspaces::pr_number`. Keeping transcripts here means a workspace's history can outlive its worktree, which answers the "transcripts are lost on teardown" gap in [08](features/08-teardown.md) if the product wants an archive.
 
 Repo config can also be read from a committed file (`.cormux/config.json`) so a team shares setup and run commands, with Settings as a local override: the file is read whenever a command is needed, a field Settings leaves blank follows it, and adding a repo saves suggestions only for fields the file doesn't give. Migration 030 (`harness_config::MIGRATION`) cleared saved fields older builds had copied from the file, keeping ones the user changed.
 

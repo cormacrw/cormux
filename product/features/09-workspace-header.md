@@ -2,7 +2,7 @@
 
 ## Summary
 
-The workspace header is a single, clean bar across the top of a workspace. On the left: the workspace name and its branch. On the right: the workspace's actions, in a fixed order: app run controls, a ⋯ menu for less frequent actions, and, in review workspaces, one primary action (**Submit review**). Build workspaces have no PR button at all, neither Create PR nor a link to an open PR; `⌘P` opens the Create PR dialog, or the branch's PR once there is one, which also shows in the sidebar row and in Stack.
+The workspace header is a single, clean bar across the top of a workspace. On the left: the workspace name and its branch. On the right: the workspace's actions, in a fixed order: app run controls, a ⋯ menu for less frequent actions, and, in review workspaces, one primary action (**Submit review**). Build workspaces have no PR button; once the branch has a PR, `⌘P` opens it, and it also shows in the sidebar row and in Stack.
 
 ## Why it exists
 

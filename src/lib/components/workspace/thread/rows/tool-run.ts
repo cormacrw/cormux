@@ -38,17 +38,12 @@ export function toolIcon(step: RunStep): IconName {
       return 'skill'
     case 'subagent':
       return 'agent'
-    case 'planMode':
     case 'mcp':
+      return 'plug'
+    case 'planMode':
     case 'other':
-      return 'tool'
+      return 'wrench'
   }
-}
-
-/** Reads, searches, commands and edits are subtle lines; agents, other tools and core steps stand out. */
-function isQuiet(step: RunStep): boolean {
-  if (step.kind === 'step') return false
-  return step.role.kind !== 'subagent' && step.role.kind !== 'other'
 }
 
 export function stepChips(step: RunStep): Chip[] {
@@ -62,50 +57,34 @@ export function newChips(step: RunStep, prev: RunStep | undefined): Chip[] {
   return stepChips(step).filter((chip) => !prevLabels.includes(chip.label))
 }
 
-type StepSegment = { id: string; quiet: boolean; steps: RunStep[] }
-
-// A run's steps array is replaced only when the run changes, so its segments are kept with it.
-const segmentsByRun = new WeakMap<RunStep[], StepSegment[]>()
-
-export function segmentSteps(steps: RunStep[]): StepSegment[] {
-  const known = segmentsByRun.get(steps)
-  if (known) return known
-  const segments: StepSegment[] = []
-  for (const step of steps) {
-    const quiet = isQuiet(step)
-    const last = segments.at(-1)
-    if (last?.quiet === quiet) last.steps.push(step)
-    else segments.push({ id: step.id, quiet, steps: [step] })
-  }
-  segmentsByRun.set(steps, segments)
-  return segments
+/** A step still going: an agent until it reports back, any other step only while its run is live. */
+export function stepRunning(step: RunStep, live: boolean): boolean {
+  if (step.kind !== 'tool') return false
+  if (agentIsRunning(step)) return true
+  return live && (step.status === 'inProgress' || step.status === 'pending')
 }
 
-/** How an agent step is doing: `running · 4 steps`, `4 steps`, `failed`. */
-export function agentState(step: RunStep): string {
-  if (step.kind !== 'tool' || step.role.kind !== 'subagent') return ''
+/** How a step is doing, after its chips: `running · 4 steps`, `4 steps`, `failed`. */
+export function stepStatus(step: RunStep, live: boolean): string {
+  if (step.kind !== 'tool') return ''
   const steps = step.children?.length
     ? plural(step.children.length, 'step')
     : ''
-  if (step.status === 'failed')
-    return ['failed', steps].filter(Boolean).join(' · ')
-  if (agentIsRunning(step))
-    return ['running', steps].filter(Boolean).join(' · ')
-  return steps
+  const state =
+    step.status === 'failed'
+      ? 'failed'
+      : stepRunning(step, live)
+        ? 'running'
+        : ''
+  return [state, steps].filter(Boolean).join(' · ')
 }
 
-/** The icon's colour on a step that stands out. */
-export function iconTone(step: RunStep): string {
-  if (step.kind === 'step') return 'text-success'
-  const agent = step.role.kind === 'subagent'
-  if (agent && step.status === 'failed') return 'text-destructive'
-  if (agentIsRunning(step)) return 'animate-pulse text-primary'
-  const settles =
-    agent ||
-    step.role.kind === 'read' ||
-    step.role.kind === 'search' ||
-    step.role.kind === 'other'
-  return settles && step.status === 'completed'
-    ? 'text-success'
-    : 'text-primary'
+/** The icon's colour: red when it failed, pulsing while it runs, the accent on an edit. */
+export function iconTone(step: RunStep, live: boolean): string {
+  if (step.kind === 'tool' && step.status === 'failed') {
+    return 'text-destructive'
+  }
+  if (stepRunning(step, live)) return 'animate-pulse text-primary'
+  if (step.kind === 'tool' && step.role.kind === 'edit') return 'text-primary'
+  return 'text-muted-foreground/80'
 }

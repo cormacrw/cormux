@@ -9,7 +9,7 @@ use tauri_specta::Builder;
 use crate::{
     app, approvals, attachments, changes, environment, findings, menu, merge_cleanup, remote,
     repos, review, settings, skills, snapshot, stack, teardown, terminal, thread_media, transcript,
-    turn, workspace_git, workspace_start,
+    turn, usage_log, workspace_git, workspace_start,
 };
 
 /// The one list of commands: registers them with Tauri and names them for the allowlist test.
@@ -32,6 +32,7 @@ commands![
     transcript::commands::get_thread_conversations,
     subscriptions::subscribe_agent_events,
     environment::detect_engines,
+    environment::installed_engines,
     turn::commands::send_thread_prompt,
     turn::commands::cancel_thread_turn,
     turn::commands::pause_thread,
@@ -95,6 +96,8 @@ commands![
     thread_media::resolve_thread_media,
     remote::commands::remote_begin_pairing,
     remote::commands::remote_revoke_device,
+    usage_log::commands::usage_summary,
+    usage_log::commands::export_usage,
 ];
 
 pub fn builder() -> Builder {

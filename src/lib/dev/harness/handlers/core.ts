@@ -26,6 +26,10 @@ export function coreHandlers({ db, emitStateChanged }: HarnessRuntime) {
     // There's no shell environment to read again.
     reload_environment: () => null,
     detect_engines: () => fixtureEngines,
+    installed_engines: () =>
+      fixtureEngines
+        .filter((status) => status.installed)
+        .map((status) => status.kind),
     update_settings: ({ patch }: { patch: SettingsPatch }) => {
       const changes = Object.fromEntries(
         Object.entries(patch).filter(([, value]) => value != null),

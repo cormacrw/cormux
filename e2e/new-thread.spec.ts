@@ -275,10 +275,10 @@ test('⌘⇧R picks the repo with the arrow keys and ↵', async ({ page }) => {
   const composer = page.locator('#composer-input')
   await expect(composer).toBeFocused()
   const repo = page.locator('#new-thread-repo')
-  const list = page.locator('[data-slot="select-content"]')
+  const list = page.locator('[role="menu"][data-state="open"]')
 
   await page.keyboard.press('ControlOrMeta+Shift+R')
-  await expect(list).toBeVisible()
+  await expect(list).toContainText('Repository')
   await page.waitForTimeout(300)
   await page.screenshot({ path: 'e2e/output/repo-shortcut.png' })
   await page.keyboard.press('ArrowDown')
@@ -314,10 +314,9 @@ test('the shortcuts swap one picker for another, keeping the arrow keys', async 
   const composer = page.locator('#composer-input')
   await expect(composer).toBeFocused()
   const menu = page.locator('[role="menu"][data-state="open"]')
-  const list = page.locator('[data-slot="select-content"]')
 
   await page.keyboard.press('ControlOrMeta+Shift+R')
-  await expect(list).toBeVisible()
+  await expect(menu).toContainText('Repository')
   await page.keyboard.press('ControlOrMeta+Shift+M')
   await expect(menu).toContainText('Model')
   // The arrow keys start from the model the thread would start on.
@@ -327,10 +326,12 @@ test('the shortcuts swap one picker for another, keeping the arrow keys', async 
   await page.keyboard.press('ControlOrMeta+Shift+E')
   await expect(menu).toContainText('Effort')
   await page.keyboard.press('ArrowDown')
-  await expect(menu.getByRole('menuitemradio', { name: 'Low' })).toBeFocused()
+  await expect(
+    menu.getByRole('menuitemradio', { name: 'High', exact: true }),
+  ).toBeFocused()
 
   await page.keyboard.press('ControlOrMeta+Shift+R')
-  await expect(list).toBeVisible()
+  await expect(menu).toContainText('Repository')
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('Enter')
   await expect(page.locator('#new-thread-repo')).toHaveText('api')

@@ -12,10 +12,10 @@ test('New thread picks the repo from an app menu, not a native select', async ({
   await expect(dialog.locator('select')).toHaveCount(0)
 
   // The label still names the control, and Esc closes the menu, not the dialog.
-  const repo = dialog.getByRole('button', { name: 'Repository' })
+  const repo = dialog.getByRole('button', { name: /^Repository/ })
   await expect(repo).toHaveText('my-app')
   await repo.click()
-  const menu = page.locator('[data-slot="select-content"]')
+  const menu = page.getByRole('menu')
   await expect(menu).toBeVisible()
   await page.waitForTimeout(400)
   mkdirSync('e2e/output', { recursive: true })
