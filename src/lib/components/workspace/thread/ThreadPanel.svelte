@@ -21,7 +21,6 @@
   import { wordmark } from '$lib/background/wordmark.svelte'
   import type { Thread } from '$lib/state/threads.svelte'
   import type { Workspace } from '$lib/state/workspaces.svelte'
-  import { engineDisplayName } from '$lib/engine/engines'
   import Pause from '@lucide/svelte/icons/pause'
   import Bot from '@lucide/svelte/icons/bot'
   import AgentSpinner from './AgentSpinner.svelte'
@@ -76,6 +75,31 @@
   const showHero = $derived(showsHero(view))
   let conversation: ThreadConversation | undefined = $state()
 
+  // The model the thread is on, named over the agent's turns; read again after a pick.
+  let model = $state('')
+  function readModel(id: string) {
+    void commands.threadModels(id).then((result) => {
+      if (id !== threadId || result.status !== 'ok') return
+      const { current, options } = result.data
+      model = options.find((option) => option.id === current)?.label ?? ''
+    })
+  }
+  $effect(() => {
+    model = ''
+    readModel(threadId)
+  })
+  const modelSource = $derived.by(() => {
+    const picked = threadOptions('model', threadId)
+    return {
+      ...picked,
+      set: async (next: string | null) => {
+        const failed = await picked.set(next)
+        if (!failed) readModel(picked.key)
+        return failed
+      },
+    }
+  })
+
   const threadEntities = $derived(entities.forThread(thread.id))
 
   const listSkills = $derived.by(() => {
@@ -86,7 +110,7 @@
     draftKey: threadId,
     inputLabel: 'Message the agent',
     sendLabel: 'Send to agent',
-    placeholder: `Message ${thread.role}…`,
+    placeholder: 'Message the agent…',
     disabled: false,
     send: async (text, modEnter, attachments) => {
       const sent = await sendToThread(threadId, text, attachments)
@@ -139,8 +163,7 @@
   <ThreadConversation
     bind:this={conversation}
     {threadId}
-    role={thread.role}
-    engine={engineDisplayName(thread.engine)}
+    {model}
     {source}
     {shown}
     contentClass={['pt-3', live ? 'pb-14' : 'pb-4']}
@@ -160,7 +183,6 @@
       <ThreadHero
         greeting="{threadId}:{view.conversation.id}"
         who={{
-          role: thread.role,
           branch: workspace.branch,
           workspace: workspace.name,
         }}
@@ -274,7 +296,7 @@
 </div>
 
 {#snippet composerPickers()}
-  <ThreadOptionPicker kind="model" source={threadOptions('model', threadId)} />
+  <ThreadOptionPicker kind="model" source={modelSource} />
   <ThreadOptionPicker
     kind="effort"
     source={threadOptions('effort', threadId)}

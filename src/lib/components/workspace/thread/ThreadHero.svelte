@@ -1,7 +1,7 @@
 <!--
   An empty conversation: a big greeting just above the prompt bar instead of
   the last conversation's messages, with a card to resume an earlier
-  conversation. Under the greeting: the agent, and the branch and workspace it
+  conversation. Under the greeting: the branch and workspace it
   works in. As wide as the prompt bar, so the two line up. Its box runs down to
   the bar's top edge, so sending the first prompt drops it out of view right
   behind the bar.
@@ -41,8 +41,8 @@
   }: {
     /** Picks the greeting; the same one for as long as the conversation stays empty. */
     greeting: string
-    /** The agent and where it works; none on the new thread page, until it's sent. */
-    who?: { role: string; branch: string; workspace: string }
+    /** Where the agent works; none on the new thread page, until it's sent. */
+    who?: { branch: string; workspace: string }
     earlier?: ConversationSummary[]
     nowMs?: number
     onResume?: (conversation: ConversationSummary) => Promise<void>
@@ -92,8 +92,6 @@
       class="hero-who -mt-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground"
       data-od-id="thread-hero-who"
     >
-      <span class="font-medium text-foreground">{who.role}</span>
-      <span aria-hidden="true">·</span>
       <span class="flex min-w-0 items-center gap-1 font-mono text-xs">
         <GitBranch class="size-3.5 shrink-0" aria-hidden="true" />
         <span class="truncate">{who.branch}</span>

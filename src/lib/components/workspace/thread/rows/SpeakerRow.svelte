@@ -17,21 +17,20 @@
 </script>
 
 <li
-  class="flex items-center gap-2 py-1 text-xs text-muted-foreground"
+  class="flex items-center gap-1 py-1 text-xs text-muted-foreground"
   aria-hidden="true"
+  data-od-id="speaker"
   use:ctx.trackRow={row.id}
   use:popIn={{ entries: ctx.entries, key: row.id }}
 >
-  {#if row.role}
-    <span class="font-medium text-foreground">{row.role}</span>
-    <span>{row.engine}</span>
-  {:else}
-    <span class="font-medium text-foreground">{row.engine}</span>
+  {#if row.model}
+    <span class="font-medium text-foreground">{row.model}</span>
   {/if}
   {#if clock}
     <span
       class="text-muted-foreground/80"
-      title={formatThreadTimeTitle(row.atMs)}>· {clock}</span
+      title={formatThreadTimeTitle(row.atMs)}
+      >{row.model ? '· ' : ''}{clock}</span
     >
   {/if}
 </li>
