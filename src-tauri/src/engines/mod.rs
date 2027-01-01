@@ -13,6 +13,7 @@ mod mcp_http;
 pub mod models;
 pub mod prompt;
 mod rpc;
+mod tool_use;
 mod words;
 
 use std::collections::BTreeMap;
@@ -53,6 +54,21 @@ pub struct LaunchConfig {
     /// Told to the agent once, at the start of the session.
     pub instructions: String,
     pub host_tools: Option<HostToolsConfig>,
+}
+
+impl LaunchConfig {
+    /// What the agent is told at the start: the thread's instructions, then what the host says
+    /// about its own tools.
+    pub fn brief(&self) -> String {
+        let mut brief = self.instructions.clone();
+        if let Some(tools) = &self.host_tools
+            && !tools.instructions.is_empty()
+        {
+            brief.push_str("\n\n");
+            brief.push_str(&tools.instructions);
+        }
+        brief
+    }
 }
 
 /// Tools the host serves itself, over the session's own connection.

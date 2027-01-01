@@ -6,43 +6,13 @@ use serde_json::Value;
 use crate::engines::events::{
     AgentEvent, EditVerb, PlanStep, PlanStepStatus, ToolCallStatus, ToolRole,
 };
+pub use crate::engines::tool_use::ToolUse;
+use crate::engines::tool_use::text;
 use crate::engines::words::{humanize, output_tail};
 use crate::model::StopReason;
 
 /// The tool Antigravity calls an MCP server's tool through.
 const MCP_TOOL: &str = "call_mcp_tool";
-
-/// A tool call as the thread shows it.
-#[derive(Debug, Clone, PartialEq)]
-pub struct ToolUse {
-    pub role: ToolRole,
-    /// The command for a shell call, otherwise the tool as words.
-    pub title: String,
-    pub detail: Option<String>,
-    pub locations: Vec<String>,
-}
-
-impl ToolUse {
-    /// What a permission request names: the command, or the file a tool would touch.
-    pub fn asks_about(&self) -> Option<String> {
-        match &self.role {
-            ToolRole::Command { command, .. } => (!command.is_empty()).then(|| command.clone()),
-            _ => self.locations.first().cloned(),
-        }
-    }
-
-    /// The tool as words, for a permission card.
-    pub fn name(&self) -> String {
-        match &self.role {
-            ToolRole::Command { .. } => "Shell".into(),
-            _ => self.title.clone(),
-        }
-    }
-}
-
-fn text<'a>(value: &'a Value, key: &str) -> &'a str {
-    value.get(key).and_then(Value::as_str).unwrap_or_default()
-}
 
 /// A tool's input field, whichever way its name is cased (`Path`, `path`).
 fn input<'a>(call: &'a Value, key: &str) -> Option<&'a str> {
@@ -82,15 +52,10 @@ pub fn tool_use(call: &Value) -> ToolUse {
         locations: locations.clone(),
     };
     if let Some((server, tool)) = mcp_call(call) {
-        let (server, action) = (humanize(server), humanize(tool));
-        return named(
-            ToolRole::Mcp {
-                server: server.clone(),
-                action: action.clone(),
-            },
-            &format!("{server}: {action}"),
-            None,
-        );
+        return ToolUse {
+            locations,
+            ..ToolUse::mcp(server, tool)
+        };
     }
     match text(call, "kind") {
         "read" => named(ToolRole::Read, "Read", path),
@@ -223,11 +188,7 @@ pub fn update(update: &Value) -> Option<AgentEvent> {
                     .flatten()
                     .map(|entry| PlanStep {
                         content: text(entry, "content").to_string(),
-                        status: match text(entry, "status") {
-                            "in_progress" => PlanStepStatus::InProgress,
-                            "completed" => PlanStepStatus::Completed,
-                            _ => PlanStepStatus::Pending,
-                        },
+                        status: PlanStepStatus::of(text(entry, "status")),
                     })
                     .collect(),
             })

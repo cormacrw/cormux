@@ -1,7 +1,7 @@
 use serde_json::Value;
 
 use super::protocol::{AssistantBlock, Event};
-use super::tools::{TODO_TOOL, tool_use};
+use super::tools::{TODO_TOOL, is_hidden, tool_use};
 use crate::engines::events::{AgentEvent, MessageRole, PlanStep, PlanStepStatus, ToolCallStatus};
 use crate::model::StopReason;
 
@@ -117,11 +117,7 @@ fn todo_plan(input: &Value) -> AgentEvent {
                 let field = |key: &str| todo.get(key).and_then(Value::as_str).unwrap_or_default();
                 PlanStep {
                     content: field("content").to_string(),
-                    status: match field("status") {
-                        "in_progress" => PlanStepStatus::InProgress,
-                        "completed" => PlanStepStatus::Completed,
-                        _ => PlanStepStatus::Pending,
-                    },
+                    status: PlanStepStatus::of(field("status")),
                 }
             })
             .collect(),
@@ -140,7 +136,7 @@ fn tool_call(id: &str, name: &str, input: &Value, parent_id: Option<&str>) -> Ag
         status: ToolCallStatus::InProgress,
         locations: tool.locations,
         detail: tool.detail,
-        hidden: tool.hidden,
+        hidden: is_hidden(name),
     }
 }
 
