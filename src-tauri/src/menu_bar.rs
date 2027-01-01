@@ -8,6 +8,7 @@ use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, Window, WindowEvent};
 
 use crate::menu::APP_NAME;
+use crate::quit_guard;
 use crate::remote::{RemoteState, Shown};
 use crate::settings::Settings;
 use crate::state::AppState;
@@ -26,18 +27,24 @@ pub fn show_window(app: &AppHandle) {
     let _ = window.set_focus();
 }
 
-/// Closing the main window with the runner on hides it and leaves the app running.
+/// Closing the main window with the runner on hides it and leaves the app running. With it off,
+/// closing the window quits, so it waits on the user's yes while threads are unfinished.
 pub fn window_event(window: &Window, event: &WindowEvent) {
     let WindowEvent::CloseRequested { api, .. } = event else {
         return;
     };
+    if window.label() != "main" {
+        return;
+    }
     let runner_on = window
         .app_handle()
         .try_state::<AppState>()
         .is_some_and(|state| Settings::load(&state.store).remote_enabled);
-    if window.label() == "main" && runner_on {
+    if runner_on {
         api.prevent_close();
         let _ = window.hide();
+    } else if quit_guard::holds(window.app_handle()) {
+        api.prevent_close();
     }
 }
 

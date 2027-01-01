@@ -139,8 +139,7 @@ export type TimelineRow =
   | {
       kind: 'speaker'
       id: string
-      role: string
-      engine: string
+      model: string
       seq: number
       atMs: number
     }
