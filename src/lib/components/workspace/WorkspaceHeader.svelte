@@ -3,7 +3,6 @@
   import { repos, shellDialogs, threads } from '$lib/state'
   import { appControls, controlApp } from '$lib/run-app/actions'
   import type { Workspace } from '$lib/state/workspaces.svelte'
-  import GitConflictBanner from './GitConflictBanner.svelte'
   import WorkspaceBranchTag from './WorkspaceBranchTag.svelte'
   import WorkspaceMoreMenu from './WorkspaceMoreMenu.svelte'
   import WorkspacePrimaryAction from './WorkspacePrimaryAction.svelte'
@@ -40,7 +39,6 @@
   }
 
   const repo = $derived(repos.getById(workspace.repoId))
-  const runtime = $derived(workspace.runtime)
   const wsThreads = $derived(threads.forWorkspace(workspace.id))
   // What this work has cost, the threads it started included.
   const cost = $derived(
@@ -143,12 +141,4 @@
       <WorkspacePrimaryAction {workspace} />
     </div>
   </div>
-  {#if runtime.conflict}
-    <GitConflictBanner
-      workspaceId={workspace.id}
-      branch={workspace.branch}
-      base={workspace.base}
-      conflict={runtime.conflict}
-    />
-  {/if}
 </header>

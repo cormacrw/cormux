@@ -108,7 +108,7 @@ Recorded from the shipped build (epic COR-31). Technical detail in [`ARCHITECTUR
 | COR-212 | **Changes Approve / Reject:** Approve **stages** the file; Reject **discards** worktree edits for that path (restore tracked, remove untracked). **Undo** clears the UI review mark only. |
 | COR-213 | **Permissions:** Auto-approve read-only tools when enabled; edits, deletes and shell execution always need the user. Per-repo command allowlists are deferred (hook only). |
 | COR-214 | **Skills:** Settings placeholder only for MVP; no skill storage or engine attachment yet. |
-| COR-215 | **Merge, file tree, editor:** No in-app file tree or editor. Pull/merge conflicts offer abort; open files in the OS editor. Shipping is a pull request the agent opens, not an in-app merge action. |
+| COR-215 | **Merge, file tree, editor:** No in-app file tree or editor. A pull that conflicts is backed out and says which files conflicted; open files in the OS editor. Shipping is a pull request the agent opens, not an in-app merge action. |
 | COR-216 | **Visual:** shadcn-svelte **nova**, Geist and Geist Mono, dark developer UI aligned with the prototype, not pixel-perfect. Logo still open. |
 | COR-217 | **Threads and worktrees:** Join-thread adds another agent on the **same** worktree as the Lead, not sub-worktrees; coordination is conversational. |
 | COR-218 | **Pricing / distribution:** UNLICENSED local app for MVP; no billing or accounts. Commercial packaging and distribution later. |

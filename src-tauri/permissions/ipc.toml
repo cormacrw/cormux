@@ -48,7 +48,6 @@ commands.allow = [
   "rename_workspace",
   "switch_workspace_branch",
   "pull_workspace",
-  "abort_workspace_git",
   "create_workspace_branch",
   "rename_workspace_branch",
   "get_workspace_stack",

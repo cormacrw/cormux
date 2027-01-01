@@ -69,7 +69,7 @@ The "behind" count is static and only changes when these actions run. A real bui
 ## Known gaps and open questions
 
 - **Running either while an agent is editing** is risky. Decide whether they should be locked like branch switching, or pause agents automatically.
-- No conflict handling.
+- Conflicts are not resolved in the app: a conflicting pull is backed out and its toast names the files.
 - No indication of being *ahead* of the base (unpushed commits).
 - No Push action anywhere; pushing is asked of the agent.
 - No palette command for Rebase.
