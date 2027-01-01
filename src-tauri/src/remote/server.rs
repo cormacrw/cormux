@@ -2,7 +2,8 @@
 //! function the webview's command calls, so the phone and the window can't disagree on a rule.
 //!
 //! The list is deliberately short: read the snapshot and a thread, talk to a thread, answer what
-//! it asks, start a thread, delete one, and load the media it shared. Settings, repos and git
+//! it asks, start a thread, delete one, list the skills its `/` picker offers, and load the
+//! media it shared. Settings, repos and git
 //! stay on the Mac.
 
 use std::collections::{BTreeMap, HashMap};
@@ -188,6 +189,25 @@ async fn engine_models(
 ) -> Api<ThreadModels> {
     let engine = crate::settings::Settings::engine_or_default(&state.store, query.engine);
     Ok(Json(state.engines.engine_models(engine).await))
+}
+
+/// Skills the `/` picker offers a new thread off this repo, on `engine` or the default one.
+async fn repo_skills(
+    State(state): State<AppState>,
+    Path(repo_id): Path<String>,
+    Query(query): Query<EngineQuery>,
+) -> Api<Vec<crate::skills::Skill>> {
+    Ok(Json(
+        crate::skills::for_new_thread(&state, &repo_id, query.engine).await?,
+    ))
+}
+
+/// Skills the `/` picker offers for this thread's agent.
+async fn thread_skills(
+    State(state): State<AppState>,
+    Path(thread_id): Path<String>,
+) -> Api<Vec<crate::skills::Skill>> {
+    Ok(Json(crate::skills::for_thread(&state, &thread_id).await?))
 }
 
 #[derive(Serialize)]
@@ -387,7 +407,8 @@ struct RemoteMedia {
     name: String,
     /// Where to load it from, on this server.
     url: String,
-    /// A data URL for an image small enough to show at once.
+    /// Always `None` now, kept for phones built when small images came inline: the phone loads
+    /// `url`, the same bytes without the base64.
     preview_url: Option<String>,
 }
 
@@ -406,7 +427,6 @@ async fn resolve_media(
             &request.source,
             request.workdir.as_deref().map(std::path::Path::new),
             request.as_of_ms,
-            true,
         )
     })
     .await??;
@@ -506,6 +526,15 @@ async fn media(
     let headers = response.headers_mut();
     headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(mime));
     headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+    // A name in the media folder is never given other bytes: a copy's is keyed on its source's
+    // path, size, and modified and changed times, and only lands if the source was still that
+    // version once copied (`thread_media::copy_version`); a thumbnail's is keyed on what it
+    // shows. Every file lands whole by rename (`media::put_whole`), and names starting with a
+    // dot, as the part-written ones do, are never served.
+    headers.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("private, max-age=31536000, immutable"),
+    );
     headers.insert(header::CONTENT_LENGTH, HeaderValue::from(count));
     if range.is_some()
         && let Ok(value) = HeaderValue::from_str(&format!("bytes {first}-{last}/{len}"))
@@ -696,7 +725,9 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/snapshot", get(snapshot))
         .route("/v1/engines", get(engines))
         .route("/v1/engines/models", get(engine_models))
+        .route("/v1/repos/{repo_id}/skills", get(repo_skills))
         .route("/v1/threads", post(create_thread))
+        .route("/v1/threads/{thread_id}/skills", get(thread_skills))
         .route("/v1/threads/{thread_id}/events", get(thread_events))
         .route(
             "/v1/threads/{thread_id}/conversations",

@@ -116,10 +116,12 @@ private struct ConversationView: View {
                             .id("older-\(store.items.first?.id ?? "")")
                             .onAppear { reachedTop(proxy) }
                     }
+                    let progress = Timeline.progressReplyIds(store.items)
                     ForEach(store.items) { item in
                         TimelineRow(
                             item: item,
                             streaming: working && item.id == store.items.last?.id,
+                            progress: progress.contains(item.id),
                             workdir: summary?.worktreePath
                         )
                         .id(item.id)
@@ -265,6 +267,8 @@ private struct ConversationView: View {
 private struct TimelineRow: View {
     let item: TimelineItem
     let streaming: Bool
+    /// A reply the agent wrote on its way to the answer, drawn quieter than the answer.
+    var progress = false
     let workdir: String?
     @Environment(\.theme) private var theme
 
@@ -273,7 +277,7 @@ private struct TimelineRow: View {
         case .user(let text):
             UserBubble(text: text, media: item.media)
         case .reply(let text):
-            ReplyView(text: text, streaming: streaming, workdir: workdir)
+            ReplyView(text: text, streaming: streaming, workdir: workdir, progress: progress)
         case .thought(let text):
             Expandable {
                 Text(text)
@@ -315,7 +319,7 @@ private struct TimelineRow: View {
                     ReplyView(text: report.body, workdir: workdir)
                 }
                 .padding(14)
-                .background(theme.bubble, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .background(theme.card, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             }
         }
     }
@@ -336,9 +340,10 @@ struct UserBubble: View {
             if !shown.isEmpty {
                 Text(shown)
                     .textSelection(.enabled)
+                    .foregroundStyle(theme.onFill)
                     .padding(.horizontal, 15)
                     .padding(.vertical, 10)
-                    .background(theme.bubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .background(theme.fill, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                     .frame(maxWidth: 320, alignment: .trailing)
                     .accessibilityLabel("You said: \(shown)")
             }

@@ -6,16 +6,19 @@ import { bootAppearance } from './src/lib/state/appearance-tokens.ts'
 
 const host = process.env.TAURI_DEV_HOST
 
-// The diff viewer registers every highlight.js grammar, 190 of them; lowlight's `common` set
-// covers the languages diffs here are in, for about a tenth of the size.
-const commonDiffGrammars = (): Plugin => ({
-  name: 'common-diff-grammars',
+// The diff viewer registers every highlight.js grammar, 190 of them. It only ever gets the
+// languages `diff-view-data` maps a file to, so it registers just those (`diff-grammars.ts`).
+const diffGrammars = fileURLToPath(
+  new URL('./src/lib/changes/diff-grammars.ts', import.meta.url),
+)
+const onlyDiffGrammars = (): Plugin => ({
+  name: 'only-diff-grammars',
   enforce: 'pre',
   transform(code, id) {
     if (!id.includes('@git-diff-view')) return
     return code.replace(
       /import\s*\{\s*createLowlight,\s*all\s*\}\s*from\s*['"]lowlight['"]/,
-      "import { createLowlight, common as all } from 'lowlight'",
+      `import { createLowlight } from 'lowlight'; import { diffGrammars as all } from ${JSON.stringify(diffGrammars)}`,
     )
   },
 })
@@ -33,7 +36,7 @@ const appearanceTokens = (): Plugin => ({
 
 // https://v2.tauri.app/start/frontend/vite/
 export default defineConfig({
-  plugins: [appearanceTokens(), commonDiffGrammars(), tailwindcss(), svelte()],
+  plugins: [appearanceTokens(), onlyDiffGrammars(), tailwindcss(), svelte()],
   resolve: {
     alias: {
       $lib: fileURLToPath(new URL('./src/lib', import.meta.url)),

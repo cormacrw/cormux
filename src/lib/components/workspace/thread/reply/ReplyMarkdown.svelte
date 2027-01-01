@@ -19,7 +19,8 @@
     INLINE_MEDIA_ATTR,
     mediaKindForSource,
   } from '$lib/thread/reply/media'
-  import { parseProse, type ReplySegment } from '$lib/thread/reply/parse'
+  import { GrowingProse, parseProse } from '$lib/thread/reply/parse'
+  import { proseParts } from '$lib/thread/reply/prose-parts'
   import { replyMarkdown } from '$lib/thread/reply/render-markdown'
   import MediaCompare from './MediaCompare.svelte'
   import ReplyBlock from './ReplyBlock.svelte'
@@ -28,6 +29,7 @@
   let {
     text,
     streaming = false,
+    cursor,
     workdir,
     asOfMs,
     findPr,
@@ -35,8 +37,10 @@
   }: {
     /** Chat markdown: a reply's prose or a thought. */
     text: string
-    /** Still being written: a ▎ cursor blinks at the end of the last line. */
+    /** Still being written: its last block may not be finished, and isn't cached. */
     streaming?: boolean
+    /** A ▎ cursor blinks at the end of the last line; by default, while `streaming`. */
+    cursor?: boolean
     /** The thread's worktree; relative file and media references resolve against it. */
     workdir?: string
     /** When the reply was written, so the media it shows is the version it showed. */
@@ -47,27 +51,30 @@
     revealFile?: (path: string, line?: number | null) => void
   } = $props()
 
-  type Part =
-    Exclude<ReplySegment, { kind: 'text' }> | { kind: 'html'; html: string }
+  // Text still being written is lexed again only from its last blocks, on each frame, and only
+  // its newest block renders again.
+  const growing = new GrowingProse()
+  const newestBlock = replyMarkdown.growing()
+  // Bumped to draw a fence's unhighlighted end in colour when no more text comes to do it.
+  let settle = $state(0)
+  const parts = $derived.by(() => {
+    void settle
+    return proseParts(
+      streaming ? growing.segments(text) : parseProse(text, { streaming }),
+      streaming,
+      newestBlock,
+    )
+  })
+  const showCursor = $derived(cursor ?? streaming)
 
-  // While a reply is written each top-level block is its own {@html}, so finished ones keep
-  // their DOM; only the newest is re-rendered per frame.
-  const parts = $derived(
-    parseProse(text, { streaming }).flatMap((segment, index, all): Part[] => {
-      if (segment.kind !== 'text') return [segment]
-      if (!streaming) {
-        return [{ kind: 'html', html: replyMarkdown.chat(segment.raw) }]
-      }
-      const newest = index === all.length - 1 ? segment.blocks.length - 1 : -1
-      return segment.blocks.map((raw, at) => ({
-        kind: 'html',
-        html: replyMarkdown.chat(raw, at === newest),
-      }))
-    }),
-  )
-  const html = $derived(
-    parts.map((part) => (part.kind === 'html' ? part.html : '')).join(''),
-  )
+  $effect(() => {
+    void parts
+    if (!streaming) return
+    const wait = untrack(() => newestBlock.settlesIn())
+    if (wait === null) return
+    const timer = setTimeout(() => (settle += 1), wait)
+    return () => clearTimeout(timer)
+  })
 
   let root: HTMLDivElement | undefined = $state()
   let cursorEl: HTMLSpanElement | null = null
@@ -75,10 +82,10 @@
   // The markdown is re-rendered on every character, so one cursor node is moved to the end of
   // the newest line each time. Restarting the blink keeps it solid while typing, like an editor.
   $effect(() => {
-    void html
+    void parts
     const container = root
     if (!container) return
-    if (!streaming) {
+    if (!showCursor) {
       cursorEl?.remove()
       return
     }
@@ -100,7 +107,7 @@
 
   // Not mid-typing: this walks the whole reply, and it'd run every frame.
   $effect(() => {
-    void html
+    void parts
     const container = root
     if (!container || streaming) return
     const mounted = mountInlineMedia(container)

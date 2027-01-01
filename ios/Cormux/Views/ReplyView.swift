@@ -9,12 +9,15 @@ struct ReplyView: View {
     let text: String
     var streaming = false
     var workdir: String?
+    /// Written on the way to the answer: muted and italic, so the turn's final reply stands
+    /// out. Colour and slant only, never size, so the row keeps its height when it turns into one.
+    var progress = false
     @Environment(\.theme) private var theme
     @ScaledMetric(relativeTo: .body) private var bodySize: CGFloat = 17
 
     var body: some View {
         let segments = ReplyParser.parseCached(text, streaming: streaming)
-        let markdownTheme = Self.markdownTheme(theme, size: bodySize)
+        let markdownTheme = Self.markdownTheme(theme, size: bodySize, progress: progress)
         VStack(alignment: .leading, spacing: 12) {
             ForEach(Array(segments.enumerated()), id: \.offset) { _, segment in
                 switch segment {
@@ -39,35 +42,43 @@ struct ReplyView: View {
     }
 
     private struct ThemeKey: Hashable {
-        var theme: AppTheme
+        var theme: Accent
         var size: CGFloat
+        var progress: Bool
     }
 
     @MainActor private static var themes: [ThemeKey: Theme] = [:]
 
-    /// The reply's Markdown theme, built once per app theme and text size rather than for every
+    /// The reply's Markdown theme, built once per accent and text size rather than for every
     /// stretch of prose each time a reply is drawn. Its colours adapt to light and dark
     /// themselves, so the scheme isn't part of the key.
-    @MainActor static func markdownTheme(_ theme: AppTheme, size: CGFloat) -> Theme {
-        let key = ThemeKey(theme: theme, size: size)
+    @MainActor static func markdownTheme(_ theme: Accent, size: CGFloat, progress: Bool = false) -> Theme {
+        let key = ThemeKey(theme: theme, size: size, progress: progress)
         if let built = themes[key] { return built }
-        let built = buildMarkdownTheme(theme, size: size)
+        let built = buildMarkdownTheme(theme, size: size, progress: progress)
         themes[key] = built
         return built
     }
 
-    static func buildMarkdownTheme(_ theme: AppTheme, size: CGFloat) -> Theme {
+    static func buildMarkdownTheme(_ theme: Accent, size: CGFloat, progress: Bool = false) -> Theme {
         Theme.gitHub
             .text {
                 FontSize(size)
+                if progress {
+                    FontStyle(.italic)
+                    ForegroundColor(theme.secondary)
+                }
             }
             .link {
-                ForegroundColor(theme.tint)
+                ForegroundColor(progress ? theme.secondary : theme.tint)
             }
             .code {
                 FontFamilyVariant(.monospaced)
                 FontSize(.em(0.88))
                 BackgroundColor(theme.code)
+                if progress {
+                    FontStyle(.normal)
+                }
             }
             .codeBlock { configuration in
                 ScrollView(.horizontal, showsIndicators: false) {

@@ -28,5 +28,12 @@
 	<string>Cormux connects to the Cormux app on your Mac.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Cormux attaches the photos you pick to a message.</string>
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>LaunchBackground</string>
+		<key>UIImageName</key>
+		<string>LaunchFace</string>
+	</dict>
 </dict>
 </plist>

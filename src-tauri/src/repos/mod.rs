@@ -492,7 +492,7 @@ pub async fn remove(state: &AppState, input: RemoveRepoInput) -> Result<()> {
 fn resync_prs(state: &AppState) {
     let state = state.clone();
     tauri::async_runtime::spawn(async move {
-        if let Err(error) = state.pr_sync.sync_app(&state).await {
+        if let Err(error) = state.pr_sync.resync_app(&state).await {
             log::warn!("PR sync after repo change failed: {error}");
         }
     });

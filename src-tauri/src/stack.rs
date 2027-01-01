@@ -114,6 +114,62 @@ pub struct WorkspaceStack {
     pub add_block: Option<String>,
 }
 
+/// What the sidebar's PR icons need of a workspace's stack: each branch's pull request and
+/// whether it merged or joined the merge queue. No line counts, rebase checks or holds.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceStackPrs {
+    pub workspace_id: String,
+    /// The checked-out branch is in a stack. When it isn't, nothing here says whether it
+    /// merged; GitHub is asked about the branch instead (`check_workspace_merged`).
+    pub stacked: bool,
+    pub branches: Vec<StackBranchPr>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct StackBranchPr {
+    pub name: String,
+    pub merged: bool,
+    pub queued: bool,
+    pub pr: Option<StackPullRequest>,
+}
+
+/// The stack's pull requests as `gh stack view` has them, for the background PR refresh:
+/// `gh stack view` alone, no git, and nothing in the worktree set up or changed.
+pub async fn workspace_stack_prs(
+    state: &AppState,
+    workspace_id: &str,
+) -> Result<WorkspaceStackPrs> {
+    let record = workspace_record(state, workspace_id).await?;
+    let worktree = PathBuf::from(&record.worktree_path);
+    let branches = if worktree.is_dir()
+        && let View::Stacked(json) = view(state, &worktree).await?
+    {
+        Some(json.branches)
+    } else {
+        None
+    };
+    Ok(WorkspaceStackPrs {
+        workspace_id: workspace_id.to_string(),
+        stacked: branches.is_some(),
+        branches: branches
+            .unwrap_or_default()
+            .into_iter()
+            .map(|branch| StackBranchPr {
+                name: branch.name,
+                merged: branch.is_merged,
+                queued: branch.is_queued,
+                pr: branch.pr.map(|pr| StackPullRequest {
+                    number: pr.number,
+                    url: pr.url,
+                    state: StackPrState::from_gh(&pr.state),
+                }),
+            })
+            .collect(),
+    })
+}
+
 /// `gh stack view --json`, per gh-stack v0.1's `viewJSONOutput`.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -851,6 +907,16 @@ pub mod commands {
         super::workspace_stack(&state, &workspace_id).await
     }
 
+    /// Only what the sidebar's PR icons need, for the background refresh.
+    #[tauri::command]
+    #[specta::specta]
+    pub async fn get_workspace_stack_prs(
+        workspace_id: String,
+        state: State<'_, AppState>,
+    ) -> Result<super::WorkspaceStackPrs> {
+        super::workspace_stack_prs(&state, &workspace_id).await
+    }
+
     #[tauri::command]
     #[specta::specta]
     pub async fn add_stack_branch(
@@ -1380,6 +1446,76 @@ mod tests {
         assert!(error.to_string().contains("Pause or stop"), "{error}");
         assert!(fake.calls().is_empty(), "{:?}", fake.calls());
         assert!(recording.toasts().is_empty());
+    }
+
+    /// Bug: the sidebar's PR refresh read each workspace's whole stack every two minutes and on
+    /// every focus: line counts, commit counts and rebase checks by the branch, seven git
+    /// processes for a two-branch stack, for the PR states alone. Those come from one
+    /// `gh stack view` now, the same answer the whole read gives.
+    #[tokio::test]
+    async fn the_pr_refresh_reads_only_gh_stack_view() {
+        let fake = FakeGh::new();
+        let (state, _) = state_on(fake.env()).await;
+        let (_dir, repo, worktree) = repo_and_worktree();
+        state
+            .store
+            .upsert_repo(&RepoRecord {
+                path: repo.to_string_lossy().to_string(),
+                ..crate::store::fixtures::repo("r1")
+            })
+            .unwrap();
+        state
+            .store
+            .insert_workspace(&WorkspaceRow {
+                branch: "feat/a".into(),
+                worktree_path: worktree.to_string_lossy().to_string(),
+                ..crate::store::fixtures::workspace("w", WorkspaceLifecycle::Idle)
+            })
+            .unwrap();
+        fake.reply(
+            "view",
+            exits(
+                0,
+                r#"{"trunk": "main", "currentBranch": "feat/a", "branches": [
+                    {"name": "feat/a", "isMerged": true,
+                     "pr": {"number": 7, "url": "https://github.com/o/r/pull/7", "state": "MERGED"}},
+                    {"name": "feat/b", "isQueued": true,
+                     "pr": {"number": 8, "url": null, "state": "QUEUED"}}
+                ]}"#,
+                "",
+            ),
+        );
+
+        let before = state.git.spawns();
+        let whole = workspace_stack(&state, "w").await.unwrap();
+        let whole_spawns = state.git.spawns() - before;
+        let before = state.git.spawns();
+        let prs = workspace_stack_prs(&state, "w").await.unwrap();
+        assert_eq!(state.git.spawns() - before, 0, "no git at all");
+        assert!(
+            whole_spawns >= 5,
+            "the whole read: {whole_spawns} git processes"
+        );
+        assert_eq!(fake.calls(), ["stack view --json", "stack view --json"]);
+
+        assert!(prs.stacked);
+        let summary = |name: &str, merged: bool, queued: bool, pr: Option<&StackPullRequest>| {
+            format!(
+                "{name} {merged} {queued} {:?}",
+                pr.map(|pr| (pr.number, pr.state))
+            )
+        };
+        let from_prs: Vec<_> = prs
+            .branches
+            .iter()
+            .map(|b| summary(&b.name, b.merged, b.queued, b.pr.as_ref()))
+            .collect();
+        let from_whole: Vec<_> = whole
+            .branches
+            .iter()
+            .map(|b| summary(&b.name, b.merged, b.queued, b.pr.as_ref()))
+            .collect();
+        assert_eq!(from_prs, from_whole);
     }
 
     /// A stack made in the main checkout shows up in a workspace on one of its branches.

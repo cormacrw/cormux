@@ -12,8 +12,8 @@
   import { appStatusView, isAppUp } from '$lib/run-app/status'
   import { openRepoRunCommand } from '$lib/settings/open'
   import {
-    OUTPUT_LINE_CAP,
     appendOutputLines,
+    queueOutputLine,
     type OutputLine,
   } from '$lib/run-app/output-log'
   import { openExternal } from '$lib/feedback/open-external'
@@ -107,8 +107,7 @@
   $effect(() => {
     const id = workspaceId
     return subscribePty(id, (chunk) => {
-      pending.push({ id: nextLineId++, ...chunk.entry })
-      if (pending.length > OUTPUT_LINE_CAP) pending.shift()
+      queueOutputLine(pending, { id: nextLineId++, ...chunk.entry })
       if (workspaceUi.outputVisible) {
         flushFrame ??= requestAnimationFrame(flushLines)
       }

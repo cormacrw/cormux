@@ -60,7 +60,7 @@ struct SendButton: View {
         Button(action: action) {
             Image(systemName: "arrow.up")
                 .font(.body.weight(.bold))
-                .foregroundStyle(enabled ? Color.white : theme.secondary)
+                .foregroundStyle(enabled ? theme.onFill : theme.secondary)
                 .frame(width: 36, height: 36)
                 .background(enabled ? AnyShapeStyle(theme.fill) : AnyShapeStyle(.quaternary), in: Circle())
         }
@@ -116,6 +116,7 @@ struct Composer: View {
     @State private var photos: [ComposerPhoto] = []
     @State private var sending = false
     @State private var failure: String?
+    @State private var skills: [Skill]?
     @FocusState private var focused: Bool
     /// The message just sent, for the moment after: the keyboard can commit an autocorrection
     /// after the field is cleared, which writes the sent words back into it.
@@ -126,53 +127,36 @@ struct Composer: View {
     private var canSend: Bool { (!text.isEmpty || !photos.isEmpty) && !sending && client.link == .connected }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .bottom, spacing: 8) {
-                PhotosPicker(selection: $picks, maxSelectionCount: 6, matching: .images) {
-                    Image(systemName: "plus")
-                        .font(.body.weight(.semibold))
-                        .frame(width: 44, height: 44)
-                        .glass(in: Circle(), interactive: true)
+        PromptField(
+            placeholder: "Message \(EngineName.display(summary?.engine ?? "the agent"))",
+            text: $draft,
+            picks: $picks,
+            photos: $photos,
+            focused: $focused,
+            skills: skills
+        ) {
+            if working && text.isEmpty && photos.isEmpty {
+                Button {
+                    stop()
+                } label: {
+                    Image(systemName: "stop.fill")
+                        .font(.subheadline)
+                        .foregroundStyle(Color(uiColor: .systemBackground))
+                        .frame(width: 36, height: 36)
+                        .background(Color.primary, in: Circle())
                 }
-                .accessibilityLabel("Attach photos")
-
-                VStack(alignment: .leading, spacing: 0) {
-                    PhotoStrip(photos: $photos)
-                    HStack(alignment: .bottom, spacing: 8) {
-                        TextField(
-                            "Message \(EngineName.display(summary?.engine ?? "the agent"))",
-                            text: $draft,
-                            axis: .vertical
-                        )
-                        .lineLimit(1...7)
-                        .focused($focused)
-                        .padding(.vertical, 7)
-
-                        if working && text.isEmpty && photos.isEmpty {
-                            Button {
-                                stop()
-                            } label: {
-                                Image(systemName: "stop.fill")
-                                    .font(.subheadline)
-                                    .foregroundStyle(Color(uiColor: .systemBackground))
-                                    .frame(width: 36, height: 36)
-                                    .background(Color.primary, in: Circle())
-                            }
-                            .accessibilityLabel("Stop the agent")
-                        } else {
-                            SendButton(label: "Send", enabled: canSend, action: send)
-                        }
-                    }
-                }
-                .padding(.leading, 16)
-                .padding(.trailing, 6)
-                .padding(.vertical, 4)
-                .glass(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .accessibilityLabel("Stop the agent")
+            } else {
+                SendButton(label: "Send", enabled: canSend, action: send)
             }
         }
-        .padding(.horizontal, 12)
         .padding(.top, 6)
-        .padding(.bottom, 8)
+        .padding(.bottom, 4)
+        .task(id: store.threadId) {
+            skills = nil
+            // A Mac that can't list them (one from before the route) offers none.
+            skills = (try? await client.api?.threadSkills(threadId: store.threadId)) ?? []
+        }
         .onChange(of: draft) { _, now in
             guard let justSent, !now.isEmpty else { return }
             if Date() > justSent.until {

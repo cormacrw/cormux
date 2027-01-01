@@ -244,6 +244,26 @@ pub fn decode_image(path: &Path) -> Option<image::DynamicImage> {
     image::load_from_memory_with_format(&bytes, format).ok()
 }
 
+/// Puts a file at `dest` whole or not at all: `write` fills a file beside it under a temporary
+/// name, which then takes `dest`'s in one rename. The phone is told stored media never changes
+/// and keeps what it downloads for a year, so it must never read a file half written, or one
+/// being rewritten in place over a partial copy a crash left.
+pub fn put_whole(
+    dest: &Path,
+    write: impl FnOnce(&Path) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    let name = dest
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let temp = dest.with_file_name(format!(".{name}.{}.part", uuid::Uuid::new_v4()));
+    let written = write(&temp).and_then(|()| std::fs::rename(&temp, dest));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    written
+}
+
 /// The middle square of `picture`, at most `size` on a side, as PNG bytes.
 pub fn square_png(picture: &image::DynamicImage, size: u32) -> crate::error::Result<Vec<u8>> {
     let (width, height) = (picture.width(), picture.height());
@@ -299,6 +319,35 @@ pub fn instruction() -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_write_that_fails_partway_leaves_what_was_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("shot.png");
+        let failed = super::put_whole(&dest, |temp| {
+            std::fs::write(temp, b"half")?;
+            Err(std::io::Error::other("disk full"))
+        });
+        assert!(failed.is_err());
+        assert!(!dest.exists(), "no half-written file under the name");
+
+        std::fs::write(&dest, b"whole").unwrap();
+        let failed = super::put_whole(&dest, |temp| {
+            std::fs::write(temp, b"ha")?;
+            Err(std::io::Error::other("disk full"))
+        });
+        assert!(failed.is_err());
+        assert_eq!(std::fs::read(&dest).unwrap(), b"whole");
+        assert_eq!(
+            std::fs::read_dir(dir.path()).unwrap().count(),
+            1,
+            "no temp left"
+        );
+
+        super::put_whole(&dest, |temp| std::fs::write(temp, b"new")).unwrap();
+        assert_eq!(std::fs::read(&dest).unwrap(), b"new");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
     use super::*;
 
     fn size_of(name: &str, bytes: &[u8]) -> Option<(u32, u32)> {

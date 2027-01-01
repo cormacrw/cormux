@@ -18,7 +18,6 @@ struct RootView: View {
                             case .thread(let id): ThreadScreen(threadId: id)
                             case .newThread: NewThreadView()
                             case .settings: SettingsView()
-                            case .theme: ThemePicker()
                             }
                         }
                 }

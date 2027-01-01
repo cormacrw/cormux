@@ -4,7 +4,6 @@ import type {
   StreamedEvent,
 } from '$lib/ipc/bindings'
 import { commands } from '$lib/ipc/bindings'
-import { groupBy } from '$lib/group-by'
 import type { CoreError } from '$lib/ipc'
 import type { ActionFailure } from '$lib/feedback/action-failure'
 import { subscribeAgentEvents } from '$lib/ipc/channels'
@@ -12,13 +11,13 @@ import {
   toPromptAttachment,
   type ComposerAttachment,
 } from '$lib/composer/attachments'
-import { deepEqual } from '$lib/deep-equal'
 import { onSnapshot } from '$lib/core/sync'
 import { createEventBatcher } from '$lib/thread/event-batcher'
 import { threadsToEvict } from '$lib/thread/evict-threads'
 import { SharedSubscriptions } from '$lib/thread/shared-subscriptions'
 import { endsTurn } from '$lib/thread/conversations'
 import { ThreadViewBuilder, type ThreadView } from '$lib/thread/thread-view'
+import { groupApprovals } from '$lib/thread/timeline/approval'
 import {
   appendStreamed,
   mergeSaved,
@@ -48,7 +47,8 @@ class ThreadTimelineStore {
   private currentToolByThread = $state.raw<Record<string, string>>({})
   private olderByThread = $state.raw<Record<string, boolean>>({})
   private historyGeneration = $state.raw<Record<string, number>>({})
-  private approvals = $state.raw<ApprovalRow[]>([])
+  // Grouped once per snapshot, so a timeline rebuild on every chunk doesn't scan them all.
+  private approvalsByThread = $state.raw(new Map<string, ApprovalRow[]>())
 
   private history = new Map<string, ThreadHistory>()
   private views = new Map<string, ThreadViewBuilder>()
@@ -91,15 +91,9 @@ class ThreadTimelineStore {
     for (const threadId of Object.keys(this.eventsByThread)) {
       if (!alive.has(threadId)) this.forget(threadId)
     }
-    if (!deepEqual(input.approvals, this.approvals)) {
-      this.approvals = input.approvals
-    }
+    const approvals = groupApprovals(input.approvals, this.approvalsByThread)
+    if (approvals !== this.approvalsByThread) this.approvalsByThread = approvals
   }
-
-  // Grouped once per approvals list, so a timeline rebuild on every chunk doesn't scan them all.
-  private approvalsByThread = $derived(
-    groupBy(this.approvals, (row) => row.threadId),
-  )
 
   /** Everything the thread's conversation shows; the same object until something in it changes. */
   threadView(threadId: string): ThreadView {

@@ -26,6 +26,7 @@ use crate::state::AppState;
 pub(crate) use store::live_in;
 
 const SWEEP_INTERVAL: Duration = Duration::from_secs(120);
+const FIRST_SWEEP_AFTER: Duration = Duration::from_secs(20);
 
 /// A pull request GitHub merged from a branch, by the commit that was its head.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -129,7 +130,9 @@ impl MergeCleanup {
 pub fn start(state: &AppState) {
     let state = state.clone();
     tauri::async_runtime::spawn(async move {
-        let mut interval = tokio::time::interval(SWEEP_INTERVAL);
+        // Not at launch, with every other background job: nothing merged is in a hurry to go.
+        let first = tokio::time::Instant::now() + FIRST_SWEEP_AFTER;
+        let mut interval = tokio::time::interval_at(first, SWEEP_INTERVAL);
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             interval.tick().await;

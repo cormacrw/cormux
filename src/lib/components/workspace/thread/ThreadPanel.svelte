@@ -134,7 +134,11 @@
       return sent
     },
     listSkills,
-    promptHistory: view.promptHistory,
+    // Read when ↑ recalls a prompt. Read here, it rebuilt the composer and walked the whole
+    // thread for prompts on every streamed chunk.
+    get promptHistory() {
+      return view.promptHistory
+    },
     stop: thread.status === 'running' ? () => void stopThread(threadId) : null,
     pickers: composerPickers,
     tools: composerTools,

@@ -71,7 +71,7 @@ fn save_thumbnail(stored: &Path, frame: &image::DynamicImage) -> crate::error::R
     let path = stored.with_file_name(format!("{stem}.thumb.png"));
     if !path.exists() {
         let png = media::square_png(frame, THUMBNAIL_SIZE)?;
-        std::fs::write(&path, png)
+        media::put_whole(&path, |temp| std::fs::write(temp, png))
             .map_err(|error| crate::error::Error::Workspace(error.to_string()))?;
     }
     Ok(path)

@@ -1,4 +1,6 @@
 import type { ApprovalRow, TranscriptEvent } from '$lib/ipc/bindings'
+import { deepEqual } from '$lib/deep-equal'
+import { groupBy } from '$lib/group-by'
 import type { TimelineItemOf } from '../timeline-types'
 
 type ApprovalItem = TimelineItemOf<'approval'>
@@ -62,4 +64,23 @@ export function sameApprovals(a: ApprovalRow[], b: ApprovalRow[]) {
       )
     })
   )
+}
+
+/**
+ * Every thread's approvals, from the whole list the core sends. A thread whose approvals read the
+ * same as in `previous` keeps that list, so an approval in one thread rebuilds no other; if none
+ * changed, `previous` itself comes back.
+ */
+export function groupApprovals(
+  rows: ApprovalRow[],
+  previous: Map<string, ApprovalRow[]>,
+): Map<string, ApprovalRow[]> {
+  const next = groupBy(rows, (row) => row.threadId)
+  let same = next.size === previous.size
+  for (const [threadId, group] of next) {
+    const old = previous.get(threadId)
+    if (old && deepEqual(old, group)) next.set(threadId, old)
+    else same = false
+  }
+  return same ? previous : next
 }
