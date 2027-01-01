@@ -191,7 +191,10 @@ final class RunnerClient {
         settled = [:]
         sync = SnapshotSync()
         backoff.reset()
-        for store in stores.values { store.reset() }
+        for store in stores.values {
+            store.reset()
+            store.summaryChanged(nil)
+        }
         Task { await media.clear() }
     }
 
@@ -367,7 +370,8 @@ final class RunnerClient {
         HomeModel(snapshot: try await api.snapshot())
     }
 
-    private func adopt(_ model: HomeModel) {
+    /// Takes a snapshot read. Internal so tests can hand one in.
+    func adopt(_ model: HomeModel) {
         lastSyncedAt = Date()
         // What the snapshot now says for itself needs no local note.
         for (id, _) in settled {
@@ -399,7 +403,9 @@ final class RunnerClient {
             stores[threadId] = nil
         }
         closed.removeAll { stores[$0] == nil }
+        let summaries = Dictionary(keepingFirst: model.all.map { ($0.id, $0) })
         for (threadId, store) in stores {
+            store.summaryChanged(summaries[threadId])
             store.approvalsChanged(model.approvalsByThread[threadId] ?? [])
         }
     }
@@ -423,6 +429,7 @@ final class RunnerClient {
     func store(for threadId: String) -> ThreadStore {
         if let store = stores[threadId] { return store }
         let store = ThreadStore(threadId: threadId, client: self)
+        store.summaryChanged(home?.thread(threadId))
         store.approvalsChanged(home?.approvalsByThread[threadId] ?? [])
         stores[threadId] = store
         return store

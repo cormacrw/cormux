@@ -20,6 +20,10 @@ final class ThreadStore {
     private(set) var loadError: Error?
     /// A message sent from here that the stream hasn't echoed yet.
     private(set) var sending: String?
+    /// The thread as the snapshot lists it. Kept here, and set only when it changes, so a
+    /// screen showing the thread isn't drawn again for activity in other threads, which a read
+    /// of the whole snapshot would be.
+    private(set) var summary: ThreadSummary?
 
     @ObservationIgnored private weak var client: RunnerClient?
     /// Every event read or streamed, in store order. Readable for tests.
@@ -195,6 +199,10 @@ final class ThreadStore {
         let next = Timeline.mergingSaved(events, saved.map(TimedEvent.init))
         events = next.events
         rebuild(appended: next.appended)
+    }
+
+    func summaryChanged(_ next: ThreadSummary?) {
+        if next != summary { summary = next }
     }
 
     func approvalsChanged(_ rows: [ApprovalRow]) {
