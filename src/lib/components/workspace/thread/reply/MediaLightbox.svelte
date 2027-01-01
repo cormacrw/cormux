@@ -10,11 +10,14 @@
     src,
     alt,
     name,
+    kind = 'image',
     onClose,
   }: {
     src: string
     alt: string
     name: string
+    /** A recording plays in a player instead of the zoomable image. */
+    kind?: 'image' | 'video'
     onClose: () => void
   } = $props()
 
@@ -148,6 +151,8 @@
     if (event.key === 'Escape') {
       event.stopPropagation()
       onClose()
+    } else if (kind !== 'image') {
+      return
     } else if (event.key === '+' || event.key === '=') {
       event.preventDefault()
       zoomTo(scale * STEP)
@@ -181,42 +186,44 @@
   >
     <span class="min-w-0 truncate text-xs" title={name}>{name}</span>
     <div class="flex items-center gap-1">
-      <button
-        type="button"
-        class="inline-flex size-8 items-center justify-center rounded-full hover:bg-white/15 disabled:opacity-40"
-        aria-label="Zoom out"
-        disabled={scale <= MIN_SCALE}
-        onclick={() => zoomTo(scale / STEP)}
-      >
-        <ZoomOut class="size-4" aria-hidden="true" />
-      </button>
-      <button
-        type="button"
-        class="min-w-12 rounded-md px-1.5 py-1 text-xs tabular-nums hover:bg-white/15"
-        aria-label="Reset zoom"
-        title="Fit to view (0)"
-        onclick={reset}
-      >
-        {percent}
-      </button>
-      <button
-        type="button"
-        class="inline-flex size-8 items-center justify-center rounded-full hover:bg-white/15 disabled:opacity-40"
-        aria-label="Zoom in"
-        disabled={scale >= MAX_SCALE}
-        onclick={() => zoomTo(scale * STEP)}
-      >
-        <ZoomIn class="size-4" aria-hidden="true" />
-      </button>
-      <button
-        type="button"
-        class="inline-flex size-8 items-center justify-center rounded-full hover:bg-white/15"
-        aria-label="Fit to view"
-        onclick={reset}
-      >
-        <Maximize class="size-4" aria-hidden="true" />
-      </button>
-      <span class="mx-1 h-4 w-px bg-white/20" aria-hidden="true"></span>
+      {#if kind === 'image'}
+        <button
+          type="button"
+          class="inline-flex size-8 items-center justify-center rounded-full hover:bg-white/15 disabled:opacity-40"
+          aria-label="Zoom out"
+          disabled={scale <= MIN_SCALE}
+          onclick={() => zoomTo(scale / STEP)}
+        >
+          <ZoomOut class="size-4" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          class="min-w-12 rounded-md px-1.5 py-1 text-xs tabular-nums hover:bg-white/15"
+          aria-label="Reset zoom"
+          title="Fit to view (0)"
+          onclick={reset}
+        >
+          {percent}
+        </button>
+        <button
+          type="button"
+          class="inline-flex size-8 items-center justify-center rounded-full hover:bg-white/15 disabled:opacity-40"
+          aria-label="Zoom in"
+          disabled={scale >= MAX_SCALE}
+          onclick={() => zoomTo(scale * STEP)}
+        >
+          <ZoomIn class="size-4" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          class="inline-flex size-8 items-center justify-center rounded-full hover:bg-white/15"
+          aria-label="Fit to view"
+          onclick={reset}
+        >
+          <Maximize class="size-4" aria-hidden="true" />
+        </button>
+        <span class="mx-1 h-4 w-px bg-white/20" aria-hidden="true"></span>
+      {/if}
       <button
         type="button"
         class="inline-flex size-8 items-center justify-center rounded-full bg-white/10 hover:bg-white/20"
@@ -234,20 +241,30 @@
     onclick={onStageClick}
     {@attach wheel}
   >
-    <img
-      bind:this={image}
-      {src}
-      {alt}
-      draggable="false"
-      class="max-h-full max-w-full rounded-lg object-contain {cursor} {dragging
-        ? ''
-        : 'transition-transform duration-100 ease-out'}"
-      style:transform="translate({tx}px, {ty}px) scale({scale})"
-      onpointerdown={onPointerDown}
-      onpointermove={onPointerMove}
-      onpointerup={onPointerUp}
-      onpointercancel={onPointerUp}
-      ondblclick={onDoubleClick}
-    />
+    {#if kind === 'video'}
+      <!-- svelte-ignore a11y_media_has_caption -->
+      <video
+        {src}
+        controls
+        autoplay
+        class="max-h-full max-w-full rounded-lg bg-black object-contain"
+      ></video>
+    {:else}
+      <img
+        bind:this={image}
+        {src}
+        {alt}
+        draggable="false"
+        class="max-h-full max-w-full rounded-lg object-contain {cursor} {dragging
+          ? ''
+          : 'transition-transform duration-100 ease-out'}"
+        style:transform="translate({tx}px, {ty}px) scale({scale})"
+        onpointerdown={onPointerDown}
+        onpointermove={onPointerMove}
+        onpointerup={onPointerUp}
+        onpointercancel={onPointerUp}
+        ondblclick={onDoubleClick}
+      />
+    {/if}
   </div>
 </div>

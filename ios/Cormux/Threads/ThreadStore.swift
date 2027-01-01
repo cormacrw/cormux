@@ -168,7 +168,7 @@ final class ThreadStore {
             newestSavedSeq = max(newestSavedSeq ?? 0, newest)
         }
         if sending != nil, batch.contains(where: {
-            if case .messageChunk("user", _) = $0.event { return true }
+            if case .messageChunk("user", _, _) = $0.event { return true }
             return false
         }) {
             sending = nil

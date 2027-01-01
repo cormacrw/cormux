@@ -8,6 +8,7 @@ import {
 import {
   eventPage,
   sessionToResume,
+  shownMedia,
   shownMessage,
   threadConversations,
 } from '../db'
@@ -225,6 +226,7 @@ export function threadHandlers(runtime: HarnessRuntime) {
           role: 'user',
           text,
           queued: true,
+          attachments: shownMedia(args.attachments),
         })
         landLater(args.threadId, seq)
         return { seq, text }
@@ -233,6 +235,7 @@ export function threadHandlers(runtime: HarnessRuntime) {
         type: 'messageChunk',
         role: 'user',
         text,
+        attachments: shownMedia(args.attachments),
       })
       if (thread) {
         thread.status = 'running'
@@ -270,6 +273,7 @@ export function threadHandlers(runtime: HarnessRuntime) {
         type: 'messageChunk',
         role: 'user',
         text,
+        attachments: shownMedia(args.attachments),
       })
       if (thread) {
         thread.status = 'running'

@@ -997,6 +997,16 @@ export type MenuChosen = { command: MenuCommand }
  * A menu item the webview acts on.
  */
 export type MenuCommand = "commandPalette" | "newWorkspace" | "openSettings" | "reloadEnvironment"
+export type MessageMedia = { kind: MediaKind; name: string; 
+/**
+ * The copy in the media folder, which opens when the thumbnail is clicked.
+ */
+path: string; 
+/**
+ * A square PNG in the media folder; `None` when no frame could be drawn (a WebM recording,
+ * or an image that wouldn't decode), and the thread shows a plain tile instead.
+ */
+thumbnail?: string | null }
 export type MessageRole = "agent" | "thought"
 /**
  * One entry in the composer's model or effort picker.
@@ -1680,7 +1690,7 @@ agentMs: number;
  * Time Cormux's window had focus, this session's so far included.
  */
 focusedMs: number; pullRequests: number; approvals: number; medianApprovalWaitMs: number | null }
-export type UserMessage = { type: "messageChunk"; role: UserRole; text: string; queued?: boolean | null }
+export type UserMessage = { type: "messageChunk"; role: UserRole; text: string; queued?: boolean | null; attachments?: MessageMedia[] | null }
 export type UserRole = "user"
 /**
  * One timer or watch that went off.

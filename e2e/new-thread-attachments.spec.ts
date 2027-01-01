@@ -35,9 +35,15 @@ test('new thread: a pasted image goes with the first message', async ({
   await page.screenshot({ path: 'e2e/output/new-thread-attachments.png' })
 
   await composer.press('Enter')
+  // The first message shows the pasted image as a thumbnail, not as a named file.
   await expect(
-    page.getByText(/Why is this layout broken\?\s+Attached: pasted-.*\.png/),
+    page
+      .getByRole('list', { name: 'Conversation' })
+      .getByText('Why is this layout broken?', { exact: true }),
   ).toBeVisible()
+  await expect(
+    page.locator('[data-od-id="message-media"] button'),
+  ).toHaveAttribute('title', /^pasted-.*\.png$/)
   const prompts = await page.evaluate(() => window.__HARNESS__!.prompts)
   const sent = prompts.at(-1)!
   expect(sent.text).toBe('Why is this layout broken?')

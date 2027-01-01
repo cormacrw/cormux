@@ -421,6 +421,25 @@ enum MediaKind: String, LenientEnum {
     case image, video, unknown
 }
 
+/// An image or recording sent with a message: a copy in the Mac's media folder, and a square
+/// thumbnail beside it (none for a WebM recording). `MessageMedia` in the bindings.
+struct MessageMedia: Decodable, Equatable {
+    var kind: MediaKind
+    var name: String
+    /// A path on the Mac; the runner serves it by its file name.
+    var path: String
+    var thumbnail: String?
+
+    /// The copy's path on the runner, `/v1/media/<file>`.
+    var runnerPath: String { "/v1/media/\(RunnerAPI.segment(Self.fileName(path)))" }
+    /// The thumbnail's file name, which `MediaResolver.fileData` fetches.
+    var thumbnailFile: String? { thumbnail.map(Self.fileName) }
+
+    private static func fileName(_ path: String) -> String {
+        path.split(separator: "/").last.map(String.init) ?? path
+    }
+}
+
 struct RemoteMedia: Decodable {
     var kind: MediaKind
     var name: String

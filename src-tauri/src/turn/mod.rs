@@ -120,10 +120,17 @@ pub async fn submit(
     text: String,
     attachments: Vec<PromptAttachment>,
 ) -> Result<Option<SentMessage>> {
-    let Some((text, prompt)) = read_message(state, thread_id, text, attachments).await? else {
+    let Some(built) = read_message(state, thread_id, text, attachments).await? else {
         return Ok(None);
     };
-    let seq = start(state, &thread_row(state, thread_id)?, &text, prompt).await?;
+    let text = built.shown;
+    let seq = start_as(
+        state,
+        &thread_row(state, thread_id)?,
+        TranscriptEvent::user_message_with(&text, built.media),
+        built.prompt,
+    )
+    .await?;
     Ok(Some(SentMessage { seq, text }))
 }
 
@@ -137,20 +144,15 @@ pub async fn interrupt_and_submit(
     text: String,
     attachments: Vec<PromptAttachment>,
 ) -> Result<Option<SentMessage>> {
-    let Some((text, prompt)) = read_message(state, thread_id, text, attachments).await? else {
+    let Some(built) = read_message(state, thread_id, text, attachments).await? else {
         return Ok(None);
     };
+    let (text, prompt) = (built.shown, built.prompt);
+    let shown = TranscriptEvent::user_message_with(&text, built.media);
     let op = state.engines.operation(thread_id).await;
     let thread = thread_row(state, thread_id)?;
     if thread.status != ThreadStatus::Running || !state.engines.has_thread(thread_id) {
-        let seq = start_locked(
-            state,
-            &op,
-            &thread,
-            TranscriptEvent::user_message(&text),
-            prompt,
-        )
-        .await?;
+        let seq = start_locked(state, &op, &thread, shown, prompt).await?;
         return Ok(Some(SentMessage { seq, text }));
     }
     refuse_during_setup(state, &thread).await?;
@@ -158,9 +160,7 @@ pub async fn interrupt_and_submit(
     state
         .transcript
         .record_step(thread_id, TimelineStep::AgentInterrupted)?;
-    let seq = state
-        .transcript
-        .append(thread_id, TranscriptEvent::user_message(&text))?;
+    let seq = state.transcript.append(thread_id, shown)?;
     send(state, &op, &thread, prompt).await?;
     state.turns.set_began(thread_id, seq);
     state.out.changed();
@@ -174,37 +174,27 @@ async fn read_message(
     thread_id: &str,
     text: String,
     attachments: Vec<PromptAttachment>,
-) -> Result<Option<(String, Prompt)>> {
+) -> Result<Option<crate::attachments::BuiltMessage>> {
     let text = text.trim().to_string();
     if text.is_empty() && attachments.is_empty() {
         return Ok(None);
     }
     refuse_retired(&thread_row(state, thread_id)?)?;
-    let folder = state.data_dir.attachments();
-    // Reads and encodes the attached files, so it stays off the async workers.
-    let (prompt, text) = tokio::task::spawn_blocking(move || {
-        crate::attachments::build_prompt(&folder, &text, &attachments)
+    let (folder, media_dir) = (state.data_dir.attachments(), state.data_dir.media());
+    // Reads, encodes and thumbnails the attached files, so it stays off the async workers.
+    let built = tokio::task::spawn_blocking(move || {
+        crate::attachments::build_prompt(&folder, &media_dir, &text, &attachments)
     })
     .await
     .map_err(|error| Error::Workspace(error.to_string()))??;
-    Ok(Some((text, prompt)))
+    Ok(Some(built))
 }
 
-/// Starts a turn: `shown` goes in the thread for the user to read, `prompt` to the engine. The
-/// engine is started if it isn't running. A running thread's engine gets the prompt mid-turn; a
-/// paused thread holds it for its resume and stays paused. If this fails the thread keeps its
-/// status, though `shown` stays in the thread. Returns where `shown` was saved.
-pub async fn start(
-    state: &AppState,
-    thread: &ThreadRow,
-    shown: &str,
-    prompt: impl Into<Prompt>,
-) -> Result<i64> {
-    start_as(state, thread, TranscriptEvent::user_message(shown), prompt).await
-}
-
-/// `start`, for a turn the thread shows as something other than a message from the user:
-/// `shown` is the event saved in its place.
+/// Starts a turn: `shown`, the event the thread saves for it (a message from the user, or
+/// something standing in for one), goes in the thread, and `prompt` to the engine. The engine is
+/// started if it isn't running. A running thread's engine gets the prompt mid-turn; a paused
+/// thread holds it for its resume and stays paused. If this fails the thread keeps its status,
+/// though `shown` stays in the thread. Returns where `shown` was saved.
 pub async fn start_as(
     state: &AppState,
     thread: &ThreadRow,
@@ -228,10 +218,20 @@ async fn start_locked(
     refuse_during_setup(state, thread).await?;
     let mid_turn = thread.status == ThreadStatus::Running && state.engines.has_thread(&thread.id);
     let queue = mid_turn && state.engines.reports_takes(&thread.id);
+    // A message sent mid-turn is taken in at the engine's next tool call, or starts its next
+    // turn; see `HostEvent::PromptsLanded`.
     let shown = match shown {
-        TranscriptEvent::UserMessage(UserMessage::MessageChunk { text, .. }) if queue => {
-            TranscriptEvent::queued_user_message(text)
-        }
+        TranscriptEvent::UserMessage(UserMessage::MessageChunk {
+            role,
+            text,
+            attachments,
+            ..
+        }) if queue => TranscriptEvent::UserMessage(UserMessage::MessageChunk {
+            role,
+            text,
+            queued: Some(true),
+            attachments,
+        }),
         shown => shown,
     };
     let queued = matches!(
@@ -622,6 +622,11 @@ mod tests {
     use crate::store::types::WorkspaceRow;
     use tokio::sync::mpsc::UnboundedReceiver;
 
+    /// A turn started on a message from the user, as sending one does.
+    async fn start(state: &AppState, thread: &ThreadRow, shown: &str, prompt: &str) -> Result<i64> {
+        start_as(state, thread, TranscriptEvent::user_message(shown), prompt).await
+    }
+
     type Engine = UnboundedReceiver<EngineCommand>;
 
     const T: &str = "t1";
@@ -982,6 +987,56 @@ mod tests {
             streamed.event,
             crate::transcript::TranscriptEvent::user_message(&sent.text)
         );
+    }
+
+    /// An attached image is kept in the media folder and saved with the message, so the thread
+    /// shows its thumbnail once the pasted file is gone; a queued message keeps it too.
+    #[tokio::test]
+    async fn an_attached_image_is_saved_with_the_message_even_queued() {
+        let (state, _engine, _recording) =
+            seeded(ThreadStatus::Idle, WorkspaceLifecycle::Running).await;
+        let mut png = Vec::new();
+        image::DynamicImage::new_rgb8(300, 200)
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        let pasted = || PromptAttachment {
+            name: "shot.png".into(),
+            path: None,
+            data_base64: Some(base64::Engine::encode(
+                &base64::engine::general_purpose::STANDARD,
+                &png,
+            )),
+        };
+
+        submit(&state, T, "First".into(), vec![pasted()])
+            .await
+            .unwrap();
+        // The thread is mid-turn now, so this one is saved queued.
+        submit(&state, T, "Second".into(), vec![pasted()])
+            .await
+            .unwrap();
+
+        let kept: Vec<_> = saved(&state, T)
+            .into_iter()
+            .filter_map(|event| match event {
+                TranscriptEvent::UserMessage(UserMessage::MessageChunk {
+                    queued,
+                    attachments,
+                    ..
+                }) => Some((queued == Some(true), attachments.unwrap_or_default())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(kept.len(), 2);
+        assert!(kept[1].0, "the second message is queued");
+        let media_dir = state.data_dir.media();
+        for (_, media) in &kept {
+            assert_eq!(media.len(), 1);
+            assert_eq!(media[0].name, "shot.png");
+            assert!(std::path::Path::new(&media[0].path).starts_with(&media_dir));
+            let thumbnail = media[0].thumbnail.as_deref().unwrap();
+            assert!(std::path::Path::new(thumbnail).is_file());
+        }
     }
 
     #[tokio::test]

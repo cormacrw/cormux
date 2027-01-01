@@ -128,6 +128,11 @@ pub enum UserMessage {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[specta(optional)]
         queued: Option<bool>,
+        /// The images and recordings sent with it, which the thread shows as thumbnails.
+        /// `text` still names them, for every reader that only reads text.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[specta(optional)]
+        attachments: Option<Vec<crate::message_media::MessageMedia>>,
     },
 }
 
@@ -252,21 +257,21 @@ pub enum StreamLagged {
 }
 
 impl TranscriptEvent {
+    #[cfg(test)]
     pub fn user_message(text: impl Into<String>) -> Self {
+        Self::user_message_with(text, Vec::new())
+    }
+
+    /// A message from the user with the images and recordings sent with it.
+    pub fn user_message_with(
+        text: impl Into<String>,
+        attachments: Vec<crate::message_media::MessageMedia>,
+    ) -> Self {
         Self::UserMessage(UserMessage::MessageChunk {
             role: UserRole::User,
             text: text.into(),
             queued: None,
-        })
-    }
-
-    /// A message sent while the engine is mid-turn, which it takes in at its next tool call or
-    /// starts its next turn on; see [`HostEvent::PromptsLanded`].
-    pub fn queued_user_message(text: impl Into<String>) -> Self {
-        Self::UserMessage(UserMessage::MessageChunk {
-            role: UserRole::User,
-            text: text.into(),
-            queued: Some(true),
+            attachments: (!attachments.is_empty()).then_some(attachments),
         })
     }
 
@@ -588,8 +593,22 @@ impl Transcript {
         self.append(thread_id, TranscriptEvent::step(step))
     }
 
+    #[cfg(test)]
     pub fn record_user_message(&self, thread_id: &str, text: &str) -> Result<i64> {
         self.append(thread_id, TranscriptEvent::user_message(text))
+    }
+
+    /// `record_user_message`, with the images and recordings sent with it.
+    pub fn record_user_message_with(
+        &self,
+        thread_id: &str,
+        text: &str,
+        attachments: Vec<crate::message_media::MessageMedia>,
+    ) -> Result<i64> {
+        self.append(
+            thread_id,
+            TranscriptEvent::user_message_with(text, attachments),
+        )
     }
 
     /// The next thing to send a subscriber of `thread_id`: what arrived, or, when it fell

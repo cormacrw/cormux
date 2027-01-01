@@ -1,5 +1,5 @@
 import { DEFAULT_EFFORT } from '$lib/engine/engines'
-import { appendEvent, shownMessage, storeNow } from '../db'
+import { appendEvent, shownMedia, shownMessage, storeNow } from '../db'
 import { leadThreadFixture, WORKSPACE_ID, workspaceFixture } from '../fixtures'
 import { CHANGE, type HarnessRuntime } from '../runtime'
 import type { HandlerSlice, Input, Unsupported } from '../types'
@@ -56,6 +56,7 @@ export function workspaceHandlers(runtime: HarnessRuntime) {
           input.goal,
           (input.attachments ?? []).map((attachment) => attachment.name),
         ),
+        attachments: shownMedia(input.attachments ?? []),
       },
       createdAt,
     )

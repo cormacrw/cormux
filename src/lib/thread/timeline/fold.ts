@@ -279,6 +279,7 @@ function foldEvent(
           text: event.text,
           seq,
           atMs,
+          ...(event.attachments?.length ? { media: event.attachments } : {}),
         })
         state.sealMessage = true
         break
@@ -296,6 +297,10 @@ function foldEvent(
             ? 'reply'
             : 'thought'
       foldMessage(state, kind, event.text, seq, atMs)
+      if (event.role === 'user' && event.attachments?.length) {
+        const item = state.items.at(-1)
+        if (item?.kind === 'user') item.media = event.attachments
+      }
       break
     }
     case 'threadReports': {

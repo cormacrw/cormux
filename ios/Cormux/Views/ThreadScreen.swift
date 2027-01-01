@@ -266,7 +266,7 @@ private struct TimelineRow: View {
     var body: some View {
         switch item.kind {
         case .user(let text):
-            UserBubble(text: text)
+            UserBubble(text: text, media: item.media)
         case .reply(let text):
             ReplyView(text: text, streaming: streaming, workdir: workdir)
         case .thought(let text):
@@ -318,17 +318,27 @@ private struct TimelineRow: View {
 
 struct UserBubble: View {
     let text: String
+    var media: [MessageMedia] = []
     @Environment(\.theme) private var theme
 
+    private var shown: String { Timeline.textBesideMedia(text, media: media) }
+
     var body: some View {
-        Text(text)
-            .textSelection(.enabled)
-            .padding(.horizontal, 15)
-            .padding(.vertical, 10)
-            .background(theme.bubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .frame(maxWidth: 320, alignment: .trailing)
-            .frame(maxWidth: .infinity, alignment: .trailing)
-            .accessibilityLabel("You said: \(text)")
+        VStack(alignment: .trailing, spacing: 6) {
+            if !media.isEmpty {
+                MessageMediaTiles(media: media)
+            }
+            if !shown.isEmpty {
+                Text(shown)
+                    .textSelection(.enabled)
+                    .padding(.horizontal, 15)
+                    .padding(.vertical, 10)
+                    .background(theme.bubble, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .frame(maxWidth: 320, alignment: .trailing)
+                    .accessibilityLabel("You said: \(shown)")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
     }
 }
 

@@ -75,6 +75,8 @@ struct TimelineItem: Identifiable, Equatable {
     var seq: Int
     var atMs: Double
     var kind: Kind
+    /// A message from the user's images and recordings, drawn as thumbnails.
+    var media: [MessageMedia] = []
 }
 
 struct TimelineFold: Equatable {
@@ -84,6 +86,31 @@ struct TimelineFold: Equatable {
 }
 
 enum Timeline {
+    /// `ATTACHED_LINE_PREFIX` in the bindings.
+    static let attachedLinePrefix = "Attached: "
+
+    /// `textBesideMedia` in the desktop's `src/lib/thread/message-media.ts`: a sent message's
+    /// text beside its thumbnails, with the attachments they show taken off its last line.
+    static func textBesideMedia(_ text: String, media: [MessageMedia]) -> String {
+        guard !media.isEmpty, let range = text.range(of: attachedLinePrefix, options: .backwards) else {
+            return text
+        }
+        if range.lowerBound > text.startIndex, text[text.index(before: range.lowerBound)] != "\n" {
+            return text
+        }
+        let line = text[range.upperBound...]
+        if line.contains("\n") { return text }
+        let shown = Set(media.map(\.name))
+        let names = line.components(separatedBy: ", ")
+        let left = names.filter { !shown.contains($0) }
+        if left.count == names.count { return text }
+        let before = String(text[..<range.lowerBound])
+            .replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression)
+        if left.isEmpty { return before }
+        let rest = attachedLinePrefix + left.joined(separator: ", ")
+        return before.isEmpty ? rest : "\(before)\n\n\(rest)"
+    }
+
     /// The conversation showing now: the one the newest event is in, without the step that began it.
     static func currentConversation(_ events: [TimedEvent]) -> [TimedEvent] {
         guard let id = events.last?.conversation else { return [] }
@@ -183,11 +210,12 @@ enum Timeline {
                 continue
             }
             switch event {
-            case .messageChunk(let role, let text):
+            case .messageChunk(let role, let text, let attachments):
                 flushRun()
                 if role == "user" {
                     if runStartedAt == 0, atMs > 0 { runStartedAt = atMs }
                     message({ .user($0) }, "user", text, seq, atMs)
+                    items[items.count - 1].media = attachments
                 } else if role == "agent" {
                     message({ .reply($0) }, "reply", text, seq, atMs)
                 } else {

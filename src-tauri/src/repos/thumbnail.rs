@@ -69,7 +69,7 @@ pub fn make(media_dir: &Path, source: &Path) -> Result<String> {
     let bytes = std::fs::read(source).map_err(|error| Error::Workspace(error.to_string()))?;
     let picture = image::load_from_memory_with_format(&bytes, image_format)
         .map_err(|_| refuse("That image couldn't be read. Pick another."))?;
-    let png = square_png(&picture)?;
+    let png = media::square_png(&picture, SIZE)?;
 
     let mut hasher = DefaultHasher::new();
     png.hash(&mut hasher);
@@ -80,21 +80,6 @@ pub fn make(media_dir: &Path, source: &Path) -> Result<String> {
         std::fs::write(&stored, &png).map_err(|error| Error::Workspace(error.to_string()))?;
     }
     Ok(name)
-}
-
-/// The middle square of `picture`, at most [`SIZE`] on a side, as PNG bytes.
-fn square_png(picture: &image::DynamicImage) -> Result<Vec<u8>> {
-    let (width, height) = (picture.width(), picture.height());
-    let side = width.min(height);
-    let mut square = picture.crop_imm((width - side) / 2, (height - side) / 2, side, side);
-    if side > SIZE {
-        square = square.resize_exact(SIZE, SIZE, image::imageops::FilterType::Lanczos3);
-    }
-    let mut png = Vec::new();
-    square
-        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
-        .map_err(|error| Error::Workspace(error.to_string()))?;
-    Ok(png)
 }
 
 /// Deletes the thumbnail `name` unless a repo in `repos` still shows it (the same image picked

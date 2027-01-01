@@ -37,9 +37,13 @@ function replyHeight(text: string): number {
 
 function itemHeight(item: TimelineItem): number {
   switch (item.kind) {
-    case 'user':
+    case 'user': {
+      // The thumbnails wrap six to a row above the bubble, each 80px with a 6px gap.
+      const tiles = item.media?.length ?? 0
+      const media = tiles ? Math.ceil(tiles / 6) * 86 : 0
       // The bubble's padding around its text.
-      return 36 + textHeight(item.text)
+      return 36 + textHeight(item.text) + media
+    }
     case 'reply':
       // The copy button sits under every reply.
       return 24 + replyHeight(item.text)

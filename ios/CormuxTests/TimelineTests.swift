@@ -61,6 +61,21 @@ final class TimelineTests: XCTestCase {
         XCTAssertEqual(StepText.workedFor(startMs: 0, endMs: 125_000), "Worked for 2m 5s")
     }
 
+    func testASentImageAndRecordingAreThumbnailsBesideTheText() throws {
+        let fold = Timeline.fold(events: rows([
+            try event(#"{"type":"messageChunk","role":"user","text":"Look\n\nAttached: shot.png, flow.webm, notes.txt","attachments":[{"kind":"image","name":"shot.png","path":"/data/media/1-shot.png","thumbnail":"/data/media/1-shot.thumb.png"},{"kind":"video","name":"flow.webm","path":"/data/media/2-flow.webm"}]}"#),
+        ]), approvals: [])
+        let media = fold.items[0].media
+        XCTAssertEqual(media.map(\.name), ["shot.png", "flow.webm"])
+        XCTAssertEqual(media[0].runnerPath, "/v1/media/1-shot.png")
+        XCTAssertEqual(media[0].thumbnailFile, "1-shot.thumb.png")
+        XCTAssertNil(media[1].thumbnailFile)
+        guard case .user(let text) = fold.items[0].kind else { return XCTFail("expected a message") }
+        XCTAssertEqual(Timeline.textBesideMedia(text, media: media), "Look\n\nAttached: notes.txt")
+        XCTAssertEqual(Timeline.textBesideMedia("Attached: shot.png", media: [media[0]]), "")
+        XCTAssertEqual(Timeline.textBesideMedia("I said Attached: shot.png", media: media), "I said Attached: shot.png")
+    }
+
     func testToolCallsGroupIntoOneRunAndTakeTheirUpdates() throws {
         let fold = Timeline.fold(events: rows([
             try event(#"{"type":"messageChunk","role":"user","text":"go"}"#),

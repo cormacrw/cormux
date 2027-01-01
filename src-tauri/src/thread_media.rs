@@ -115,14 +115,34 @@ fn resolve_with(
     let Some(path) = resolve_path(source, workdir) else {
         return Ok(None);
     };
+    copy_in_with(media_dir, &path, inline_preview)
+}
+
+/// Copies the image or recording at `path` into the media folder, with no inline data URL.
+/// `Ok(None)` when it isn't one the thread may show.
+pub fn copy_in(media_dir: &Path, path: &Path) -> Result<Option<ThreadMedia>> {
+    let Ok(path) = path.canonicalize() else {
+        return Ok(None);
+    };
+    copy_in_with(media_dir, &path, false)
+}
+
+fn copy_in_with(
+    media_dir: &Path,
+    path: &Path,
+    inline_preview: bool,
+) -> Result<Option<ThreadMedia>> {
+    if !path.is_file() {
+        return Ok(None);
+    }
     let name = path
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let Some(format) = media::sniff(&path) else {
+    let Some(format) = media::sniff(path) else {
         return Ok(None);
     };
-    let Ok(metadata) = std::fs::metadata(&path) else {
+    let Ok(metadata) = std::fs::metadata(path) else {
         return Ok(None);
     };
     if metadata.len() > format.kind.shown_limit() {
@@ -152,7 +172,7 @@ fn resolve_with(
     let stored = media_dir.join(&stored_name);
     let already = std::fs::metadata(&stored).is_ok_and(|meta| meta.len() == metadata.len());
     if !already {
-        std::fs::copy(&path, &stored)
+        std::fs::copy(path, &stored)
             .map_err(|error| crate::error::Error::Workspace(error.to_string()))?;
     }
     let size = media::image_size(&stored);

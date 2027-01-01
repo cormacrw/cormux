@@ -1,5 +1,7 @@
 import type {
   ConversationSummary,
+  MessageMedia,
+  PromptAttachment,
   SavedEvent,
   ThreadConversations,
   TranscriptEvent,
@@ -10,6 +12,7 @@ import {
   FIRST_CONVERSATION,
   TRANSCRIPT_KINDS,
 } from '$lib/ipc/bindings'
+import { mediaKindOf } from '$lib/media'
 import { isSessionStep } from '$lib/thread/conversations'
 import { createFixtures } from './fixtures'
 
@@ -42,6 +45,39 @@ export function shownMessage(text: string, names: string[]): string {
   if (!names.length) return text
   const line = `${ATTACHED_LINE_PREFIX}${names.join(', ')}`
   return text ? `${text}\n\n${line}` : line
+}
+
+const MIME: Record<string, string> = {
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  mov: 'video/quicktime',
+  m4v: 'video/x-m4v',
+}
+
+/**
+ * The media the core keeps with a sent message. The harness has no media folder, and its
+ * `convertFileSrc` passes paths through, so a pasted file's copy is a data URL; an image is
+ * its own thumbnail and a recording has none, as the core gives a WebM.
+ */
+export function shownMedia(
+  attachments: PromptAttachment[],
+): MessageMedia[] | undefined {
+  const media = attachments.flatMap((attachment): MessageMedia[] => {
+    const kind = mediaKindOf(attachment.name)
+    if (!kind || !attachment.dataBase64) return []
+    const extension = attachment.name.split('.').pop()!.toLowerCase()
+    const mime = MIME[extension] ?? `${kind}/${extension}`
+    const path = `data:${mime};base64,${attachment.dataBase64}`
+    return [
+      {
+        kind,
+        name: attachment.name,
+        path,
+        ...(kind === 'image' ? { thumbnail: path } : {}),
+      },
+    ]
+  })
+  return media.length ? media : undefined
 }
 
 function kindOf(event: TranscriptEvent): string {
