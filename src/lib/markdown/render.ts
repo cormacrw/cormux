@@ -113,6 +113,8 @@ export type GrowingBlock = {
    * same source again highlights it all; otherwise null.
    */
   settlesIn: () => number | null
+  /** The block is no longer the one being written: nothing is left to settle. */
+  reset: () => void
 }
 
 export type MarkdownRenderer = {
@@ -204,6 +206,10 @@ export function markdownRenderer(
         unhighlighted && last
           ? Math.max(0, last.at + last.cost * HIGHLIGHT_EVERY - now())
           : null,
+      reset() {
+        last = null
+        unhighlighted = false
+      },
       render(source) {
         unhighlighted = false
         const fence = FENCE.exec(source)

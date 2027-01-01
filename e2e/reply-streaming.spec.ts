@@ -356,3 +356,53 @@ test('a data block draws its closed branches only when opened', async ({
   await branch('0').click()
   await expect(block.getByText('"x0"').first()).toBeVisible()
 })
+
+test('a fence left unhighlighted asks for no settling once it isn’t the growing block', async ({
+  page,
+}) => {
+  await openLead(page)
+  const waits = await page.evaluate(async () => {
+    const { markdownRenderer } = (await import(
+      '/src/lib/markdown/render.ts' as string
+    )) as typeof import('../src/lib/markdown/render')
+    const { GrowingProse, parseProse } = (await import(
+      '/src/lib/thread/reply/parse.ts' as string
+    )) as typeof import('../src/lib/thread/reply/parse')
+    const { proseParts } = (await import(
+      '/src/lib/thread/reply/prose-parts.ts' as string
+    )) as typeof import('../src/lib/thread/reply/prose-parts')
+    // A highlight takes one tick; nothing else moves the clock.
+    let clock = 0
+    const renderer = markdownRenderer(undefined, () => (clock += 1))
+    const code = (lines: number) =>
+      '```ts' +
+      Array.from({ length: lines }, (_, i) => `\nconst v${i} = ${i}`).join('')
+    const leftUnhighlighted = () => {
+      const block = renderer.growing()
+      const prose = new GrowingProse()
+      proseParts(prose.segments(code(50)), true, block)
+      proseParts(prose.segments(code(60)), true, block)
+      return block
+    }
+    // The reply finishes: its parts come from the finished path.
+    const finished = leftUnhighlighted()
+    const before = finished.settlesIn()
+    proseParts(parseProse(code(60), { streaming: false }), false, finished)
+    // Media after it: the fence is no longer the newest block.
+    const overtaken = leftUnhighlighted()
+    proseParts(
+      new GrowingProse().segments(`${code(60)}\n\`\`\`\n\n![shot](/tmp/a.png)`),
+      true,
+      overtaken,
+    )
+    return {
+      before,
+      finished: finished.settlesIn(),
+      overtaken: overtaken.settlesIn(),
+    }
+  })
+  // Left unhighlighted, it asked to settle; once nothing renders it again, it doesn't.
+  expect(waits.before).not.toBeNull()
+  expect(waits.finished).toBeNull()
+  expect(waits.overtaken).toBeNull()
+})

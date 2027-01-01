@@ -69,6 +69,7 @@
 
   $effect(() => {
     void parts
+    if (!streaming) return
     const wait = untrack(() => newestBlock.settlesIn())
     if (wait === null) return
     const timer = setTimeout(() => (settle += 1), wait)

@@ -31,21 +31,23 @@ export function proseParts(
   streaming: boolean,
   growing?: GrowingBlock,
 ): ProsePart[] {
-  return segments.flatMap((segment, index): ProsePart[] => {
+  let grew = false
+  const parts = segments.flatMap((segment, index): ProsePart[] => {
     if (segment.kind !== 'text') return [segment]
     if (!streaming) {
       return blocksHtml(segment).map((html) => ({ kind: 'html', html }))
     }
     const newest =
       index === segments.length - 1 ? segment.blocks.length - 1 : -1
-    return segment.blocks.map((raw, at) => ({
-      kind: 'html',
-      html:
-        at !== newest
-          ? replyMarkdown.chat(raw)
-          : growing
-            ? growing.render(raw)
-            : replyMarkdown.chat(raw, true),
-    }))
+    return segment.blocks.map((raw, at) => {
+      if (at !== newest) return { kind: 'html', html: replyMarkdown.chat(raw) }
+      if (!growing) return { kind: 'html', html: replyMarkdown.chat(raw, true) }
+      grew = true
+      return { kind: 'html', html: growing.render(raw) }
+    })
   })
+  // Finished, or overtaken by media: a fence it left unhighlighted won't draw again through
+  // it, so it mustn't ask to be drawn again to settle.
+  if (!grew) growing?.reset()
+  return parts
 }
