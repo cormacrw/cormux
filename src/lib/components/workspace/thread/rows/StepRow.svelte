@@ -106,7 +106,10 @@
   {/if}
   <span class="min-w-2 flex-1" aria-hidden="true"></span>
   {#if clock && !nested}
+    <!-- The full time is on the clock alone: a title on the whole step lay over every step of
+         the run, and the native tooltip then stayed up as the pointer moved down it. -->
     <span
+      title={formatThreadTimeTitle(step.atMs)}
       class="shrink-0 text-[11px] text-muted-foreground/70 opacity-0 transition-opacity group-hover/line:opacity-100"
       >{clock}</span
     >
@@ -117,7 +120,6 @@
   class="min-w-0"
   data-od-id="run-step"
   data-status={step.kind === 'tool' ? step.status : undefined}
-  title={formatThreadTimeTitle(step.atMs)}
   use:popIn={{ entries: ctx.entries, key: nested ? undefined : step.id }}
 >
   {#if expandable}
