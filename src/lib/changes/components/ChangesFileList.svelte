@@ -45,10 +45,10 @@
       file.path,
     ).length}
     {@const bodyId = `changes-file-${file.path.replace(/[^\w-]/g, '_')}`}
-    <li
-      class="border-b border-border/60 [content-visibility:auto] [contain-intrinsic-size:auto_480px]"
-      use:trackFile={file.path}
-    >
+    <!-- No content-visibility: LazyDiff unmounts a far diff itself, and a section the browser
+         skipped kept the size it last drew at, so one whose comments went while off screen
+         shrank as it came back. -->
+    <li class="border-b border-border/60" use:trackFile={file.path}>
       <div
         class="group/file sticky top-0 z-10 flex items-center border-b border-border/40 bg-background-solid hover:bg-[color-mix(in_oklch,var(--foreground)_6%,var(--background-solid))]"
       >
