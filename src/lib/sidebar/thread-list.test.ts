@@ -3,6 +3,7 @@ import {
   latestThread,
   nestThreadList,
   nextThreadAfterSend,
+  recentThreads,
   sortThreadList,
   splitThreadList,
 } from './thread-list'
@@ -133,5 +134,23 @@ describe('latestThread', () => {
   it('stays put with nowhere to go', () => {
     expect(latestThread([row('only')], 'only')).toBeNull()
     expect(latestThread([], null)).toBeNull()
+  })
+})
+
+describe('recentThreads', () => {
+  const row = (id: string, workspace: object | null = {}) => ({ id, workspace })
+  const items = [row('a'), row('scratch', null), row('b'), row('c'), row('d')]
+
+  it('takes the latest few, skipping scratches and the one you are on', () => {
+    expect(recentThreads(items, null, 3).map((item) => item.id)).toEqual([
+      'a',
+      'b',
+      'c',
+    ])
+    expect(recentThreads(items, 'b', 3).map((item) => item.id)).toEqual([
+      'a',
+      'c',
+      'd',
+    ])
   })
 })

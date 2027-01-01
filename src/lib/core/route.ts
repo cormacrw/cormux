@@ -18,7 +18,6 @@ export type SettingsSectionId =
   | 'remote'
   | 'usage'
   | 'shortcuts'
-  | 'experimental'
 
 /**
  * Where the app is. Optional fields are one-shot intents: the view they open takes each once

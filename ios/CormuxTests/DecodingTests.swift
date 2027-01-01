@@ -74,7 +74,7 @@ final class DecodingTests: XCTestCase {
         XCTAssertFalse(lines.isEmpty)
         var kinds = Set<String>()
         for line in lines {
-            switch try JSONDecoder().decode(ServerMessage.self, from: Data(line.utf8)) {
+            switch try Fixture.parse(ServerMessage.self, String(line)) {
             case .hello: kinds.insert("hello")
             case .stateChanged: kinds.insert("stateChanged")
             case .threadEvent(_, let event):

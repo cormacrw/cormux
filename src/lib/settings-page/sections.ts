@@ -4,7 +4,6 @@ import AgentsSettings from '$lib/settings/components/AgentsSettings.svelte'
 import AppearanceSettings from '$lib/settings/components/AppearanceSettings.svelte'
 import BangsSettings from '$lib/bangs/BangsSettings.svelte'
 import ClickupSettings from '$lib/clickup/components/ClickupSettings.svelte'
-import ExperimentalSettings from '$lib/settings/components/ExperimentalSettings.svelte'
 import GeneralSettings from '$lib/settings/components/GeneralSettings.svelte'
 import GithubSettings from '$lib/settings/components/GithubSettings.svelte'
 import NotificationsSettings from '$lib/settings/components/NotificationsSettings.svelte'
@@ -109,12 +108,6 @@ export const SETTINGS_SECTIONS = [
     label: 'Keyboard shortcuts',
     description: 'Keys for getting around Cormux.',
     component: ShortcutsSettings,
-  },
-  {
-    id: 'experimental',
-    label: 'Experimental',
-    description: 'Features still taking shape. They may change or go away.',
-    component: ExperimentalSettings,
   },
 ] as const satisfies readonly SettingsSection[]
 
