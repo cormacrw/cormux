@@ -193,12 +193,8 @@ pub async fn create_review_workspace(
     state.out.toast(ToastRaisedPayload {
         tone: ToastTone::Ok,
         parts: vec![
-            ToastPart::Text {
-                value: "Opened a review workspace for ".into(),
-            },
-            ToastPart::Code {
-                value: format!("#{}", pr.num),
-            },
+            ToastPart::text("Opened a review workspace for "),
+            ToastPart::code(format!("#{}", pr.num)),
         ],
         workspace_id: Some(workspace_id.clone()),
         thread_id: Some(thread_id.clone()),
@@ -247,20 +243,15 @@ fn review_plan(
         first_prompt: Some(reviewer_engine_prompt(user_message).into()),
         intro: None,
         started_toast: Some(vec![
-            ToastPart::Text {
-                value: "Reviewer started on ".into(),
-            },
-            ToastPart::Code { value: pr_label },
+            ToastPart::text("Reviewer started on "),
+            ToastPart::code(pr_label),
         ]),
     }
 }
 
 /// The plan again for a review whose setup failed.
 pub fn resume_plan(state: &AppState, workspace: &WorkspaceRecord) -> Result<ProvisionPlan> {
-    let row = state
-        .store
-        .workspace_by_id(&workspace.id)?
-        .ok_or_else(|| Error::unknown_workspace(&workspace.id))?;
+    let row = state.store.workspace(&workspace.id)?;
     let pr_number = row
         .pr_number
         .ok_or_else(|| Error::Workspace("Review workspace has no PR number".into()))?;
@@ -529,10 +520,7 @@ pub async fn submit_workspace_review(
         return Err(Error::Workspace("Review already submitted".into()));
     }
 
-    let workspace = state
-        .store
-        .workspace_by_id(&input.workspace_id)?
-        .ok_or_else(|| Error::unknown_workspace(&input.workspace_id))?;
+    let workspace = state.store.workspace(&input.workspace_id)?;
     if workspace.kind != WorkspaceKind::PrReview {
         return Err(Error::Workspace("Not a review workspace".into()));
     }
@@ -619,20 +607,14 @@ pub async fn submit_workspace_review(
         TimelineStep::ReviewSubmitted { number: pr_number },
     )?;
 
-    state.out.toast(ToastRaisedPayload {
-        tone: ToastTone::Ok,
-        parts: vec![
-            ToastPart::Text {
-                value: "Submitted your review on ".into(),
-            },
-            ToastPart::Code {
-                value: format!("#{}", pr_number),
-            },
+    state.out.toast_parts(
+        ToastTone::Ok,
+        vec![
+            ToastPart::text("Submitted your review on "),
+            ToastPart::code(format!("#{}", pr_number)),
         ],
-        workspace_id: Some(input.workspace_id.clone()),
-        thread_id: None,
-        ..Default::default()
-    });
+        Some(input.workspace_id.clone()),
+    );
 
     state.out.changed();
     Ok(())
@@ -1128,13 +1110,7 @@ mod tests {
         let (state, _recording, _fake) = workspace(ThreadStatus::Idle);
         let repo = tempfile::tempdir().unwrap();
         let git = |args: &[&str]| {
-            let status = std::process::Command::new("git")
-                .args(args)
-                .current_dir(repo.path())
-                .output()
-                .unwrap()
-                .status;
-            assert!(status.success(), "git {args:?}");
+            crate::git::fixtures::git(repo.path(), args);
         };
         git(&["init", "-q", "-b", "main"]);
         git(&[

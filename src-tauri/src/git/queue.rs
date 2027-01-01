@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::future::Future;
 use std::path::Path;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 
 use tokio::sync::Mutex as AsyncMutex;
 
@@ -24,10 +24,7 @@ impl WorktreeQueue {
         Fut: Future<Output = T>,
     {
         let key = Self::key(worktree);
-        let lock = self
-            .queues
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+        let lock = crate::sync::lock(&self.queues)
             .entry(key.clone())
             .or_insert_with(|| Arc::new(AsyncMutex::new(())))
             .clone();
@@ -36,7 +33,7 @@ impl WorktreeQueue {
             f().await
         };
         // Clones are only taken under this lock, so nobody can be about to queue on it.
-        let mut queues = self.queues.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut queues = crate::sync::lock(&self.queues);
         if queues
             .get(&key)
             .is_some_and(|entry| Arc::ptr_eq(entry, &lock) && Arc::strong_count(entry) == 2)

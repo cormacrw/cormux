@@ -62,26 +62,7 @@ fn get_in(path: &Path, name: &str) -> io::Result<Option<String>> {
 fn update_in(path: &Path, change: impl FnOnce(&mut BTreeMap<String, String>)) -> io::Result<()> {
     let mut all = read_all(path)?;
     change(&mut all);
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    // Created owner-only from the start, so the secret is never readable while being written.
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let mut file = options.open(path)?;
-    io::Write::write_all(&mut file, serde_json::to_string_pretty(&all)?.as_bytes())?;
-    #[cfg(unix)]
-    {
-        // An existing file keeps its old mode on open; make sure it ends up owner-only too.
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
-    }
-    Ok(())
+    crate::paths::write_private_json(path, &all)
 }
 
 #[cfg(test)]

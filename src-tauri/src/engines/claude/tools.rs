@@ -4,6 +4,7 @@
 use serde_json::Value;
 
 use crate::engines::events::{EditVerb, ToolRole};
+use crate::engines::tool_use::ToolUse;
 pub use crate::engines::words::humanize;
 
 /// Asks the user something, so it shows as a question card.
@@ -28,27 +29,6 @@ pub(super) fn is_subagent(name: &str) -> bool {
 /// How Claude names a tool served by an MCP server.
 pub fn mcp_tool_name(server: &str, tool: &str) -> String {
     format!("mcp__{server}__{tool}")
-}
-
-/// A tool call as the thread shows it.
-pub struct ToolUse {
-    pub role: ToolRole,
-    /// The command for a shell call, otherwise the tool as words.
-    pub title: String,
-    pub detail: Option<String>,
-    pub locations: Vec<String>,
-    pub hidden: bool,
-}
-
-impl ToolUse {
-    /// What a permission request names: the command a shell call would run, or the file a tool
-    /// would touch.
-    pub fn asks_about(&self) -> Option<String> {
-        match &self.role {
-            ToolRole::Command { command, .. } => (!command.is_empty()).then(|| command.clone()),
-            _ => self.locations.first().cloned(),
-        }
-    }
 }
 
 pub fn tool_use(name: &str, input: &Value) -> ToolUse {
@@ -83,7 +63,6 @@ pub fn tool_use(name: &str, input: &Value) -> ToolUse {
         title,
         detail,
         locations: path.into_iter().collect(),
-        hidden: is_hidden(name),
     }
 }
 
@@ -305,8 +284,8 @@ mod tests {
 
     #[test]
     fn questions_and_plan_exits_are_hidden_steps() {
-        assert!(tool_use(QUESTION_TOOL, &json!({})).hidden);
-        assert!(tool_use(EXIT_PLAN_TOOL, &json!({})).hidden);
-        assert!(!tool_use("Read", &json!({})).hidden);
+        assert!(is_hidden(QUESTION_TOOL));
+        assert!(is_hidden(EXIT_PLAN_TOOL));
+        assert!(!is_hidden("Read"));
     }
 }

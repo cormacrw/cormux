@@ -28,6 +28,7 @@ use crate::feedback::{Change, NotificationPayload, ToastRaisedPayload, UserOutpu
 use crate::power::{Power, PowerStatus};
 use crate::settings::Settings;
 use crate::state::AppState;
+use crate::sync::lock;
 
 pub const DEFAULT_PORT: u16 = 47600;
 /// Ports below this need root.
@@ -152,10 +153,6 @@ impl UserOutput for Tee {
     fn dock_badge(&self, count: Option<i64>) {
         self.webview.dock_badge(count);
     }
-}
-
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(|error| error.into_inner())
 }
 
 /// This Mac's name, for the phone to show.

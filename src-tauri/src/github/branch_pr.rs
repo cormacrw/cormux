@@ -74,23 +74,7 @@ pub fn create_pr_blocks(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::github::types::{OpenedPullRequest, PullRequestPayload};
-
-    fn synced(repo_id: &str, number: i64, head: &str) -> PullRequestPayload {
-        PullRequestPayload {
-            author: "ana".into(),
-            ..PullRequestPayload::opened_by_viewer(OpenedPullRequest {
-                number,
-                title: "Work".into(),
-                head: head.into(),
-                base: "main".into(),
-                files: 1,
-                html_url: format!("https://github.com/o/r/pull/{number}"),
-                repo_full_name: "o/r".into(),
-                repo_id: repo_id.into(),
-            })
-        }
-    }
+    use crate::github::types::PullRequestPayload;
 
     #[test]
     fn a_branch_with_a_pr_from_anywhere_cant_open_another() {
@@ -99,11 +83,18 @@ mod tests {
         let rows = |prs: &[PullRequestPayload]| prs.iter().map(PrRow::from).collect::<Vec<_>>();
 
         assert_eq!(create_pr_block(&lead, &[], None), None);
-        let elsewhere = rows(&[synced("r2", 3, "feat"), synced("r1", 4, "other")]);
+        let elsewhere = rows(&[
+            PullRequestPayload::synced("r2", 3, "feat"),
+            PullRequestPayload::synced("r1", 4, "other"),
+        ]);
         assert_eq!(create_pr_block(&lead, &elsewhere, None), None);
         for (workspace, prs, stack_pr) in [
             (lead.clone().with_pr(7, None), vec![], None),
-            (lead.clone(), rows(&[synced("r1", 8, "feat")]), None),
+            (
+                lead.clone(),
+                rows(&[PullRequestPayload::synced("r1", 8, "feat")]),
+                None,
+            ),
             (lead.clone(), vec![], Some(9)),
         ] {
             assert_eq!(

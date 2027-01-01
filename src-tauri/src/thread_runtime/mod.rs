@@ -225,9 +225,7 @@ impl ThreadRuntime {
     }
 
     fn operation_lock(&self, thread_id: &str) -> Arc<tokio::sync::Mutex<()>> {
-        self.operations
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
+        crate::sync::lock(&self.operations)
             .entry(thread_id.to_string())
             .or_default()
             .clone()
