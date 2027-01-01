@@ -6,6 +6,8 @@
 pub mod commands;
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -92,17 +94,69 @@ impl Default for Settings {
     }
 }
 
+/// The settings as last read, which every permission request, snapshot, tool call and runner
+/// tick asks for. The store drops it whenever it writes a setting, and a read that raced a write
+/// isn't kept, so nothing reads a value older than the last write.
+#[derive(Default)]
+pub struct SettingsCache {
+    /// Moves on every write, after it commits.
+    generation: AtomicU64,
+    read: Mutex<Option<Arc<Settings>>>,
+    #[cfg(test)]
+    reads: std::sync::atomic::AtomicUsize,
+}
+
+impl SettingsCache {
+    /// Called by the store after each write to the settings table has committed.
+    pub fn invalidate(&self) {
+        self.generation.fetch_add(1, Ordering::SeqCst);
+        *crate::sync::lock(&self.read) = None;
+    }
+
+    fn get(&self, read: impl FnOnce() -> Result<Settings>) -> Result<Arc<Settings>> {
+        if let Some(settings) = crate::sync::lock(&self.read).as_ref() {
+            return Ok(settings.clone());
+        }
+        let generation = self.generation.load(Ordering::SeqCst);
+        #[cfg(test)]
+        self.reads.fetch_add(1, Ordering::SeqCst);
+        let settings = Arc::new(read()?);
+        let mut cached = crate::sync::lock(&self.read);
+        // A write that landed meanwhile may not be in what was read.
+        if self.generation.load(Ordering::SeqCst) == generation {
+            *cached = Some(settings.clone());
+        }
+        Ok(settings)
+    }
+}
+
 impl Settings {
     /// A store that can't be read at all gives the defaults, which ask before running anything.
     pub fn load(store: &Store) -> Self {
-        Self::read(store).unwrap_or_else(|error| {
-            log::warn!("reading settings: {error}");
-            Self::default()
-        })
+        Self::shared(store).as_ref().clone()
+    }
+
+    /// `load`, without copying the settings out of the cache.
+    pub fn shared(store: &Store) -> Arc<Self> {
+        store
+            .settings_cache()
+            .get(|| Self::read_stored(store))
+            .unwrap_or_else(|error| {
+                log::warn!("reading settings: {error}");
+                Arc::new(Self::default())
+            })
     }
 
     /// What's stored, with anything missing or unreadable at its default.
     pub fn read(store: &Store) -> Result<Self> {
+        Ok(store
+            .settings_cache()
+            .get(|| Self::read_stored(store))?
+            .as_ref()
+            .clone())
+    }
+
+    fn read_stored(store: &Store) -> Result<Self> {
         let rows = store.with_read(crate::store::settings_in)?;
         Ok(Self::from_rows(rows.into_iter().collect()))
     }
@@ -212,6 +266,77 @@ fn stored_value(default: &Value, raw: &str) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Bug: every load read the table and deserialized the struct once per stored field, on
+    /// every permission request, snapshot, tool call and runner tick.
+    #[test]
+    fn settings_are_read_once_until_one_is_written() {
+        let store = Store::in_memory().unwrap();
+        let reads = || store.settings_cache().reads.load(Ordering::SeqCst);
+        Settings::load(&store);
+        Settings::load(&store);
+        Settings::read(&store).unwrap();
+        assert_eq!(reads(), 1);
+
+        Settings::update(
+            &store,
+            SettingsPatch {
+                run_everything: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(Settings::load(&store).run_everything);
+        assert_eq!(reads(), 2);
+
+        store.set_setting("editorApp", "Cursor").unwrap();
+        assert_eq!(Settings::shared(&store).editor_app, "Cursor");
+        assert_eq!(reads(), 3);
+        Settings::load(&store);
+        assert_eq!(reads(), 3);
+    }
+
+    /// `cargo test --release --lib settings_timing -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "benchmark; prints timings"]
+    fn settings_timing() {
+        use std::time::Instant;
+        let store = Store::in_memory().unwrap();
+        Settings {
+            run_everything: true,
+            ..Settings::default()
+        }
+        .save(&store);
+        const N: u32 = 10_000;
+        let start = Instant::now();
+        for _ in 0..N {
+            std::hint::black_box(Settings::read_stored(&store).unwrap());
+        }
+        let uncached = start.elapsed();
+        let start = Instant::now();
+        for _ in 0..N {
+            std::hint::black_box(Settings::load(&store));
+        }
+        let cached = start.elapsed();
+        eprintln!(
+            "settings load: {:.2} us read from the table, {:.2} us cached",
+            uncached.as_secs_f64() * 1e6 / f64::from(N),
+            cached.as_secs_f64() * 1e6 / f64::from(N)
+        );
+    }
+
+    #[test]
+    fn a_read_that_raced_a_write_is_not_kept() {
+        let cache = SettingsCache::default();
+        let raced = cache
+            .get(|| {
+                cache.invalidate();
+                Ok(Settings::default())
+            })
+            .unwrap();
+        assert_eq!(*raced, Settings::default());
+        assert!(crate::sync::lock(&cache.read).is_none());
+    }
 
     #[test]
     fn nothing_stored_reads_as_the_defaults() {

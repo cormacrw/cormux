@@ -24,6 +24,7 @@ pub struct Store {
     /// WAL lets reads run beside the writer, so a long read can't hold up the engine pumps.
     /// In-memory stores have no second connection and read through `conn`.
     reader: Option<Arc<Mutex<Connection>>>,
+    settings: Arc<crate::settings::SettingsCache>,
 }
 
 impl Store {
@@ -43,6 +44,7 @@ impl Store {
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
             reader: Some(Arc::new(Mutex::new(reader))),
+            settings: Arc::default(),
         })
     }
 
@@ -51,6 +53,7 @@ impl Store {
         Ok(Self {
             conn: Arc::new(Mutex::new(configure(Connection::open_in_memory()?, &[])?.0)),
             reader: None,
+            settings: Arc::default(),
         })
     }
 
@@ -103,16 +106,23 @@ impl Store {
         tokio::task::spawn_blocking(move || f(&store)).await?
     }
 
+    /// Where `Settings` keeps what it last read; every write below drops it.
+    pub(crate) fn settings_cache(&self) -> &crate::settings::SettingsCache {
+        &self.settings
+    }
+
     pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {
-        self.execute(
+        let written = self.execute(
             "INSERT INTO settings (key, value) VALUES (?1, ?2)
                  ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             rusqlite::params![key, value],
-        )
+        );
+        self.settings.invalidate();
+        written
     }
 
     pub fn set_settings(&self, rows: &[(&str, String)]) -> Result<()> {
-        self.with_tx(|conn| {
+        let written = self.with_tx(|conn| {
             let mut stmt = conn.prepare_cached(
                 "INSERT INTO settings (key, value) VALUES (?1, ?2)
                  ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -121,7 +131,9 @@ impl Store {
                 stmt.execute(rusqlite::params![key, value])?;
             }
             Ok(())
-        })
+        });
+        self.settings.invalidate();
+        written
     }
 
     pub fn get_setting(&self, key: &str) -> Result<Option<String>> {
