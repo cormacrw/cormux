@@ -1,6 +1,6 @@
 import type { DiffFile } from '$lib/ipc/bindings'
 
-const langByExt: Record<string, string> = {
+export const langByExt: Record<string, string> = {
   ts: 'typescript',
   tsx: 'typescript',
   js: 'javascript',
@@ -23,7 +23,7 @@ const langByExt: Record<string, string> = {
 }
 
 /** highlight.js language for a path; git-diff-view highlights with lowlight. */
-function languageForPath(path: string): string {
+export function languageForPath(path: string): string {
   const ext = path.split('.').pop()?.toLowerCase() ?? ''
   return langByExt[ext] ?? 'plaintext'
 }
