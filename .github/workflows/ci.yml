@@ -1,12 +1,93 @@
 name: CI
 
+# The frontend and Rust checks run as parallel jobs; `check` is the one the
+# branch rules require, and it passes only when both do.
+#
+# Pull requests don't build the release app: its LTO build is the slowest thing
+# CI does and `release.yml` builds it on main anyway. Pushes to develop build it
+# instead, so a release-only breakage shows up long before the nightly release.
+#
+# Runs on develop pushes so develop saves the Rust and pnpm caches: a PR can
+# only restore caches saved by itself or by its base branch.
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
   pull_request:
 
+concurrency:
+  group: ci-${{ github.ref }}
+  # A new push to a PR makes its running checks stale; branch pushes all finish.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Typecheck
+        run: pnpm check
+
+      - name: Test
+        run: pnpm test
+
+      - name: Build
+        run: pnpm build
+
+  rust:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.98.1
+          components: rustfmt, clippy
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+          # Only develop saves, so PR caches don't evict the one every PR restores.
+          save-if: ${{ github.ref == 'refs/heads/develop' }}
+
+      - name: rustfmt
+        run: cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+
+      - name: Test
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+
+      # `cargo test` regenerates the TypeScript bindings; a diff means they were committed stale.
+      - name: Bindings are up to date
+        run: git diff --exit-code src/lib/ipc/bindings.ts
+
   check:
+    needs: [frontend, rust]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Frontend and Rust checks passed
+        run: |
+          echo "frontend: ${{ needs.frontend.result }}, rust: ${{ needs.rust.result }}"
+          [ "${{ needs.frontend.result }}" = success ] && [ "${{ needs.rust.result }}" = success ]
+
+  release-build:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -21,29 +102,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.98.1
-          components: rustfmt, clippy
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+          key: release
 
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
-
-      - name: Lint
-        run: pnpm lint
-
-      - name: Typecheck
-        run: pnpm check
-
-      - name: Test
-        run: pnpm test && cargo test --manifest-path src-tauri/Cargo.toml
-
-      # `cargo test` regenerates the TypeScript bindings; a diff means they were committed stale.
-      - name: Bindings are up to date
-        run: git diff --exit-code src/lib/ipc/bindings.ts
-
-      - name: Clippy
-        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
-
-      - name: rustfmt
-        run: cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
 
       - name: Build app
         run: pnpm tauri build
