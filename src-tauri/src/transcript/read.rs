@@ -42,7 +42,7 @@ fn said(kind: &str, payload: &str) -> Option<(Speaker, String)> {
     if kind != MESSAGE && kind != TOOL {
         return None;
     }
-    let event = serde_json::from_str::<TranscriptEvent>(payload).ok()?;
+    let event = TranscriptEvent::from_row(kind, payload).ok()?;
     Some(match event {
         TranscriptEvent::UserMessage(super::UserMessage::MessageChunk { text, .. })
         | TranscriptEvent::Briefing(super::Briefing::Briefing { text, .. })

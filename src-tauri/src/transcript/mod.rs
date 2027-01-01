@@ -309,6 +309,38 @@ impl TranscriptEvent {
         })
     }
 
+    /// A saved row's event, read by the kind it was saved under. Reading the payload as the
+    /// untagged union tries each variant in turn, buffering it each time (a tool result reached
+    /// its variant on the seventh try); the kind says which to try. Each variant has a `type` of
+    /// its own (a message chunk's role tells the user's from the agent's), so at most one reads
+    /// a payload, and which is tried first can't change the result. A row that reads as none of
+    /// its kind's goes through the union, as every row used to.
+    pub(crate) fn from_row(kind: &str, payload: &str) -> serde_json::Result<Self> {
+        fn as_<T: serde::de::DeserializeOwned>(payload: &str) -> Option<T> {
+            serde_json::from_str(payload).ok()
+        }
+        let read = match kind {
+            TOOL => as_(payload)
+                .map(Self::Agent)
+                .or_else(|| as_(payload).map(Self::Step)),
+            MESSAGE => as_(payload)
+                .map(Self::Agent)
+                .or_else(|| as_(payload).map(Self::UserMessage))
+                .or_else(|| as_(payload).map(Self::ThreadReports))
+                .or_else(|| as_(payload).map(Self::Wakeups))
+                .or_else(|| as_(payload).map(Self::Briefing)),
+            "tool_update" | "session" | "plan" => as_(payload).map(Self::Agent),
+            "permission" | "current_tool" | "usage" | TURN_END | EXIT | LANDED => {
+                as_(payload).map(Self::Host)
+            }
+            _ => None,
+        };
+        match read {
+            Some(event) => Ok(event),
+            None => serde_json::from_str(payload),
+        }
+    }
+
     fn begins_conversation(&self) -> bool {
         matches!(self, Self::Step(StepEvent::Step { step, .. }) if is_boundary(step))
     }
@@ -458,22 +490,24 @@ impl Transcript {
         let events = page
             .events
             .into_iter()
-            .filter_map(|row| match serde_json::from_str(&row.payload) {
-                Ok(event) => Some(SavedEvent {
-                    seq: row.seq,
-                    at_ms: row.at_ms,
-                    conversation: conversations.at(row.seq).to_string(),
-                    event,
-                }),
-                Err(error) => {
-                    log::warn!(
-                        "thread {thread_id}: skipped unreadable {} row {}: {error}",
-                        row.kind,
-                        row.seq
-                    );
-                    None
-                }
-            })
+            .filter_map(
+                |row| match TranscriptEvent::from_row(&row.kind, &row.payload) {
+                    Ok(event) => Some(SavedEvent {
+                        seq: row.seq,
+                        at_ms: row.at_ms,
+                        conversation: conversations.at(row.seq).to_string(),
+                        event,
+                    }),
+                    Err(error) => {
+                        log::warn!(
+                            "thread {thread_id}: skipped unreadable {} row {}: {error}",
+                            row.kind,
+                            row.seq
+                        );
+                        None
+                    }
+                },
+            )
             .collect();
         Ok(TranscriptPage {
             events,
@@ -497,11 +531,14 @@ impl Transcript {
                 seq,
                 at_ms,
                 boundary: boundaries.contains(&seq),
-                user_text: payload.and_then(|payload| match serde_json::from_str(&payload) {
-                    Ok(TranscriptEvent::UserMessage(UserMessage::MessageChunk {
-                        text, ..
-                    })) => Some(text),
-                    _ => None,
+                user_text: payload.and_then(|payload| {
+                    match TranscriptEvent::from_row(MESSAGE, &payload) {
+                        Ok(TranscriptEvent::UserMessage(UserMessage::MessageChunk {
+                            text,
+                            ..
+                        })) => Some(text),
+                        _ => None,
+                    }
                 }),
             }),
         ))
@@ -528,7 +565,7 @@ impl Transcript {
 
     fn decode_boundaries(thread_id: &str, steps: Vec<(i64, String)>) -> Conversations {
         Conversations::from_boundaries(steps.into_iter().filter_map(|(seq, payload)| {
-            match serde_json::from_str(&payload) {
+            match TranscriptEvent::from_row(TOOL, &payload) {
                 Ok(TranscriptEvent::Step(StepEvent::Step { step, .. })) => Some((seq, step)),
                 Ok(_) => None,
                 Err(error) => {
@@ -1104,6 +1141,11 @@ mod tests {
                 std::hint::black_box(serde_json::from_str::<TranscriptEvent>(&row.payload).ok());
             }
         });
+        time("  of which parsing them by kind", &|| {
+            for row in &rows.events {
+                std::hint::black_box(TranscriptEvent::from_row(&row.kind, &row.payload).ok());
+            }
+        });
         let page = transcript.window(&thread, None, None, None).unwrap();
         time("  then serialising it for the webview", &|| {
             std::hint::black_box(serde_json::to_vec(&page).unwrap());
@@ -1117,6 +1159,105 @@ mod tests {
                 .sum::<usize>()
                 / 1024
         );
+    }
+
+    /// Every saved kind, read by its kind, reads as the union reads it; and a row under the
+    /// wrong kind still reads as it always did.
+    #[test]
+    fn reading_a_row_by_its_kind_reads_what_the_union_reads() {
+        let events: Vec<TranscriptEvent> = vec![
+            TranscriptEvent::step(TimelineStep::AgentPaused),
+            TranscriptEvent::user_message("hi"),
+            TranscriptEvent::briefing("brief"),
+            TranscriptEvent::thread_reports(vec![ThreadReport {
+                thread_id: "t2".into(),
+                title: "w".into(),
+                status: "idle".into(),
+                body: "done".into(),
+            }]),
+            TranscriptEvent::wakeups(Vec::new()),
+            AgentEvent::MessageChunk {
+                role: MessageRole::Thought,
+                text: "hmm".into(),
+            }
+            .into(),
+            AgentEvent::SessionStarted {
+                session_id: "s".into(),
+            }
+            .into(),
+            AgentEvent::Plan {
+                entries: Vec::new(),
+            }
+            .into(),
+            AgentEvent::ToolCallUpdate {
+                id: "c".into(),
+                title: None,
+                status: None,
+                locations: Vec::new(),
+                output: Some("ok".into()),
+            }
+            .into(),
+            HostEvent::Usage {
+                used_tokens: 1,
+                context_size: 2,
+                cost_usd: None,
+            }
+            .into(),
+            HostEvent::CurrentTool {
+                id: None,
+                title: "t".into(),
+            }
+            .into(),
+            HostEvent::TurnEnd {
+                stop_reason: crate::model::StopReason::EndTurn,
+                error: None,
+            }
+            .into(),
+            HostEvent::EngineExited.into(),
+            HostEvent::PromptsLanded {
+                message_seqs: vec![3],
+            }
+            .into(),
+        ];
+        for event in events {
+            let payload = serde_json::to_string(&event).unwrap();
+            let kind = event.kind().unwrap();
+            assert_eq!(TranscriptEvent::from_row(kind, &payload).unwrap(), event);
+            assert_eq!(TranscriptEvent::from_row("tool", &payload).unwrap(), event);
+        }
+        assert!(TranscriptEvent::from_row("message", "{not json").is_err());
+    }
+
+    /// `CORMUX_BENCH_DB=/path/to/a/copy.db cargo test --release --lib every_saved_row --
+    /// --ignored --nocapture`: every row of a real database reads by its kind as by the union.
+    #[test]
+    #[ignore = "reads a real database"]
+    fn every_saved_row_reads_by_its_kind_as_by_the_union() {
+        let Ok(source) = std::env::var("CORMUX_BENCH_DB") else {
+            return;
+        };
+        let conn = rusqlite::Connection::open_with_flags(
+            source,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        let mut stmt = conn
+            .prepare("SELECT kind, payload FROM thread_events")
+            .unwrap();
+        let mut rows = stmt.query([]).unwrap();
+        let (mut read, mut unreadable) = (0, 0);
+        while let Some(row) = rows.next().unwrap() {
+            let (kind, payload): (String, String) = (row.get(0).unwrap(), row.get(1).unwrap());
+            let union = serde_json::from_str::<TranscriptEvent>(&payload).ok();
+            let by_kind = TranscriptEvent::from_row(&kind, &payload).ok();
+            assert_eq!(by_kind, union, "{kind}: {payload}");
+            if union.is_some() {
+                read += 1
+            } else {
+                unreadable += 1
+            }
+        }
+        eprintln!("{read} rows read the same, {unreadable} unreadable either way");
     }
 
     #[test]
