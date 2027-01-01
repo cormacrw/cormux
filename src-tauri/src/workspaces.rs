@@ -139,6 +139,19 @@ impl Workspaces {
         rows: &[WorkspaceRow],
         repos: &[RepoRecord],
     ) -> Vec<WorkspaceRecord> {
+        // Every snapshot asks, and almost always every record is already known: a read lock
+        // then, so snapshots don't queue behind each other or behind anyone reading one record.
+        {
+            let inner = self.inner.read().await;
+            let known: Option<Vec<WorkspaceRecord>> = rows
+                .iter()
+                .filter(|row| row.archived_at.is_none())
+                .map(|row| inner.records.get(&row.id).cloned())
+                .collect();
+            if let Some(known) = known {
+                return known;
+            }
+        }
         let mut inner = self.inner.write().await;
         let mut records = Vec::with_capacity(rows.len());
         for row in rows.iter().filter(|row| row.archived_at.is_none()) {
@@ -1076,5 +1089,29 @@ mod tests {
                 case.scheduled
             );
         }
+    }
+
+    /// Bug: every snapshot took the records' write lock, even when it only read records it
+    /// already had, so snapshots queued behind anyone holding the lock to read.
+    #[tokio::test]
+    async fn records_already_known_are_read_under_a_read_lock() {
+        let store = Store::in_memory().unwrap();
+        store
+            .upsert_repo(&crate::store::fixtures::repo("r1"))
+            .unwrap();
+        store.seed_workspace("w1", crate::model::WorkspaceLifecycle::Idle);
+        let workspaces = Workspaces::new(store.clone());
+        let rows = store.live_workspaces().unwrap();
+        let repos = store.repos().unwrap();
+        assert_eq!(workspaces.records_for(&rows, &repos).await.len(), 1);
+
+        let _reading = workspaces.inner.read().await;
+        let again = tokio::time::timeout(
+            std::time::Duration::from_secs(1),
+            workspaces.records_for(&rows, &repos),
+        )
+        .await
+        .expect("waited for the write lock");
+        assert_eq!(again.len(), 1);
     }
 }

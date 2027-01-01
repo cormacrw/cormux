@@ -139,6 +139,12 @@ impl ThreadSlot {
     fn touch(&self) {
         touch(&self.last_active);
     }
+
+    fn quiet_for(&self, idle_for: Duration) -> bool {
+        self.last_active
+            .lock()
+            .is_ok_and(|last_active| last_active.elapsed() >= idle_for)
+    }
 }
 
 fn touch(last_active: &Mutex<Instant>) {
@@ -569,16 +575,34 @@ impl ThreadRuntime {
     /// holding for background tasks keeps its thread running, and a paused one is paused, so
     /// neither reads as idle. A thread in the middle of an operation waits for the next tick.
     fn reap_idle(&self, idle_for: Duration) -> Vec<String> {
+        // Which are quiet is read under the lock; whether they can go takes three store reads
+        // each, which mustn't hold up every thread's prompts and sends meanwhile.
+        let quiet: Vec<String> = {
+            let Ok(threads) = self.threads.lock() else {
+                return Vec::new();
+            };
+            threads
+                .iter()
+                .filter(|(_, slot)| slot.quiet_for(idle_for))
+                .map(|(thread_id, _)| thread_id.clone())
+                .collect()
+        };
+        let idle: Vec<String> = quiet
+            .into_iter()
+            .filter(|thread_id| self.can_reap(thread_id))
+            .collect();
         let Ok(mut threads) = self.threads.lock() else {
             return Vec::new();
         };
-        let idle: Vec<String> = threads
-            .iter()
-            .filter(|(thread_id, slot)| self.can_reap(thread_id, slot, idle_for))
-            .map(|(thread_id, _)| thread_id.clone())
-            .collect();
         let mut reaped = Vec::new();
         for thread_id in idle {
+            // Touched meanwhile (`has_thread` touches under this lock), or replaced: it stays.
+            if !threads
+                .get(&thread_id)
+                .is_some_and(|slot| slot.quiet_for(idle_for))
+            {
+                continue;
+            }
             let lock = self.operation_lock(&thread_id);
             let Ok(_held) = lock.try_lock() else {
                 continue;
@@ -592,11 +616,7 @@ impl ThreadRuntime {
         reaped
     }
 
-    fn can_reap(&self, thread_id: &str, slot: &ThreadSlot, idle_for: Duration) -> bool {
-        let quiet = slot
-            .last_active
-            .lock()
-            .is_ok_and(|last_active| last_active.elapsed() >= idle_for);
+    fn can_reap(&self, thread_id: &str) -> bool {
         let resumable = self
             .store
             .thread_session(thread_id)
@@ -613,7 +633,7 @@ impl ThreadRuntime {
             .store
             .pending_approvals_for_thread(thread_id)
             .map_or(true, |approvals| !approvals.is_empty());
-        quiet && resumable && idle && !unanswered
+        resumable && idle && !unanswered
     }
 
     fn send(&self, thread_id: &str, command: EngineCommand) -> Result<()> {
