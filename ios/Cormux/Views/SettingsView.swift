@@ -108,7 +108,7 @@ struct SettingsView: View {
                 }
             }
         }
-        .onAppear { port = client.pairing.map { String($0.endpoint.port) } ?? "" }
+        .onAppear { port = pairedPort }
         .onChange(of: portFocused) { _, focused in
             if !focused { savePort() }
         }
@@ -126,9 +126,12 @@ struct SettingsView: View {
         }
     }
 
+    /// The port the phone is paired on, as the field shows it.
+    private var pairedPort: String { client.pairing.map { String($0.endpoint.port) } ?? "" }
+
     private func savePort() {
         guard let value = Int(port), PairingLink.isPort(value) else {
-            port = client.pairing.map { String($0.endpoint.port) } ?? ""
+            port = pairedPort
             return
         }
         client.setPort(value)

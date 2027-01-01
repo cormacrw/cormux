@@ -1,6 +1,7 @@
 import { clickupHandlers } from './harness/handlers/clickup'
 import { coreHandlers } from './harness/handlers/core'
 import { remoteHandlers } from './harness/handlers/remote'
+import { usageHandlers } from './harness/handlers/usage'
 import { diffHandlers } from './harness/handlers/diffs'
 import { gitHandlers, gitUnsupported } from './harness/handlers/git'
 import { repoHandlers, repoUnsupported } from './harness/handlers/repos'
@@ -43,6 +44,7 @@ function commandHandlers(runtime: HarnessRuntime) {
     ...remoteHandlers(runtime),
     ...repoHandlers(runtime),
     ...threadHandlers(runtime),
+    ...usageHandlers(),
     ...workspaceHandlers(runtime),
   } satisfies HandlerTable<(typeof UNSUPPORTED)[number]>
 }

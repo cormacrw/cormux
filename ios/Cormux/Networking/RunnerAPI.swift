@@ -44,17 +44,23 @@ struct RunnerAPI: Sendable {
         body: Data? = nil,
         timeout: TimeInterval? = nil
     ) throws -> URLRequest {
-        guard let url = endpoint.url(path, query: query) else {
-            throw RunnerError.unreachable("The Mac's address isn't one this app can use.")
-        }
-        var request = URLRequest(url: url)
+        var request = try authorized(path, query: query)
         request.httpMethod = method
         if let timeout { request.timeoutInterval = timeout }
-        if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         if let body {
             request.httpBody = body
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
+        return request
+    }
+
+    /// A request for a path on the runner, carrying the token when there is one.
+    private func authorized(_ path: String, scheme: String = "http", query: [URLQueryItem] = []) throws -> URLRequest {
+        guard let url = endpoint.url(path, scheme: scheme, query: query) else {
+            throw RunnerError.unreachable("The Mac's address isn't one this app can use.")
+        }
+        var request = URLRequest(url: url)
+        if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         return request
     }
 
@@ -233,12 +239,8 @@ struct RunnerAPI: Sendable {
     }
 
     func socketRequest() throws -> URLRequest {
-        guard let url = endpoint.url("/v1/ws", scheme: "ws") else {
-            throw RunnerError.unreachable("The Mac's address isn't one this app can use.")
-        }
-        var request = URLRequest(url: url)
+        var request = try authorized("/v1/ws", scheme: "ws")
         request.timeoutInterval = 15
-        if let token { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
         return request
     }
 

@@ -62,7 +62,7 @@ test('running subagents show in the thread until they report back', async ({
     page.locator('[data-od-id="live-status"]').getByText('· 2 agents running'),
   ).toBeVisible()
   await expect(
-    timeline.locator('[data-od-id="agent-state"]').first(),
+    timeline.locator('[data-od-id="step-status"]').first(),
   ).toContainText('running · 2 steps')
   mkdirSync('e2e/output', { recursive: true })
   await page.screenshot({

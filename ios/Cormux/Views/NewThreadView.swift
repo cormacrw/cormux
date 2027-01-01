@@ -59,17 +59,7 @@ struct NewThreadView: View {
                             .lineLimit(3...8)
                             .focused($focused)
                             .padding(.vertical, 7)
-                        Button {
-                            start()
-                        } label: {
-                            Image(systemName: "arrow.up")
-                                .font(.body.weight(.bold))
-                                .foregroundStyle(canStart ? Color.white : theme.secondary)
-                                .frame(width: 36, height: 36)
-                                .background(canStart ? AnyShapeStyle(theme.fill) : AnyShapeStyle(.quaternary), in: Circle())
-                        }
-                        .disabled(!canStart)
-                        .accessibilityLabel("Start thread")
+                        SendButton(label: "Start thread", enabled: canStart, action: start)
                     }
                 }
                 .padding(.leading, 16)
@@ -103,17 +93,12 @@ struct NewThreadView: View {
             await loadEngines()
         }
         .task(id: chosenEngine) { await loadModels() }
-        .onChange(of: picks) { _, items in
-            guard !items.isEmpty else { return }
-            Task {
-                var loaded = photos
-                for item in items {
-                    if let photo = await ComposerPhoto.load(item, index: loaded.count) { loaded.append(photo) }
-                }
-                photos = loaded
-                picks = []
-            }
-        }
+        .loadsPhotos(from: $picks, into: $photos)
+    }
+
+    /// The mark on each chip that says it opens a menu.
+    private var menuChevron: some View {
+        Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
     }
 
     private var repoMenu: some View {
@@ -130,7 +115,7 @@ struct NewThreadView: View {
             HStack(spacing: 6) {
                 if let repo = chosenRepo { RepoBadge(name: repo.name, size: 18) }
                 Text(chosenRepo?.name ?? "Repo")
-                Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+                menuChevron
             }
         }
         .accessibilityLabel("Repo: \(chosenRepo?.name ?? "none")")
@@ -154,7 +139,7 @@ struct NewThreadView: View {
             HStack(spacing: 6) {
                 EngineMark(engine: chosenEngine, size: 18)
                 Text(EngineName.display(chosenEngine))
-                Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+                menuChevron
             }
         }
         .accessibilityLabel("Agent: \(EngineName.display(chosenEngine))")
@@ -177,7 +162,7 @@ struct NewThreadView: View {
         } label: {
             HStack(spacing: 6) {
                 Text(modelLabel)
-                Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+                menuChevron
             }
         }
         .disabled(models.isEmpty)

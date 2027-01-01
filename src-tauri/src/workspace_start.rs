@@ -29,7 +29,7 @@ pub struct CreateWorkspaceInput {
     pub goal: String,
     /// The model to start on; `None` is the one last picked for the engine, else its newest.
     pub model: Option<String>,
-    /// The effort level to start on; `None` leaves the engine's default.
+    /// The effort level to start on; `None` starts on medium.
     pub effort: Option<String>,
     /// The engine its thread runs on; `None` takes the default from Settings.
     #[serde(default)]
@@ -123,7 +123,12 @@ pub async fn start_workspace(
             engine: input.engine,
             picks: ThreadPicks {
                 model: input.model.clone(),
-                effort: input.effort.clone(),
+                effort: Some(
+                    input
+                        .effort
+                        .clone()
+                        .unwrap_or_else(|| crate::engines::DEFAULT_EFFORT.into()),
+                ),
             },
             setup_message: shown.clone(),
         },
@@ -600,6 +605,23 @@ esac
             f.recording.emitted().first(),
             Some(Emitted::State(_))
         ));
+    }
+
+    #[tokio::test]
+    async fn a_thread_started_without_an_effort_is_on_medium() {
+        let f = fixture().await;
+        let started = start_workspace(&f.state, input("n", "feat/effort", "Go"), None)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            f.state
+                .store
+                .thread_effort(&started.thread_id)
+                .unwrap()
+                .as_deref(),
+            Some(crate::engines::DEFAULT_EFFORT)
+        );
     }
 
     #[tokio::test]
