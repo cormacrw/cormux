@@ -105,7 +105,7 @@ const said = (seq: number, role: string, text: string) => ({
   createdAt: '2026-11-07 10:00:00',
 })
 
-test('a thread the agent started is a reference on both threads, and nothing in the conversation', async ({
+test('a sub-thread is a related thread on both threads, and nothing in the conversation', async ({
   page,
 }) => {
   const errors: string[] = []
@@ -130,11 +130,15 @@ test('a thread the agent started is a reference on both threads, and nothing in 
   // The calls that started and checked on it aren't steps in the conversation.
   await expect(timeline).not.toContainText('Cormux')
 
-  const panel = page.getByRole('complementary', { name: /References/ })
-  const started = panel.locator('[data-od-id="thread-reference"]')
+  // Threads get a card of their own; with nothing pinned there's no References card.
+  const related = page.getByRole('complementary', { name: /Related threads/ })
+  await expect(
+    page.getByRole('complementary', { name: /References/ }),
+  ).toHaveCount(0)
+  const started = related.locator('[data-od-id="thread-reference"]')
   await expect(started).toHaveCount(1)
   await expect(started).toContainText('Billing fix')
-  await expect(started).toContainText('Sub-thread')
+  await expect(started).not.toContainText('Sub-thread')
   await expect(started).toHaveAttribute('data-direction', 'started')
 
   // The sidebar lists it like any other thread, not under its starter.
@@ -148,7 +152,7 @@ test('a thread the agent started is a reference on both threads, and nothing in 
   })
 
   await started.click()
-  const back = panel.locator('[data-od-id="thread-reference"]')
+  const back = related.locator('[data-od-id="thread-reference"]')
   await expect(back).toHaveCount(1)
   await expect(back).toContainText('OAuth login')
   await expect(back).toContainText('Started this thread')
@@ -161,4 +165,36 @@ test('a thread the agent started is a reference on both threads, and nothing in 
   await back.click()
   await expect(started).toContainText('Billing fix')
   expect(errors).toEqual([])
+})
+
+test('related threads stack in their own card below the references', async ({
+  page,
+}) => {
+  await setScenario(page, {
+    secondWorkspace: true,
+    startedByLead: 'subThread',
+    entities: ENTITIES,
+  })
+  await page.setViewportSize({ width: 1680, height: 900 })
+  await page.goto('/?longThread=3')
+  await page.getByRole('button', { name: /^OAuth login,/ }).click()
+
+  const panel = page.getByRole('complementary', { name: /References/ })
+  const related = page.getByRole('complementary', { name: /Related threads/ })
+  await expect(panel.getByRole('link')).toHaveCount(3)
+  await expect(panel.locator('[data-od-id="thread-reference"]')).toHaveCount(0)
+  await expect(
+    related.locator('[data-od-id="thread-reference"]'),
+  ).toContainText('Billing fix')
+
+  const refs = await panel.boundingBox()
+  const subs = await related.boundingBox()
+  expect(subs!.y).toBeGreaterThan(refs!.y + refs!.height)
+  expect(subs!.x).toBe(refs!.x)
+
+  mkdirSync('e2e/output', { recursive: true })
+  await page.screenshot({
+    path: 'e2e/output/thread-references-related.png',
+    animations: 'disabled',
+  })
 })

@@ -53,6 +53,7 @@ describe('threadLinks', () => {
         title: 'Work on ws-sub',
         direction: 'started',
         relation: 'Sub-thread',
+        subThread: true,
         status: 'Working',
         tone: 'working',
       },
@@ -60,6 +61,7 @@ describe('threadLinks', () => {
         threadId: 'own',
         direction: 'started',
         relation: 'Started from here',
+        subThread: false,
         tone: 'quiet',
       },
     ])

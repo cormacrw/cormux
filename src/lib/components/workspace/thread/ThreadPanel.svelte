@@ -188,7 +188,20 @@
       {#if hasReferences}
         <!-- Docks in the gutter beside the conversation, above the prompt bar. -->
         <div class="references-dock">
-          <ThreadReferences threads={linkedThreads} entities={threadEntities} />
+          {#if threadEntities.length}
+            <ThreadReferences
+              heading="References"
+              odId="thread-references"
+              entities={threadEntities}
+            />
+          {/if}
+          {#if linkedThreads.length}
+            <ThreadReferences
+              heading="Related threads"
+              odId="thread-related"
+              threads={linkedThreads}
+            />
+          {/if}
         </div>
       {/if}
     {/snippet}
@@ -342,6 +355,7 @@
     z-index: 5;
     width: 248px;
     flex-direction: column;
+    gap: 0.5rem;
     pointer-events: none;
   }
 
