@@ -5,7 +5,7 @@
 //! tool calls are dropped; a review's untyped briefing gets its type (024); a permission request
 //! saved with a title gets its card (037); a sub-thread's report saved as a message from the user
 //! becomes a report, and the step that announced it goes (039); code review's steps become
-//! untyped ones (042). The rules are the ones the timeline drew these rows
+//! untyped ones (043). The rules are the ones the timeline drew these rows
 //! by, so they look the same afterwards.
 
 use std::collections::{HashMap, HashSet};
@@ -355,7 +355,7 @@ pub const THREAD_REPORTS: RustMigration = RustMigration {
 /// fixed) went with code review. Each keeps the title and detail it was saved with and draws as
 /// an older untyped step, with the icon it had, where it was.
 pub const RETIRED_REVIEW_STEPS: RustMigration = RustMigration {
-    name: "042_retired_review_steps",
+    name: "043_retired_review_steps",
     run: |conn| {
         rewrite_rows(
             conn,

@@ -49,6 +49,7 @@ mod time;
 mod timeline;
 mod transcript;
 mod turn;
+mod usage_log;
 mod window_activity;
 mod workspace_git;
 mod workspace_start;
@@ -97,6 +98,7 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             if let WindowEvent::Focused(focused) = event {
+                usage_log::session::focus_changed(*focused);
                 window_activity::focus_changed(window.app_handle(), *focused);
             }
             menu_bar::window_event(window, event);
@@ -129,6 +131,7 @@ pub fn run() {
             state.diffs.start();
             state.engines.spawn_idle_reaper();
             app.manage(state.clone());
+            usage_log::session::started(&state.store);
 
             host_tools::start(&state);
             remote::start(&state);
@@ -177,6 +180,7 @@ pub fn run() {
         .run(|app, event| match event {
             RunEvent::ExitRequested { .. } => {
                 let state = app.state::<AppState>();
+                usage_log::session::quit(&state.store);
                 state.engines.kill_all();
                 state.process.stop_all();
             }

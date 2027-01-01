@@ -132,6 +132,8 @@ pub enum Event {
         context_size: Option<u64>,
         /// What this CLI process has cost so far; it starts over when a session is resumed.
         cost_usd: Option<f64>,
+        /// What the turn spent.
+        tokens: Option<crate::engines::TurnTokens>,
     },
     ControlResponse {
         request_id: String,
@@ -340,6 +342,7 @@ pub fn decode_event(line: &str) -> Result<Event> {
                 .pointer("/usage/cost_usd")
                 .or_else(|| value.pointer("/total_cost_usd"))
                 .and_then(Value::as_f64),
+            tokens: turn_tokens(&value),
         }),
         "control_request" => decode_control_request(&value),
         "control_response" => {
@@ -367,6 +370,19 @@ fn context_tokens(value: &Value) -> Option<u64> {
             + count("cache_creation_input_tokens")
             + count("output_tokens"),
     )
+}
+
+/// The turn's tokens, summed across its model calls, as `result.usage` counts them.
+fn turn_tokens(value: &Value) -> Option<crate::engines::TurnTokens> {
+    let usage = value.get("usage")?.as_object()?;
+    let count = |key: &str| usage.get(key).and_then(Value::as_u64).unwrap_or(0);
+    Some(crate::engines::TurnTokens {
+        input: count("input_tokens"),
+        output: count("output_tokens"),
+        cache_read: count("cache_read_input_tokens"),
+        cache_write: count("cache_creation_input_tokens"),
+        reasoning: 0,
+    })
 }
 
 /// The largest context window among the models the turn used.
@@ -625,11 +641,22 @@ mod tests {
             used_tokens,
             context_size,
             cost_usd,
+            tokens,
             ..
         } = event
         else {
             panic!("expected a result");
         };
+        assert_eq!(
+            tokens,
+            Some(crate::engines::TurnTokens {
+                input: 2,
+                output: 3,
+                cache_read: 11691,
+                cache_write: 10578,
+                reasoning: 0,
+            })
+        );
         assert_eq!(used_tokens, Some(22_274));
         assert_eq!(context_size, Some(1_000_000));
         assert_eq!(cost_usd, Some(0.0045));

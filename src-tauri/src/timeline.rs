@@ -20,6 +20,10 @@ pub enum BranchChange {
     CheckedOutOutside {
         previous: String,
     },
+    /// The checked-out branch renamed in place, from the header.
+    Renamed {
+        previous: String,
+    },
     AddedToStack {
         on_top_of: String,
     },
@@ -39,6 +43,7 @@ impl BranchChange {
             Self::CheckedOutOutside { previous } => {
                 format!("Checked out {branch} outside Cormux, previously {previous}")
             }
+            Self::Renamed { previous } => format!("Renamed {previous} to {branch}"),
             Self::AddedToStack { on_top_of } => {
                 format!("Added {branch} to the stack on top of {on_top_of}")
             }

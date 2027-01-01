@@ -12,7 +12,6 @@
   import { entities, prs, workspaceUi } from '$lib/state'
   import { workspaceDiff } from '$lib/changes/diff-store.svelte'
   import { threadTimeline } from '$lib/thread/timeline-store.svelte'
-  import { settings } from '$lib/settings/store.svelte'
   import { sidebarWorkspaces } from '$lib/sidebar/thread-list-store.svelte'
   import { openWorkspace, revealFileInWorkspace } from '$lib/nav/open'
   import { wordmark } from '$lib/background/wordmark.svelte'
@@ -72,9 +71,7 @@
   const showHero = $derived(showsHero(view))
   let conversation: ThreadConversation | undefined = $state()
 
-  const threadEntities = $derived(
-    settings.values.experimentalReferences ? entities.forThread(thread.id) : [],
-  )
+  const threadEntities = $derived(entities.forThread(thread.id))
 
   const listSkills = $derived.by(() => {
     const id = threadId

@@ -19,13 +19,13 @@
 //!   `call_mcp_tool` tool with the server and tool in its input.
 //! - The model and its thinking level are two session config options (`model`,
 //!   `thought_level`), set with `session/set_config_option`. `agy models` lists every pair as
-//!   one id (`gemini-4-neon-high`); the pickers offer the two halves.
+//!   one id (`gemini-4-neon-high`); the pickers offer the two halves, from fixed lists in
+//!   `models`.
 
 mod map;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -42,7 +42,7 @@ use super::prompt::Prompt;
 use super::rpc::{Framing, Incoming, Rpc};
 use super::{
     EngineCommand, EngineHandle, EngineOutput, Engines, HostToolsConfig, LaunchConfig, Launching,
-    PermissionAnswer, PermissionRequest,
+    PermissionAnswer, PermissionRequest, TurnTokens,
 };
 use crate::error::{Error, Result};
 use crate::model::StopReason;
@@ -112,6 +112,7 @@ impl Engines for AntigravityEngines {
                 waiting: HashMap::new(),
                 speaking: None,
                 usage: None,
+                spent: None,
             };
             let (commands, received) = mpsc::unbounded_channel();
             tokio::spawn(session.run(received));
@@ -224,21 +225,6 @@ fn sign_in_hint(error: Error) -> Error {
     }
 }
 
-/// The models `agy models` lists, as the model picker offers them.
-pub async fn list_models(env: &ShellEnv) -> Result<Vec<ModelOption>> {
-    let name = EngineKind::Antigravity.binary();
-    let binary = resolve_binary(env, name)
-        .ok_or_else(|| Error::Engine("Antigravity isn't installed".into()))?;
-    let mut command = tokio::process::Command::new(binary);
-    env.apply(&mut command);
-    command.arg("models").stdin(Stdio::null());
-    let listed = timeout(Duration::from_secs(20), command.output())
-        .await
-        .map_err(|_| Error::Engine("timed out listing Antigravity's models".into()))?
-        .map_err(|error| Error::Engine(error.to_string()))?;
-    Ok(models_from(&String::from_utf8_lossy(&listed.stdout)))
-}
-
 /// The thinking levels a model can run at. A model that doesn't offer one refuses it.
 pub fn efforts() -> Vec<ModelOption> {
     options(&[
@@ -247,33 +233,6 @@ pub fn efforts() -> Vec<ModelOption> {
         ("high", "High"),
         ("xhigh", "Extra high"),
     ])
-}
-
-/// `agy models` prints one `id<TAB>name` line per model and thinking level
-/// (`gemini-4-neon-high`, `Gemini 4 Neon (High)`). The session's model option takes the model
-/// alone, so each is listed once, without its level.
-fn models_from(listed: &str) -> Vec<ModelOption> {
-    let mut models: Vec<ModelOption> = Vec::new();
-    for line in listed.lines() {
-        let Some((id, label)) = line.split_once('\t') else {
-            continue;
-        };
-        let (mut id, mut label) = (id.trim(), label.trim());
-        let level = efforts()
-            .into_iter()
-            .find_map(|effort| id.strip_suffix(&format!("-{}", effort.id)).map(str::len));
-        if let Some(model) = level {
-            id = &id[..model];
-            label = label.rsplit_once(" (").map_or(label, |(name, _)| name);
-        }
-        if !id.is_empty() && !models.iter().any(|model| model.id == id) {
-            models.push(ModelOption {
-                id: id.into(),
-                label: label.into(),
-            });
-        }
-    }
-    models
 }
 
 /// One of the host's own requests, waiting for Antigravity's answer.
@@ -302,6 +261,8 @@ struct Session {
     /// The message or thought the last chunk belonged to.
     speaking: Option<String>,
     usage: Option<(u64, u64)>,
+    /// What this turn's prompts said they spent, when Antigravity says.
+    spent: Option<TurnTokens>,
 }
 
 type Answered = mpsc::UnboundedSender<(String, PermissionAnswer)>;
@@ -464,6 +425,9 @@ impl Session {
     /// turn's, whichever prompt it was.
     fn prompt_answered(&mut self, id: u64, result: &std::result::Result<Value, String>) {
         self.prompts.remove(&id);
+        if let Some(spent) = result.as_ref().ok().and_then(map::spent) {
+            self.spent.get_or_insert_default().add(spent);
+        }
         let (reason, error) = map::turn_end(result);
         if reason != StopReason::EndTurn && self.failed.is_none() {
             self.failed = Some((reason, error));
@@ -473,11 +437,13 @@ impl Session {
         }
         self.speaking = None;
         self.waiting.clear();
+        let tokens = self.spent.take();
         if let Some((used_tokens, context_size)) = self.usage.take() {
             let _ = self.output.send(EngineOutput::Usage {
                 used_tokens,
                 context_size,
                 turn_cost_usd: None,
+                tokens,
             });
         }
         let (stop_reason, error) = self.failed.take().unwrap_or((StopReason::EndTurn, None));

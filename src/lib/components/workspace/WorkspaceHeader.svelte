@@ -1,6 +1,5 @@
 <script lang="ts">
   import { windowDrag } from '$lib/primitives/window-drag'
-  import { Button } from '$lib/components/ui/button'
   import { repos, shellDialogs, threads } from '$lib/state'
   import { appControls, controlApp } from '$lib/run-app/actions'
   import type { Workspace } from '$lib/state/workspaces.svelte'
@@ -16,18 +15,28 @@
     openWorkspaceEditor,
     openWorkspaceTerminal,
   } from '$lib/workspace/worktree-actions'
-  import Pencil from '@lucide/svelte/icons/pencil'
+  import InlineEdit from '$lib/primitives/InlineEdit.svelte'
+  import Folder from '@lucide/svelte/icons/folder'
+  import { commands } from '$lib/ipc'
+  import { toastCoreError } from '$lib/feedback/wire-feedback'
   import OpenInEditorButton from './OpenInEditorButton.svelte'
 
   let {
     workspace,
     titleRef = $bindable(),
-    onRename,
   }: {
     workspace: Workspace
     titleRef?: HTMLHeadingElement | undefined
-    onRename: () => void
   } = $props()
+
+  async function rename(name: string) {
+    const result = await commands.renameWorkspace({
+      workspaceId: workspace.id,
+      name,
+    })
+    if (result.status === 'error') toastCoreError(result.error)
+    return result.status === 'ok'
+  }
 
   const repo = $derived(repos.getById(workspace.repoId))
   const runtime = $derived(workspace.runtime)
@@ -73,41 +82,48 @@
   use:windowDrag
 >
   <div class="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-    <div class="flex min-w-0 flex-1 items-center gap-2">
-      <h1
-        bind:this={titleRef}
-        tabindex="-1"
-        class="min-w-24 truncate text-[15px] font-medium tracking-tight outline-none"
-      >
-        {workspace.name}
-      </h1>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        class="size-6 shrink-0 text-muted-foreground"
-        aria-label="Rename workspace"
-        onclick={onRename}
-      >
-        <Pencil class="size-3.5" aria-hidden="true" />
-      </Button>
-      <WorkspaceBranchTag
-        workspaceId={workspace.id}
-        repoId={workspace.repoId}
-        branch={workspace.branch}
-      />
-      {#if repo?.name}
-        <p class="truncate text-xs text-muted-foreground">{repo.name}</p>
-      {/if}
-      <EarlierThreadsPicker workspaceId={workspace.id} />
-      {#if cost != null}
-        <p
-          class="shrink-0 font-mono text-xs text-muted-foreground tabular-nums"
-          data-od-id="ws-cost"
-          title="What this workspace's agents have cost so far"
+    <div class="flex min-w-0 flex-1 flex-col gap-0.5">
+      <div class="flex min-w-0 items-center gap-2">
+        <h1
+          bind:this={titleRef}
+          tabindex="-1"
+          class="-ml-1.5 flex min-w-24 text-[15px] font-medium tracking-tight outline-none"
         >
-          {formatCost(cost)}
-        </p>
-      {/if}
+          <InlineEdit
+            value={workspace.name}
+            label="Workspace name"
+            onSave={rename}
+            class="py-0.5"
+          />
+        </h1>
+        <EarlierThreadsPicker workspaceId={workspace.id} />
+        {#if cost != null}
+          <p
+            class="shrink-0 font-mono text-xs text-muted-foreground tabular-nums"
+            data-od-id="ws-cost"
+            title="What this workspace's agents have cost so far"
+          >
+            {formatCost(cost)}
+          </p>
+        {/if}
+      </div>
+      <div class="-ml-1.5 flex min-w-0 items-center gap-2">
+        {#if repo?.name}
+          <p
+            class="flex min-w-0 shrink-0 items-center gap-1 px-1.5 py-0.5 text-xs text-muted-foreground"
+            data-od-id="ws-repo"
+          >
+            <Folder class="size-3 shrink-0" aria-hidden="true" />
+            <span class="sr-only">Repository</span>
+            <span class="truncate">{repo.name}</span>
+          </p>
+        {/if}
+        <WorkspaceBranchTag
+          workspaceId={workspace.id}
+          repoId={workspace.repoId}
+          branch={workspace.branch}
+        />
+      </div>
     </div>
 
     <div

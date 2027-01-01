@@ -58,7 +58,7 @@ impl WorkspaceLifecycle {
 }
 
 /// What a workspace is for. Stored as `lead`; older builds also had `review` workspaces, which
-/// migration 041 turned into Lead ones.
+/// migration 042 turned into Lead ones.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub enum WorkspaceKind {
     /// A Lead works on its own branch.

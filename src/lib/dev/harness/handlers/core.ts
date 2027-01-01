@@ -46,6 +46,10 @@ export function coreHandlers({
     // There's no shell environment to read again.
     reload_environment: () => null,
     detect_engines: () => fixtureEngines,
+    installed_engines: () =>
+      fixtureEngines
+        .filter((status) => status.installed)
+        .map((status) => status.kind),
     update_settings: ({ patch }: { patch: SettingsPatch }) => {
       if (patch.bangs) patch = { ...patch, bangs: savedBangs(patch.bangs) }
       const changes = Object.fromEntries(

@@ -93,6 +93,7 @@ pub async fn create(
     if let Some((number, html_url)) = spec.pr {
         row = row.with_pr(number, html_url);
     }
+    let started_via = crate::usage_log::started_via(spec.started_by.as_ref());
     let thread = ThreadRow::new(
         &thread_id,
         &workspace_id,
@@ -106,6 +107,19 @@ pub async fn create(
         .workspaces
         .register(row, &thread, &spec.picks, &spec.setup_message, &repo)
         .await?;
+    crate::usage_log::record(
+        &state.store,
+        crate::usage_log::UsageEvent::ThreadCreated {
+            thread_id: thread_id.clone(),
+            workspace_id: workspace_id.clone(),
+            repo: Some(repo.name.clone()),
+            workspace_kind: spec.kind.as_str().to_string(),
+            engine: thread.engine.clone(),
+            model: spec.picks.model.clone(),
+            effort: spec.picks.effort.clone(),
+            started_by: started_via,
+        },
+    );
     let created = state
         .workspaces
         .set_activity(&workspace_id, WorkspaceActivity::SettingUp)

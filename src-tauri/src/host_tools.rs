@@ -223,9 +223,7 @@ const TOOLS: &[HostTool] = &[
             })
         },
         needs_approval: false,
-        unavailable: |settings, _| {
-            (!settings.experimental_references).then_some("it is turned off in Settings")
-        },
+        unavailable: always,
         instruction: Some(REFERENCES_INSTRUCTION),
         handler: |state, call| {
             Box::pin(async move {
@@ -505,26 +503,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_session_is_offered_told_and_allowed_what_the_settings_turn_on() {
+    async fn a_session_is_offered_told_and_allowed_attach_entity() {
         let state = state();
-        let off = Settings::default();
-        let on = Settings {
-            experimental_references: true,
-            ..Settings::default()
-        };
-
-        let config = session_config(&off, &lead());
-        assert_eq!(config.disallowed, ["attach_entity"]);
-        assert!(!config.allowed.contains(&"attach_entity".to_string()));
-        assert!(!config.instructions.contains("attach_entity"));
-        assert!(config.instructions.contains("create_thread"));
-        assert!(!listed(&state).await.contains(&"attach_entity".to_string()));
-
-        let config = session_config(&on, &lead());
+        let config = session_config(&Settings::default(), &lead());
         assert!(config.disallowed.is_empty());
         assert!(config.allowed.contains(&"attach_entity".to_string()));
         assert!(config.instructions.contains("attach_entity"));
-        on.save(&state.store);
+        assert!(config.instructions.contains("create_thread"));
         assert!(listed(&state).await.contains(&"attach_entity".to_string()));
     }
 
@@ -559,21 +544,6 @@ mod tests {
         let state = state();
         let attach = |arguments: Value| call("attach_entity", arguments);
         let url = "https://github.com/acme/app/pull/42";
-        // Off until turned on in Settings › Experimental.
-        let reply = handle_message(
-            &state,
-            "t1",
-            &attach(json!({ "name": "PR #42", "url": url })),
-        )
-        .await;
-        assert_eq!(reply["result"]["isError"], true);
-        assert!(crate::snapshot::read(&state.store).entities.is_empty());
-
-        Settings {
-            experimental_references: true,
-            ..Settings::default()
-        }
-        .save(&state.store);
         let reply = handle_message(
             &state,
             "t1",

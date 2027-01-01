@@ -48,3 +48,6 @@ export function engineStatusLine(
   if (status.signedIn === true) parts.push('Signed in')
   return parts.join(' · ') || 'Installed'
 }
+
+/** The effort a thread starts on until another is picked, as the core does. */
+export const DEFAULT_EFFORT = 'medium'
