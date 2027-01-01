@@ -235,14 +235,15 @@ impl Store {
     }
 
     /// The newest `seq` among the thread's rows of `kind`, or 0 if it has none.
-    pub fn last_seq_of_kind(&self, thread_id: &str, kind: &str) -> Result<i64> {
+    pub fn last_seq_of_kind(&self, thread_id: &str, kind: &'static str) -> Result<i64> {
         self.with_read(|conn| {
-            Ok(conn.query_row(
-                "SELECT COALESCE(MAX(seq), 0) FROM thread_events
-                 WHERE thread_id = ?1 AND kind = ?2",
-                rusqlite::params![thread_id, kind],
-                |row| row.get(0),
-            )?)
+            Ok(conn
+                .prepare_cached(&format!(
+                    "SELECT COALESCE(MAX(seq), 0) FROM thread_events
+                     WHERE thread_id = ?1 AND kind = {}",
+                    kind_literal(kind)
+                ))?
+                .query_row([thread_id], |row| row.get(0))?)
         })
     }
 
@@ -251,17 +252,14 @@ impl Store {
     pub fn visit_events(
         &self,
         thread_id: &str,
-        kind: Option<&str>,
+        kind: Option<&'static str>,
         newest_first: bool,
         mut visit: impl FnMut(i64, &str, &str) -> bool,
     ) -> Result<()> {
-        let order = if newest_first { "DESC" } else { "ASC" };
+        let sql = visit_sql(kind, newest_first);
         self.with_read(|conn| {
-            let mut stmt = conn.prepare_cached(&format!(
-                "SELECT seq, kind, payload FROM thread_events
-                 WHERE thread_id = ?1 AND (?2 IS NULL OR kind = ?2) ORDER BY seq {order}"
-            ))?;
-            let mut rows = stmt.query(rusqlite::params![thread_id, kind])?;
+            let mut stmt = conn.prepare_cached(&sql)?;
+            let mut rows = stmt.query([thread_id])?;
             while let Some(row) = rows.next()? {
                 let seq: i64 = row.get(0)?;
                 let kind: String = row.get(1)?;
@@ -310,6 +308,29 @@ impl Store {
             Ok(seq)
         })
     }
+}
+
+/// `kind` as a SQL literal. The kind is written into the statement rather than bound because
+/// SQLite only uses a partial index (`thread_events_messages`, migration 019) when the query
+/// names the index's condition literally; bound, it walks every row of the thread. Only the
+/// transcript's own kind constants come here, and they are checked to be plain words.
+fn kind_literal(kind: &'static str) -> String {
+    assert!(
+        !kind.is_empty() && kind.bytes().all(|b| b.is_ascii_lowercase() || b == b'_'),
+        "not a transcript kind: {kind}"
+    );
+    format!("'{kind}'")
+}
+
+fn visit_sql(kind: Option<&'static str>, newest_first: bool) -> String {
+    let order = if newest_first { "DESC" } else { "ASC" };
+    let only = kind
+        .map(|kind| format!(" AND kind = {}", kind_literal(kind)))
+        .unwrap_or_default();
+    format!(
+        "SELECT seq, kind, payload FROM thread_events
+         WHERE thread_id = ?1{only} ORDER BY seq {order}"
+    )
 }
 
 fn row_to_event(row: &rusqlite::Row<'_>) -> rusqlite::Result<ThreadEventRow> {
@@ -363,6 +384,97 @@ mod tests {
 
         let empty = store.thread_event_page("gone", None, None, None).unwrap();
         assert!(empty.events.is_empty() && !empty.has_older);
+    }
+
+    /// `CORMUX_BENCH_DB=/path/to/a/copy.db cargo test --release --lib append_timing -- --ignored
+    /// --nocapture`: what saving a streamed chunk costs, on a copy of a real database (it is
+    /// written to) or, without the variable, a fresh one.
+    #[test]
+    #[ignore = "benchmark; prints timings"]
+    fn append_timing() {
+        use std::time::Instant;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bench.db");
+        if let Ok(source) = std::env::var("CORMUX_BENCH_DB") {
+            std::fs::copy(source, &path).unwrap();
+        }
+        let store = Store::open(&path, &[]).unwrap();
+        let thread: String = store
+            .with_read(|conn| {
+                Ok(conn
+                    .query_row(
+                        "SELECT thread_id FROM thread_events GROUP BY thread_id
+                         ORDER BY COUNT(*) DESC LIMIT 1",
+                        [],
+                        |row| row.get(0),
+                    )
+                    .ok())
+            })
+            .unwrap()
+            .unwrap_or_else(|| {
+                store.seed_workspace("w1", WorkspaceLifecycle::Idle);
+                store.seed_thread("t1", "w1", ThreadStatus::Idle);
+                "t1".into()
+            });
+        let chunk = r#"{"type":"messageChunk","role":"agent","text":"a streamed token"}"#;
+        let wal = || std::fs::metadata(path.with_extension("db-wal")).map_or(0, |m| m.len());
+        const N: u32 = 5_000;
+        let before = wal();
+        let start = Instant::now();
+        for _ in 0..N {
+            store.append_event(&thread, "message", chunk).unwrap();
+        }
+        let took = start.elapsed();
+        eprintln!(
+            "{N} chunk appends: {:?} ({:.1} us each), WAL grew {} KB",
+            took,
+            took.as_secs_f64() * 1e6 / f64::from(N),
+            (wal() - before) / 1024
+        );
+        let checkpoint: (i64, i64, i64) = store
+            .with_conn(|conn| {
+                Ok(conn.query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |row| {
+                    Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+                })?)
+            })
+            .unwrap();
+        eprintln!("checkpoint (busy, wal pages, checkpointed): {checkpoint:?}");
+    }
+
+    fn plan(store: &Store, sql: &str) -> String {
+        store
+            .with_read(|conn| {
+                let mut stmt = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))?;
+                let rows = stmt.query_map(["t1"], |row| row.get::<_, String>(3))?;
+                Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?.join("\n"))
+            })
+            .unwrap()
+    }
+
+    /// Bug: the kind was bound as a parameter, which SQLite can't match against the partial
+    /// index's `WHERE kind = 'message'`, so reading a thread's messages walked all its rows.
+    #[test]
+    fn reading_a_threads_messages_uses_the_message_index() {
+        let store = Store::in_memory().unwrap();
+        for newest_first in [true, false] {
+            let sql = super::visit_sql(Some(super::MESSAGE), newest_first);
+            let plan = plan(&store, &sql);
+            assert!(plan.contains("thread_events_messages"), "{plan}");
+        }
+        let plan = plan(
+            &store,
+            &format!(
+                "SELECT COALESCE(MAX(seq), 0) FROM thread_events WHERE thread_id = ?1 AND kind = {}",
+                super::kind_literal(super::MESSAGE)
+            ),
+        );
+        assert!(plan.contains("thread_events_messages"), "{plan}");
+    }
+
+    #[test]
+    #[should_panic(expected = "not a transcript kind")]
+    fn a_kind_that_isnt_a_plain_word_is_refused() {
+        super::kind_literal("x' OR '1'='1");
     }
 
     #[test]
