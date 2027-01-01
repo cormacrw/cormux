@@ -57,6 +57,7 @@ function createInvoke(runtime: HarnessRuntime) {
     runtime.scenario.failing ?? {}
 
   return async (cmd: string, args: InvokeArgs = {}) => {
+    runtime.controls.calls[cmd] = (runtime.controls.calls[cmd] ?? 0) + 1
     const failure = failing[cmd]
     // A rejection that isn't an `Error`, as Tauri delivers a command's `Err`.
     if (failure !== undefined) throw { kind: 'Workspace', message: failure }

@@ -77,6 +77,7 @@ export function createRuntime(scenario: HarnessScenario) {
     openedEditor: null,
     resumed: null,
     stackRemoteUp: false,
+    calls: {},
     setStatus(name, status) {
       for (const record of db.snapshot.workspaces) {
         if (record.name === name) record.status = status

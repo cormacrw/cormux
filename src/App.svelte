@@ -138,8 +138,10 @@
     )
   })
 
+  // Derived, so a workspace changing elsewhere doesn't resend the same title over IPC.
+  const title = $derived(windowTitle(nav.route, routeLookups, appName))
+
   $effect(() => {
-    const title = windowTitle(nav.route, routeLookups, appName)
     void getCurrentWindow()
       .setTitle(title)
       .catch(() => {
