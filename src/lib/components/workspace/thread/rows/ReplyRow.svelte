@@ -23,9 +23,9 @@
           entries={ctx.entries}
           key={item.id}
           {live}
-          workdir={ctx.workspace?.workdir}
+          workdir={ctx.workspace.workdir}
           findPr={ctx.findPr}
-          revealFile={ctx.workspace?.revealFile}
+          revealFile={ctx.workspace.revealFile}
         />
       </div>
     {/if}
@@ -33,8 +33,8 @@
       {#if segment.kind === 'tagBlock'}
         <ReplyBlock
           block={segment.block}
-          workdir={ctx.workspace?.workdir}
-          revealFile={ctx.workspace?.revealFile}
+          workdir={ctx.workspace.workdir}
+          revealFile={ctx.workspace.revealFile}
         />
       {/if}
     {/each}

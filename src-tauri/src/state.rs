@@ -3,7 +3,6 @@ use std::sync::Arc;
 
 use crate::app::WorkspaceAppService;
 use crate::bus::Bus;
-use crate::clickup::ClickupClient;
 use crate::engines::{Engines, InstalledEngines};
 use crate::error::Result;
 use crate::feedback::{Notifier, UserOutput};
@@ -25,7 +24,6 @@ use crate::{
 pub const RUST_MIGRATIONS: &[crate::store::migrate::RustMigration] = &[
     crate::transcript::MIGRATION,
     crate::harness_config::MIGRATION,
-    crate::settings::MIGRATION,
     crate::transcript::PERMISSION_CARDS,
     crate::transcript::THREAD_REPORTS,
 ];
@@ -61,7 +59,6 @@ pub struct Core {
     pub setup: crate::provisioning::SetupRuns,
     pub process: ProcessSupervisor,
     pub apps: WorkspaceAppService,
-    pub clickup: ClickupClient,
     pub llm: LlmClient,
     pub store: Store,
     pub metrics: Metrics,
@@ -170,7 +167,6 @@ impl AppState {
             setup: Default::default(),
             process,
             apps,
-            clickup: ClickupClient::new(),
             llm: LlmClient::new(shell_env),
             store,
             metrics: Metrics::new(),

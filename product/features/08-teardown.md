@@ -21,8 +21,8 @@ Parallel work creates clutter: worktrees on disk, stale branches, idle agents ho
 
 ### Confirmation dialog
 - **Title:** `Teardown & delete worktree?`
-- **Description:** `Stops <engine name>[ and the running app], then deletes ~/.harness/worktrees/<branch with slashes replaced by dashes>. Homebase is not affected.`
-  - Example: `Stops Claude Code and the running app, then deletes ~/.harness/worktrees/feat-auth. Homebase is not affected.`
+- **Description:** `Stops <engine name>[ and the running app], then deletes ~/.harness/worktrees/<branch with slashes replaced by dashes>. `
+  - Example: `Stops Claude Code and the running app, then deletes ~/.harness/worktrees/feat-auth. `
   - "and the running app" only appears if the workspace's app is starting or running.
 - **Checkbox:** `Also delete branch feat/auth`, **checked by default**.
 - **Danger note** (only if the workspace has changed files): alert icon and `<N unmerged file changes> will be discarded. This can’t be undone.`
@@ -37,14 +37,12 @@ Parallel work creates clutter: worktrees on disk, stale branches, idle agents ho
    - If **Also delete branch** is checked, the branch is removed from the repo's branch list, so it no longer appears in the base branch typeahead or the branch picker.
    - Any app timers for the workspace are cleared (stopping streaming output).
    - The workspace is removed from the list.
-   - If Homebase is showing, the card fades out over about 150ms first.
-   - If the torn-down workspace was open, the app navigates to Homebase; otherwise the current view re-renders.
+   - If the torn-down workspace was open, the app navigates to the New thread page; otherwise the current view re-renders.
 3. On **Cancel**, `Esc`, × or backdrop click: nothing happens.
 
 ### Side effects elsewhere
-- Its card, sidebar row and agent rows disappear.
+- Its sidebar row disappears.
 - Its port is freed for other workspaces' apps.
-- If it was a review workspace, the PR's button on Homebase returns to **Review in workspace**.
 - Removing its repo in Settings becomes possible if it was the last workspace on that repo.
 
 ## Delete once merged
@@ -97,4 +95,4 @@ A real build must, in order:
 - No undo, and no archive option (keep the transcript and summary after the worktree is gone).
 - The thread transcripts are lost on teardown. Decide whether to keep them.
 - **Teardown after merge** exists in Settings but no merge flow triggers it any more (see [21](21-settings.md)). Per thread, **Delete once merged** does this instead (see below).
-- Teardown is only available from inside the workspace. Consider adding it to Homebase cards or the palette.
+- Teardown is only available from inside the workspace. Consider adding it to the palette.

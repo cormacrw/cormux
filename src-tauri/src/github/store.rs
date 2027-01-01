@@ -77,6 +77,7 @@ impl Store {
             .map(|row| row.payload))
     }
 
+    #[cfg(test)]
     pub fn upsert_pr(&self, pr: &PullRequestPayload) -> Result<()> {
         let row = PrRow::from(pr);
         let payload = encode(&row.payload)?;

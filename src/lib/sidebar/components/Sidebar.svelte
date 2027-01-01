@@ -11,7 +11,6 @@
   import * as Tooltip from '$lib/components/ui/tooltip'
   import { memory } from '$lib/state'
   import { nav } from '$lib/core/nav.svelte'
-  import { clickup } from '$lib/clickup/store.svelte'
   import { palette } from '$lib/command-palette/store.svelte'
   import { shortcutLabel } from '$lib/keyboard/shortcuts'
   import { cubicOut } from 'svelte/easing'
@@ -20,7 +19,6 @@
   import ChevronRight from '@lucide/svelte/icons/chevron-right'
   import ChartColumn from '@lucide/svelte/icons/chart-column'
   import Cpu from '@lucide/svelte/icons/cpu'
-  import Kanban from '@lucide/svelte/icons/square-kanban'
   import Sparkle from '@lucide/svelte/icons/sparkle'
   import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal'
   import MessageSquarePlus from '@lucide/svelte/icons/message-square-plus'
@@ -182,24 +180,6 @@
         aria-hidden="true">{shortcutLabel('newThread')}</kbd
       >
     </Button>
-
-    {#if clickup.configured}
-      <Button
-        variant="ghost"
-        class="h-[30px] w-full justify-start gap-2 px-2 text-sm font-normal text-muted-foreground hover:text-foreground aria-[current=page]:bg-sidebar-accent aria-[current=page]:text-sidebar-foreground"
-        aria-current={nav.view === 'sprint' ? 'page' : undefined}
-        onclick={() => navigate({ view: 'sprint' })}
-      >
-        <Kanban class="size-4 shrink-0 opacity-80" aria-hidden="true" />
-        <span class="flex-1 text-left">Sprint</span>
-        {#if clickup.progress.openTasks > 0}
-          <span
-            class="font-mono text-[10px] text-muted-foreground/80"
-            title="Open tasks">{clickup.progress.openTasks}</span
-          >
-        {/if}
-      </Button>
-    {/if}
 
     <Button
       variant="ghost"

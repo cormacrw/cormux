@@ -16,8 +16,6 @@ export const ROUTE_VIEWS: Record<
   workspace: { component: WorkspaceView },
   settings: { load: () => import('../../settings-page/SettingsView.svelte') },
   repo: { load: () => import('../repo/RepoView.svelte') },
-  scratch: { load: () => import('../scratch/ScratchView.svelte') },
-  sprint: { load: () => import('../../clickup/components/SprintView.svelte') },
   usage: { load: () => import('../../usage/dashboard/UsageView.svelte') },
 }
 

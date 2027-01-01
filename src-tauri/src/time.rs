@@ -16,12 +16,6 @@ pub fn unix_ms() -> i64 {
         .unwrap_or(0)
 }
 
-/// Now as `YYYY-MM-DDTHH:MM:SSZ`, the form GitHub's `updatedAt` takes.
-pub fn iso_now() -> String {
-    let (date, time) = utc(unix_secs());
-    format!("{date}T{time}Z")
-}
-
 /// A Unix-milliseconds time as `YYYY-MM-DDTHH:MM:SS.mmmZ`.
 pub fn iso_at_ms(unix_ms: i64) -> String {
     let ms = unix_ms.max(0);

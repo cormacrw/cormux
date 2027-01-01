@@ -36,18 +36,12 @@
       shellDialogs.open('submitReview', { workspaceId: workspace.id })
       return
     }
-    if (branchPr && prUrl) {
-      void openExternal(prUrl)
-      return
-    }
-    if (workspace.createPrBlock == null) {
-      shellDialogs.open('createPr', { workspaceId: workspace.id })
-    }
+    if (prUrl) void openExternal(prUrl)
   }
 </script>
 
 <!-- A Lead workspace has no button here: its PR shows in the sidebar row and in Stack, and ⌘P
-     still opens it, or starts one. -->
+     still opens it. -->
 <svelte:window onkeydown={onKeydown} />
 
 {#if workspace.kind === 'review'}

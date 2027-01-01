@@ -36,7 +36,7 @@ const snapshotNow = () =>
 
 describe('settings.update', () => {
   it('is not rolled back by a snapshot fetched before the save', async () => {
-    core.settings = { ...defaultSettings(), clickupFolderId: '' }
+    core.settings = { ...defaultSettings(), editorApp: '' }
     const stale = deferred<Snapshot>()
     const staleSnapshot = snapshotNow()
     core.fetches.push(
@@ -45,12 +45,12 @@ describe('settings.update', () => {
     )
 
     const inFlight = refreshSnapshot()
-    const saved = settings.update({ clickupFolderId: 'sprints' })
+    const saved = settings.update({ editorApp: 'Cursor' })
     await Promise.resolve()
     stale.resolve(staleSnapshot)
 
     expect(await saved).toBeNull()
     await inFlight
-    expect(settings.values.clickupFolderId).toBe('sprints')
+    expect(settings.values.editorApp).toBe('Cursor')
   })
 })

@@ -32,7 +32,7 @@ Success means the user can keep several workspaces moving at once and always kno
 
 - **Engine-agnostic:** every thread picks an engine. Cormux drives the CLIs the user already has installed and signed in to, so it never handles their model accounts. **For now:** Claude Code, OpenAI's Codex and Google's Antigravity. A new thread runs on the default engine from Settings unless another is picked for it. Cursor CLI was dropped.
 - **Isolation by default:** one worktree and branch per workspace, so parallel agents never share a checkout.
-- **The whole lifecycle in one place:** worktree setup, running the app, diffs, PR creation, PR review and teardown, not just the chat.
+- **Ask the agent:** anything you want done, you ask an agent for. Cormux sets up the worktree, shows what the agent did (diffs, app output, pull requests) and cleans up after, rather than offering its own workflow for each step.
 - **Local and light:** a small native app (about 10 MB) that runs everything on the user's machine with their own git and credentials.
 
 ## Operating Context
@@ -42,7 +42,7 @@ Success means the user can keep several workspaces moving at once and always kno
 - The **first page is an empty thread**. There is no creation dialog: typing the first message there, with a repo picked in the prompt bar, spawns the worktree off the repo's default branch and opens the thread. If the prompt names another branch or earlier work, the agent starts from that instead.
 - Repo pages and PR reviews open from the command palette.
 - Inside a thread, the **agent conversation is the main surface**. Git, Output and Findings are buttons in the header that slide out over it. The file tree and editor are deliberately secondary for now.
-- Threads from before this model (a workspace's older threads, and old scratches) stay readable but can't be continued.
+- Threads from before this model (a workspace's older threads) stay readable but can't be continued.
 - Agents ask for **approvals** before risky tool calls. Read-only tools can be auto-approved.
 - **Review workspaces** check out a PR branch. The thread produces **findings** grouped as Blocking, Suggestions and Nits, and the user picks which ones to send back to it to fix.
 - The user works in a local git environment with GitHub as the remote.
@@ -74,7 +74,7 @@ Shown in the prototype, all simulated there, and all supported by the stack:
 - Per-repo config: worktree setup commands (one per line, run in order before the agent starts) and a run command.
 - Run, restart and stop the app from the workspace header, with output in an Output tab. Each workspace's app gets its own port.
 - Switch a workspace's branch, which is locked while any agent is running. Pull and rebase onto the base branch.
-- Create PR, with the "why is this change necessary" text drafted by a small model call.
+- Pull requests are opened by asking the agent; Cormux shows the branch's PR once it exists.
 - Review a PR in its own workspace, pick findings to fix, and submit the review.
 - Teardown, optionally deleting the branch (on by default, unless it holds commits nothing else has). It only asks first when the worktree has uncommitted changes.
 - A command palette, and Settings for Agents, Repos, General and Skills.
@@ -92,7 +92,7 @@ Constraints:
 - Nothing leaves the machine except the engines' own model traffic, GitHub API calls, and any small model calls the user enables.
 - **Pause is interrupt and hold.** An agent can't be frozen mid-request; Pause cancels the current turn and holds the thread until Resume. The composer spec should be updated to match.
 
-Terminology: **workspace**, **thread**, **engine**, **repo**, **Homebase**, **findings**, **teardown**. Workspaces are named in plain language ("Auth session timeout"); the branch (`feat/auth`) is shown separately and never stands in for the name.
+Terminology: **workspace**, **thread**, **engine**, **repo**, **findings**, **teardown**. Workspaces are named in plain language ("Auth session timeout"); the branch (`feat/auth`) is shown separately and never stands in for the name.
 
 ## Decisions (MVP)
 
@@ -105,10 +105,10 @@ Recorded from the shipped build (epic COR-31). Technical detail in [`ARCHITECTUR
 | COR-209 | **Small model:** One-shot calls through the installed Claude CLI (`haiku`) using the user's existing Claude sign-in. Optional Anthropic API key in Keychain if set. No separate API key required for MVP. |
 | COR-210 | **Quit:** On exit, the process supervisor runs `stop_all` (app and setup PTYs). Agent engines get a **5s graceful shutdown** on workspace teardown; nothing is left running in the background after Cormux quits. |
 | COR-211 | **Transcripts after teardown:** Archive workspace and thread history in SQLite (`archived_at`); worktree and branch still removed on teardown. |
-| COR-212 | **Changes Approve / Reject:** Approve **stages** the file; Reject **discards** worktree edits for that path (restore tracked, remove untracked). **Undo** clears the UI review mark only. Create PR does not require per-file approvals. |
+| COR-212 | **Changes Approve / Reject:** Approve **stages** the file; Reject **discards** worktree edits for that path (restore tracked, remove untracked). **Undo** clears the UI review mark only. |
 | COR-213 | **Permissions:** Auto-approve read-only tools when enabled; edits, deletes and shell execution always need the user. Per-repo command allowlists are deferred (hook only). |
 | COR-214 | **Skills:** Settings placeholder only for MVP; no skill storage or engine attachment yet. |
-| COR-215 | **Merge, file tree, editor:** No in-app file tree or editor. Pull/merge conflicts offer abort; open files in the OS editor. Shipping is via Create PR, not an in-app merge action. |
+| COR-215 | **Merge, file tree, editor:** No in-app file tree or editor. Pull/merge conflicts offer abort; open files in the OS editor. Shipping is a pull request the agent opens, not an in-app merge action. |
 | COR-216 | **Visual:** shadcn-svelte **nova**, Geist and Geist Mono, dark developer UI aligned with the prototype, not pixel-perfect. Logo still open. |
 | COR-217 | **Threads and worktrees:** Join-thread adds another agent on the **same** worktree as the Lead, not sub-worktrees; coordination is conversational. |
 | COR-218 | **Pricing / distribution:** UNLICENSED local app for MVP; no billing or accounts. Commercial packaging and distribution later. |

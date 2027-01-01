@@ -2,29 +2,18 @@ import type { Route } from '$lib/core/route'
 
 /** Somewhere Ctrl+Tab can take you: a workspace or one of the main pages. */
 export type Place =
-  | { kind: 'workspace'; id: string }
-  | { kind: 'newThread' }
-  | { kind: 'sprint' }
-  | { kind: 'usage' }
+  { kind: 'workspace'; id: string } | { kind: 'newThread' } | { kind: 'usage' }
 
-/** The route as a place the switcher knows, or null (Settings, a scratch, a repo). */
+/** The route as a place the switcher knows, or null (Settings, a repo). */
 export function placeOf(route: Route): Place | null {
   if (route.view === 'workspace')
     return { kind: 'workspace', id: route.workspaceId }
-  if (
-    route.view === 'newThread' ||
-    route.view === 'sprint' ||
-    route.view === 'usage'
-  )
+  if (route.view === 'newThread' || route.view === 'usage')
     return { kind: route.view }
   return null
 }
 
-const MAIN_PAGES: Place[] = [
-  { kind: 'newThread' },
-  { kind: 'sprint' },
-  { kind: 'usage' },
-]
+const MAIN_PAGES: Place[] = [{ kind: 'newThread' }, { kind: 'usage' }]
 
 const HISTORY_LIMIT = 40
 
@@ -42,17 +31,14 @@ export function visit(history: Place[], place: Place): Place[] {
 
 /**
  * What the switcher lists: places visited, most recent first, then the rest (workspaces in
- * sidebar order, then pages) so everything is reachable. Deleted workspaces and a Sprint page
- * that isn't set up are left out.
+ * sidebar order, then pages) so everything is reachable. Deleted workspaces are left out.
  */
 export function switcherPlaces(
   history: Place[],
-  input: { workspaceIds: string[]; sprintAvailable: boolean },
+  input: { workspaceIds: string[] },
 ): Place[] {
   const available = (place: Place) =>
-    place.kind === 'workspace'
-      ? input.workspaceIds.includes(place.id)
-      : place.kind !== 'sprint' || input.sprintAvailable
+    place.kind !== 'workspace' || input.workspaceIds.includes(place.id)
   const all: Place[] = [
     ...input.workspaceIds.map((id) => ({ kind: 'workspace' as const, id })),
     ...MAIN_PAGES,

@@ -29,7 +29,6 @@ Every spec follows the same outline:
 | Workspace | One git worktree on its own branch, created from a repo, holding one or more threads. Named in plain language ("Auth session timeout"). |
 | Thread | One agent conversation inside a workspace. The first thread is the **Lead** (or **Reviewer** / **Planner**). |
 | Engine | The agent CLI a thread runs on: Claude Code, Codex or Antigravity. |
-| Homebase | The overview screen: workspace cards and open pull requests. |
 | Approval | A request from an agent to perform a risky action, which the user approves or denies. |
 | Findings | The output of a review: issues grouped as Blocking, Suggestions and Nits. |
 | Teardown | Removing a workspace's worktree, optionally deleting its branch. |
@@ -41,10 +40,6 @@ Every spec follows the same outline:
 - [02 · Command palette and keyboard shortcuts](02-command-palette-and-shortcuts.md)
 - [03 · Toasts and system feedback](03-toasts-and-feedback.md)
 
-### Homebase
-- [04 · Homebase and workspace cards](04-homebase-workspace-cards.md)
-- [05 · Open pull requests](05-open-pull-requests.md)
-
 ### Workspace lifecycle
 - [06 · New workspace](06-new-workspace.md)
 - [07 · Worktree provisioning](07-worktree-provisioning.md)
@@ -52,19 +47,15 @@ Every spec follows the same outline:
 
 ### Inside a workspace
 - [09 · Workspace header](09-workspace-header.md)
-- [10 · Thread tabs](10-thread-tabs.md)
 - [11 · Agent conversation](11-agent-conversation.md)
 - [12 · Composer](12-composer.md)
 - [13 · Approvals](13-approvals.md)
-- [27 · Plan mode](27-plan-mode.md)
-- [28 · Task draft cards](28-task-draft-cards.md)
 - [29 · Thread references](29-thread-references.md)
 - [30 · Remote runner](30-remote-runner.md)
 - [14 · Changes panel and diff review](14-changes-panel.md)
 - [15 · Run app and Output tab](15-run-app-and-output.md)
 - [16 · Branch switching](16-branch-switching.md)
 - [17 · Pull and rebase](17-pull-and-rebase.md)
-- [18 · Create PR](18-create-pr.md)
 - [25 · Branch stacks](25-branch-stacks.md)
 
 ### Review
@@ -74,9 +65,6 @@ Every spec follows the same outline:
 ### Settings
 - [21 · Settings page](21-settings.md)
 - [22 · Repos and repo config](22-repos.md)
-
-### Integrations
-- [26 · ClickUp sprint](26-clickup-sprint.md)
 
 ## Cross-cutting rules
 

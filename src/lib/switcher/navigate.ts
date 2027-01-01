@@ -1,6 +1,5 @@
 import { openWorkspace } from '$lib/nav/open'
 import { nav, navigate } from '$lib/core/nav.svelte'
-import { clickup } from '$lib/clickup/store.svelte'
 import { shellDialogs } from '$lib/state/shell-dialogs.svelte'
 import { switcher } from '$lib/switcher/store.svelte'
 import { threads } from '$lib/state/threads.svelte'
@@ -33,7 +32,6 @@ export function handleSwitcherKeydown(event: KeyboardEvent): boolean {
     if (shellDialogs.anyOpen()) return true
     switcher.step(event.shiftKey ? -1 : 1, placeOf(nav.route), {
       workspaceIds: sidebarWorkspaces.ordered.map((workspace) => workspace.id),
-      sprintAvailable: clickup.configured,
     })
     return true
   }

@@ -277,81 +277,6 @@ async discardWorkspaceChanges(workspaceId: string, path: string | null) : Promis
     else return { status: "error", error: e  as any };
 }
 },
-/**
- * Checks the key with ClickUp, then saves it to `~/.cormux/credentials.json`.
- */
-async setClickupApiKey(key: string) : Promise<Result<null, Error>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("set_clickup_api_key", { key }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async clearClickupApiKey() : Promise<Result<null, Error>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("clear_clickup_api_key") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async clickupWorkspaces() : Promise<Result<ClickupOption[], Error>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("clickup_workspaces") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async clickupSpaces(workspaceId: string) : Promise<Result<ClickupOption[], Error>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("clickup_spaces", { workspaceId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async clickupFolders(spaceId: string) : Promise<Result<ClickupOption[], Error>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("clickup_folders", { spaceId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async clickupBoard() : Promise<Result<ClickupBoard, Error>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("clickup_board") };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async clickupTask(taskId: string) : Promise<Result<ClickupTaskDetail, Error>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("clickup_task", { taskId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async setClickupTaskStatus(taskId: string, status: string) : Promise<Result<null, Error>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("set_clickup_task_status", { taskId, status }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async setClickupTaskPoints(taskId: string, points: number) : Promise<Result<null, Error>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("set_clickup_task_points", { taskId, points }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
 async listRepoBranches(repoId: string) : Promise<Result<RepoBranchesResult, Error>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("list_repo_branches", { repoId }) };
@@ -468,28 +393,6 @@ async switchWorkspaceBranch(input: SwitchWorkspaceBranchInput) : Promise<Result<
 async pullWorkspace(workspaceId: string) : Promise<Result<null, Error>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("pull_workspace", { workspaceId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
- * The PR prompt Settings shows until the user writes their own.
- */
-async defaultPrPrompt() : Promise<string> {
-    return await TAURI_INVOKE("default_pr_prompt");
-},
-async draftPrWhy(workspaceId: string) : Promise<Result<DraftPrWhyResult, Error>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("draft_pr_why", { workspaceId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async createWorkspacePullRequest(input: CreateWorkspacePullRequestInput) : Promise<Result<CreateWorkspacePullRequestResult, Error>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("create_workspace_pull_request", { input }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -757,17 +660,6 @@ async htmlPreviewUrl(html: string) : Promise<string> {
     return await TAURI_INVOKE("html_preview_url", { html });
 },
 /**
- * Discards the scratch's conversation. The repo is not changed.
- */
-async endScratch(scratchId: string) : Promise<Result<null, Error>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("end_scratch", { scratchId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-/**
  * A fresh pairing code for a phone to scan, replacing any shown before.
  */
 async remoteBeginPairing() : Promise<Result<RemotePairing, Error>> {
@@ -844,7 +736,7 @@ toastRaised: "toast-raised"
 
 export const ATTACHED_LINE_PREFIX = "Attached: " as const;
 export const CONVERSATION_STEP_KINDS = ["sessionStarted","sessionResumed"] as const;
-export const DEFAULT_SETTINGS = {"bangs":[],"clickupFolderId":"","clickupHiddenStatuses":[],"clickupSpaceId":"","clickupWorkspaceId":"","defaultEngine":"claude","defaultRepo":"","editorApp":"","notifyApprovals":true,"notifyReviewFinished":true,"prPrompt":"","reduceMotion":false,"remoteBatteryFloor":30,"remoteEnabled":false,"remoteKeepAwake":true,"remotePort":47600,"runEverything":false,"sendAndNext":"newestUnread","terminalApp":"","worktreeRoot":"~/.harness/worktrees"} as const;
+export const DEFAULT_SETTINGS = {"defaultEngine":"claude","defaultRepo":"","editorApp":"","notifyApprovals":true,"notifyReviewFinished":true,"reduceMotion":false,"remoteBatteryFloor":30,"remoteEnabled":false,"remoteKeepAwake":true,"remotePort":47600,"runEverything":false,"sendAndNext":"newestUnread","terminalApp":"","worktreeRoot":"~/.harness/worktrees"} as const;
 export const ENGINE_EFFORTS = [{"id":"low","label":"Low"},{"id":"medium","label":"Medium"},{"id":"high","label":"High"},{"id":"xhigh","label":"Extra high"},{"id":"max","label":"Max"}] as const;
 export const ENGINE_MODELS = [{"id":"claude-fable-5-2","label":"Fable 5.2"},{"id":"claude-opus-5-6","label":"Opus 5.6"},{"id":"claude-opus-5-5","label":"Opus 5.5"},{"id":"claude-sonnet-5-5","label":"Sonnet 5.5"},{"id":"claude-haiku-5-5","label":"Haiku 5.5"}] as const;
 export const FINDINGS_BLOCK_TAG = "cormux-findings" as const;
@@ -891,14 +783,6 @@ export type ApprovalRow = { id: string; threadId: string; status: ApprovalStatus
 payload: ApprovalPayload | null }
 export type ApprovalStatus = "pending" | "approved" | "denied"
 /**
- * A short name like `!test` that stands for a saved prompt.
- */
-export type Bang = { id: string; 
-/**
- * Without the `!`: lowercase letters, digits, `-` and `_`.
- */
-name: string; prompt: string }
-/**
  * How a workspace came to be on another branch.
  */
 export type BranchChange = { kind: "checkedOut"; previous: string } | { kind: "created"; previous: string } | 
@@ -939,28 +823,6 @@ export type Change = {
  * `origin` moved, so the repo rows' behind and ahead counts are stale.
  */
 repoGit: boolean }
-/**
- * Everything the sprint board renders: the current sprint, its lanes and its tasks.
- */
-export type ClickupBoard = { sprint: ClickupSprint; statuses: ClickupStatus[]; tasks: ClickupTask[]; 
-/**
- * The API key's owner, so the board's "mine" filter can pick out their tasks.
- */
-userId: number }
-/**
- * A workspace, space or folder offered by the Settings pickers.
- */
-export type ClickupOption = { id: string; name: string }
-export type ClickupSprint = { id: string; name: string; startMs: number | null; dueMs: number | null }
-export type ClickupStatus = { name: string; color: string | null; 
-/**
- * `open`, `custom`, `done` or `closed`. `custom` statuses are the ones between to do and done.
- */
-kind: string; order: number }
-export type ClickupTag = { name: string; fg: string | null; bg: string | null }
-export type ClickupTask = { id: string; customId: string | null; name: string; status: string; statusColor: string | null; points: number | null; assignees: ClickupUser[]; priority: string | null; priorityColor: string | null; parent: string | null; url: string }
-export type ClickupTaskDetail = { task: ClickupTask; description: string; tags: ClickupTag[]; creator: ClickupUser | null; listName: string | null; dueMs: number | null; createdMs: number | null; updatedMs: number | null }
-export type ClickupUser = { id: number; username: string; initials: string; color: string | null }
 export type ControlWorkspaceAppInput = { workspaceId: string; action: WorkspaceAppControlAction }
 /**
  * A conversation the thread can go back to.
@@ -998,8 +860,6 @@ engine?: EngineKind | null;
  * Images and files sent with the goal, as the first message's attachments.
  */
 attachments?: PromptAttachment[] }
-export type CreateWorkspacePullRequestInput = { workspaceId: string; body: string; title: string | null }
-export type CreateWorkspacePullRequestResult = { workspaceId: string; number: number; htmlUrl: string; title: string }
 export type CreateWorkspaceResult = { workspaceId: string }
 /**
  * A paired phone, as Settings lists it.
@@ -1036,15 +896,6 @@ export type DiffUpdate = { workspaceId: string; diff: WorktreeDiff | null }
  * Findings to dismiss, or (with `dismissed: false`) to restore.
  */
 export type DismissWorkspaceFindingsInput = { workspaceId: string; findingIds: string[]; dismissed: boolean }
-export type DraftPrWhyResult = { workspaceId: string; text: string; fromLlm: boolean; 
-/**
- * The branch the PR will target: the base, or the branch below in a stack.
- */
-base: string; 
-/**
- * What the PR will show, against `base`.
- */
-files: number; added: number; deleted: number }
 export type EditVerb = "Edited" | "Created" | "Deleted"
 /**
  * The engine a thread runs on, named on threads and in settings by its wire word.
@@ -1064,7 +915,7 @@ export type Error =
 /**
  * The request itself was wrong: a missing value, an unknown id, a finding in the wrong state.
  */
-{ kind: "Invalid"; message: string } | { kind: "Io"; message: string } | { kind: "ShellEnv"; message: string } | { kind: "Git"; message: string } | { kind: "GitConflict"; message: { paths: string[] } } | { kind: "Workspace"; message: string } | { kind: "Engine"; message: string } | { kind: "Approval"; message: string } | { kind: "Mcp"; message: string } | { kind: "Process"; message: string } | { kind: "Github"; message: string } | { kind: "Clickup"; message: string } | { kind: "Llm"; message: string } | { kind: "Store"; message: string } | { kind: "Metrics"; message: string }
+{ kind: "Invalid"; message: string } | { kind: "Io"; message: string } | { kind: "ShellEnv"; message: string } | { kind: "Git"; message: string } | { kind: "GitConflict"; message: { paths: string[] } } | { kind: "Workspace"; message: string } | { kind: "Engine"; message: string } | { kind: "Approval"; message: string } | { kind: "Mcp"; message: string } | { kind: "Process"; message: string } | { kind: "Github"; message: string } | { kind: "Llm"; message: string } | { kind: "Store"; message: string } | { kind: "Metrics"; message: string }
 /**
  * What happened to a file, as git reports it.
  */
@@ -1194,9 +1045,6 @@ export type NotificationRaised = { payload: NotificationPayload }
 export type PersistedSnapshot = { reviews: ReviewRow[]; repos: RepoRecord[]; workspaces: WorkspaceRow[]; threads: ThreadRow[]; 
 /**
  * Newest first.
- */
-scratches: ScratchRow[]; 
-/**
  * When each thread last moved; threads that never have are left out.
  */
 threadActivity: ThreadActivityRow[]; approvals: ApprovalRow[]; findings: FindingRow[]; 
@@ -1371,14 +1219,6 @@ export type SavedEvent = { seq: number;
  */
 atMs: number; conversation: string; event: TranscriptEvent }
 /**
- * A titled one-off conversation against a repo checkout. Its thread's owner id is the scratch id.
- */
-export type ScratchRow = { id: string; repoId: string; title: string; threadId: string; engine: string; status: ThreadStatus; 
-/**
- * Unix milliseconds.
- */
-createdAtMs: number }
-/**
  * The thread ⌘↵ moves on to after sending. Snoozed threads are never picked.
  */
 export type SendAndNext = 
@@ -1435,22 +1275,6 @@ terminalApp: string;
  */
 editorApp: string; 
 /**
- * Instructions for drafting a PR description; empty means the built-in default.
- */
-prPrompt: string; 
-/**
- * `!name` prompts, for any prompt bar and the command palette.
- */
-bangs: Bang[]; clickupWorkspaceId: string; clickupSpaceId: string; 
-/**
- * The sprint folder the ClickUp board shows.
- */
-clickupFolderId: string; 
-/**
- * Board lanes the user folded away, by status name.
- */
-clickupHiddenStatuses: string[]; 
-/**
  * The runner a phone connects to over Tailscale.
  */
 remoteEnabled: boolean; 
@@ -1492,22 +1316,6 @@ terminalApp?: string | null;
  * The app Open in Editor launches; empty means Zed.
  */
 editorApp?: string | null; 
-/**
- * Instructions for drafting a PR description; empty means the built-in default.
- */
-prPrompt?: string | null; 
-/**
- * `!name` prompts, for any prompt bar and the command palette.
- */
-bangs?: Bang[] | null; clickupWorkspaceId?: string | null; clickupSpaceId?: string | null; 
-/**
- * The sprint folder the ClickUp board shows.
- */
-clickupFolderId?: string | null; 
-/**
- * Board lanes the user folded away, by status name.
- */
-clickupHiddenStatuses?: string[] | null; 
 /**
  * The runner a phone connects to over Tailscale.
  */
@@ -1554,11 +1362,7 @@ workspaces: WorkspaceRecord[]; workspaceGit: WorkspaceGitRuntime[]; memory: Memo
  * True when the last PR sync was signed in to `gh`, or, before one has run, when an earlier
  * sync's time is stored.
  */
-githubAuthConfigured: boolean; 
-/**
- * True when a ClickUp API key is saved. Every ClickUp surface hides without one.
- */
-clickupConfigured: boolean; workspaceApps: WorkspaceAppRuntime[]; 
+githubAuthConfigured: boolean; workspaceApps: WorkspaceAppRuntime[]; 
 /**
  * The runner a phone connects to: whether it is listening, where, and who is paired.
  */
@@ -1595,10 +1399,6 @@ workspaceReviewBlocks: WorkspaceReviewBlock[];
  * Workspaces whose app Run can't start now, and why.
  */
 workspaceRunBlocks: WorkspaceRunBlock[]; 
-/**
- * Workspaces whose branch can't open a pull request now, and why.
- */
-workspaceCreatePrBlocks: WorkspaceCreatePrBlock[]; 
 /**
  * Each live workspace's own thread, for those with one.
  */
@@ -1736,7 +1536,7 @@ status: string; body: string }
  */
 export type ThreadReports = { type: "threadReports"; role: UserRole; text: string; reports: ThreadReport[] }
 /**
- * What a workspace's own thread does there. Threads without one (a scratch's, or helpers from
+ * What a workspace's own thread does there. Threads without one (helpers from
  * older builds) are stored with no role.
  */
 export type ThreadRole = "lead" | "reviewer"
@@ -1750,7 +1550,7 @@ title: string;
  */
 role: ThreadRole | null; engine: string; sessionId: string | null; status: ThreadStatus; usedTokens: number | null; contextSize: number | null; costUsd: number | null; 
 /**
- * Kept to read but can't be continued: a workspace's older thread, or a scratch's.
+ * Kept to read but can't be continued: a workspace's older thread.
  */
 retired: boolean; 
 /**
@@ -1933,10 +1733,6 @@ export type WorkspaceAppStatus = "stopped" | "starting" | "running" | "crashed"
  * A workspace whose branch can't move now, and why, for the snapshot.
  */
 export type WorkspaceBranchLock = { workspaceId: string; reason: string }
-/**
- * A workspace that can't open a pull request now, and why, for the snapshot.
- */
-export type WorkspaceCreatePrBlock = { workspaceId: string; reason: string }
 export type WorkspaceGitRuntime = { workspaceId: string; behind: number; conflict: GitConflictState | null }
 /**
  * What a workspace is for. Stored as `lead` or `review`.

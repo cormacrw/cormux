@@ -36,20 +36,7 @@ impl RestGithubClient {
         }
     }
 
-    pub(super) async fn post(
-        &self,
-        token: &str,
-        url: &str,
-        body: &serde_json::Value,
-    ) -> Result<String> {
-        let (status, text) = self.post_for_status(token, url, body).await?;
-        if !status.is_success() {
-            return Err(Error::Github(format!("({status}): {text}")));
-        }
-        Ok(text)
-    }
-
-    /// Like `post`, leaving an unsuccessful status to the caller.
+    /// An unsuccessful status is left to the caller.
     pub(super) async fn post_for_status(
         &self,
         token: &str,

@@ -21,9 +21,8 @@
     type RouteLookups,
   } from '$lib/core/route'
   import { appName } from '$lib/build-mode'
-  import { repos, scratches, shellDialogs, workspaces } from '$lib/state'
+  import { repos, shellDialogs, workspaces } from '$lib/state'
   import { threadTimeline } from '$lib/thread/timeline-store.svelte'
-  import { clickup } from '$lib/clickup/store.svelte'
   import { settings } from '$lib/settings/store.svelte'
   import { toastCoreError } from '$lib/feedback/wire-feedback'
   import ToastsRegion from '$lib/components/feedback/ToastsRegion.svelte'
@@ -35,7 +34,6 @@
   } from '$lib/components/shell/route-views'
   import { bindFeedbackEvents } from '$lib/feedback/wire-feedback'
   import { installSupervision } from '$lib/feedback/supervision'
-  import { installClickupSync } from '$lib/clickup/sync'
   import { installPrRefresh } from '$lib/changes/pr-refresh'
   import * as Tooltip from '$lib/components/ui/tooltip'
   import type { ShellDialogId } from '$lib/state/shell-dialogs.svelte'
@@ -89,7 +87,6 @@
       keep(await bindNativeMenu())
       keep(await bindFeedbackEvents())
       keep(await installSupervision(win))
-      keep(await installClickupSync(win))
       keep(await installPrRefresh(win))
       keep(await listenForStateChanges())
     })()
@@ -110,15 +107,10 @@
 
   const routeLookups: RouteLookups = {
     workspace: (id) => workspaces.getById(id)?.name,
-    scratch: (id) => scratches.getById(id)?.title,
     repo: (id) => repos.getById(id)?.name,
-    get sprint() {
-      return clickup.configured
-    },
   }
 
-  // A workspace torn down, a scratch ended, a repo removed or ClickUp disconnected takes
-  // its page with it.
+  // A workspace torn down or a repo removed takes its page with it.
   $effect(() => {
     if (!routeIsLive(nav.route, routeLookups))
       untrack(() => navigate(NEW_THREAD))

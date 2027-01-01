@@ -408,17 +408,6 @@ impl LiveDiffEngine {
         self.updates.subscribe()
     }
 
-    /// `HEAD` against `base`, whatever the Changes panel is showing.
-    pub async fn compute_against(
-        &self,
-        workspace_id: &str,
-        path: &Path,
-        base: &str,
-    ) -> Result<WorktreeDiff> {
-        let target = DiffTarget::head_against(base);
-        compute_diff(&self.git, workspace_id, path, Some(&target)).await
-    }
-
     /// The diff of what the workspace shows now, stored for its subscribers.
     pub async fn compute(&self, workspace_id: &str, path: &Path) -> Result<WorktreeDiff> {
         let lock = self

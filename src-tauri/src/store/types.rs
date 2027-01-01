@@ -122,7 +122,7 @@ pub struct ThreadRow {
     pub used_tokens: Option<i64>,
     pub context_size: Option<i64>,
     pub cost_usd: Option<f64>,
-    /// Kept to read but can't be continued: a workspace's older thread, or a scratch's.
+    /// Kept to read but can't be continued: a workspace's older thread.
     pub retired: bool,
     /// The thread this one is a sub-thread of, which it reports to.
     pub parent_thread_id: Option<String>,

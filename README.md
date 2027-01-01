@@ -12,7 +12,7 @@ Every thread is a task for one agent, with its own worktree and branch, so agent
 
 - **A sidebar that shows what needs you.** Threads waiting on you stay at the top and working threads move into their own section. Unread threads are bold, and you can snooze one until later. ⌘↵ sends a message and jumps to the next thread that needs you, and the command palette (⌘K) finds any thread, repo or PR.
 - **Conversations, not terminals.** Agents run through their structured protocols, so tool steps, edits, plans, questions and approval requests show as cards. Images, recordings, Mermaid diagrams and charts in a reply render inline.
-- **Git in the header.** The Git panel shows the branch's diff with comments and per-file discard, and stacked branches if you use [`gh stack`](https://github.com/github/gh-stack). Create PR drafts the description for you, and you can switch branches, pull and rebase from the same place.
+- **Git in the header.** The Git panel shows the branch's diff with comments and per-file discard, and stacked branches if you use [`gh stack`](https://github.com/github/gh-stack). You can switch branches, pull and rebase from the same place.
 - **Run the app.** Each repo can have a run command. Run starts it for the thread's worktree, with the output in the Output panel.
 - **PR review.** Review a pull request in its own worktree. The agent's findings come back grouped as Blocking, Suggestions and Nits, and you pick which ones to send back to fix or to post to GitHub.
 - **Clean up.** Deleting a thread stops everything its agent started and removes its worktree. The branch goes too unless it has an open PR or holds the only copy of its commits, and Cormux asks first when there are uncommitted changes.
@@ -62,20 +62,7 @@ pnpm test:e2e      # Playwright against Vite + mocked IPC (Chromium)
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
-`pnpm test:e2e` is how UI changes get verified without the native window. It stubs Tauri invoke (see `src/lib/dev/browser-harness.ts`, with one handler per command in `src/lib/dev/harness/`; specs pick a starting state with `setScenario` from `e2e/harness.ts`), clicks through the Svelte shell, and writes `e2e/output/*.png`. The harness holds the core's decisions as data (run and review blocks, branch locks and holds, refusals, saved bang names), seeded by the fixtures and set per scenario, and never re-implements the rules behind them: those are the Rust tests'. e2e checks the UI against what the core sends. Overlay traffic lights still need `pnpm tauri dev`.
-
-## Optional skill: task draft cards
-
-When an agent scopes work in a conversation, Cormux can show it as a hierarchy instead of leaving it in the prose: the epic and its scope first, then the tasks under it, then their subtasks. This is opt-in: install the [`cormux-task-cards` skill](skills/cormux-task-cards/SKILL.md), which asks any task-drafting workflow to scope epics before breaking them down, and to also present the result in a structured block that Cormux renders.
-
-```sh
-mkdir -p ~/.claude/skills
-cp -R skills/cormux-task-cards ~/.claude/skills/
-```
-
-(Or symlink it instead of copying, so repo updates flow through: `ln -s "$PWD/skills/cormux-task-cards" ~/.claude/skills/cormux-task-cards`.)
-
-The skill pairs with whatever skill or workflow you already use to draft and create tasks. It only controls presentation, and creating the tasks still happens with the agent in chat. Nothing is installed automatically, and without the skill conversations render exactly as before; a reply that contains no block, or a malformed one, is shown as plain prose.
+`pnpm test:e2e` is how UI changes get verified without the native window. It stubs Tauri invoke (see `src/lib/dev/browser-harness.ts`, with one handler per command in `src/lib/dev/harness/`; specs pick a starting state with `setScenario` from `e2e/harness.ts`), clicks through the Svelte shell, and writes `e2e/output/*.png`. The harness holds the core's decisions as data (run and review blocks, branch locks and holds, refusals), seeded by the fixtures and set per scenario, and never re-implements the rules behind them: those are the Rust tests'. e2e checks the UI against what the core sends. Overlay traffic lights still need `pnpm tauri dev`.
 
 ## Live HTML in the thread
 

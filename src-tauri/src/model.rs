@@ -92,7 +92,7 @@ impl WorkspaceKind {
     }
 }
 
-/// What a workspace's own thread does there. Threads without one (a scratch's, or helpers from
+/// What a workspace's own thread does there. Threads without one (helpers from
 /// older builds) are stored with no role.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]

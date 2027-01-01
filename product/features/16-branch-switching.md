@@ -40,7 +40,7 @@ In order, de-duplicated: the workspace's current branch, then the repo's branche
 | Unlocked | No thread is running (unpaused) or provisioning | Chevron shown, menu opens. |
 | Locked | At least one thread is running and not paused, or provisioning | No chevron, `aria-disabled="true"`, menu doesn't exist, tooltip explains. |
 
-Paused threads don't lock the picker, matching the "Idle" rule on Homebase cards.
+Paused threads don't lock the picker.
 
 ### Item states
 - **Current branch:** checked (`aria-checked="true"`), meta `current`. Choosing it does nothing.
@@ -80,7 +80,6 @@ A real build runs `git switch <branch>` (or `git checkout`) in the worktree and 
 
 ## Known gaps and open questions
 
-- **Create PR doesn't notice a switch.** If a PR was opened from the old branch, the header still says `PR #N opened` after switching.
 - **The Changes panel keeps showing the old branch's diff.**
 - A running app keeps running on the old code until restarted; consider prompting to restart.
 - No way to create a new branch from the picker (only switch to existing ones).

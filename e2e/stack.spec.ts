@@ -121,28 +121,20 @@ test('Stack explains how to install gh-stack and still shows the branch', async 
   await page.screenshot({ path: 'e2e/output/stack-unavailable.png' })
 })
 
-test('Create PR targets the branch below, and ⌘P opens an existing PR', async ({
-  page,
-}) => {
+test('⌘P opens the PR gh-stack says a branch has', async ({ page }) => {
   const panel = await openStack(page)
-  // feat/oauth-login has no PR yet; its PR goes against the branch below it.
+  // feat/oauth-login has no PR yet, so there's nothing to open.
   await page.keyboard.press('ControlOrMeta+p')
-  const dialog = page.getByRole('dialog', { name: 'Create draft pull request' })
-  await expect(dialog.locator('[data-od-id="pr-route"]')).toHaveText(
-    'feat/oauth-login → feat/oauth-api · 3 files +96 −12',
-  )
-  await page.waitForTimeout(300)
-  await page.screenshot({ path: 'e2e/output/stack-create-pr.png' })
-  await page.keyboard.press('Escape')
+  await expect
+    .poll(() => page.evaluate(() => window.__HARNESS__!.opened))
+    .toHaveLength(0)
 
-  // feat/oauth-api already has #101 (from gh-stack), so there's nothing to create.
+  // feat/oauth-api has #101 (from gh-stack).
   await panel.getByRole('button', { name: 'Check out feat/oauth-api' }).click()
   await expect(
     panel.locator('[data-stack-branch="feat/oauth-api"]'),
   ).toContainText('#101')
-  await expect(page.locator('[data-od-id="ws-create-pr"]')).toHaveCount(0)
   await page.keyboard.press('ControlOrMeta+p')
-  await expect(dialog).toHaveCount(0)
   await expect
     .poll(() => page.evaluate(() => window.__HARNESS__!.opened))
     .toHaveLength(1)
@@ -179,8 +171,6 @@ test('⌘P opens a PR opened outside Cormux for the checked-out branch', async (
   })
   await page.goto('/?stack=none')
   await page.getByRole('button', { name: /^OAuth login,/ }).click()
-  // No PR button in the header any more; ⌘P still opens it.
-  await expect(page.locator('[data-od-id="ws-create-pr"]')).toHaveCount(0)
   await page.keyboard.press('ControlOrMeta+p')
   await expect
     .poll(() => page.evaluate(() => window.__HARNESS__!.opened))

@@ -9,9 +9,7 @@
   let { item, ctx }: RowProps<'findings'> = $props()
 
   // The thread's own workspace ran the review.
-  const rows = $derived(
-    ctx.workspace ? findings.forWorkspace(ctx.workspace.id) : [],
-  )
+  const rows = $derived(findings.forWorkspace(ctx.workspace.id))
 </script>
 
 <RowShell id={item.id} {ctx} pop>
@@ -24,16 +22,14 @@
     <span class="truncate text-muted-foreground/80"
       >· {rows.length ? severitySummary(rows) : 'No findings'}</span
     >
-    {#if ctx.workspace}
-      <button
-        type="button"
-        class="inline-flex shrink-0 items-center gap-0.5 font-medium text-foreground/80 underline-offset-2 hover:text-foreground hover:underline"
-        data-od-id="findings-card-open"
-        onclick={ctx.workspace.openFindings}
-      >
-        Open findings
-        <ArrowRight class="size-3" aria-hidden="true" />
-      </button>
-    {/if}
+    <button
+      type="button"
+      class="inline-flex shrink-0 items-center gap-0.5 font-medium text-foreground/80 underline-offset-2 hover:text-foreground hover:underline"
+      data-od-id="findings-card-open"
+      onclick={ctx.workspace.openFindings}
+    >
+      Open findings
+      <ArrowRight class="size-3" aria-hidden="true" />
+    </button>
   </div>
 </RowShell>

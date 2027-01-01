@@ -93,6 +93,7 @@ const MIGRATIONS: &[Migration] = migrations![
     "031_no_dismissed_approvals",
     "032_closed_threads_retired",
     "033_workspace_setup_message",
+    "034_bangs_in_shape",
     "035_findings_batch_message",
     "036_review_has_findings",
     "038_thread_started_by",

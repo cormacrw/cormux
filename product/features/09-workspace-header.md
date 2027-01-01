@@ -2,7 +2,7 @@
 
 ## Summary
 
-The workspace header is a single, clean bar across the top of a workspace. On the left: the workspace name and its branch. On the right: the workspace's actions, in a fixed order: app run controls, a ⋯ menu for less frequent actions, and, in review workspaces, one primary action (**Submit review**). Build workspaces have no PR button at all, neither Create PR nor a link to an open PR; `⌘P` opens the Create PR dialog, or the branch's PR once there is one, which also shows in the sidebar row and in Stack.
+The workspace header is a single, clean bar across the top of a workspace. On the left: the workspace name and its branch. On the right: the workspace's actions, in a fixed order: app run controls, a ⋯ menu for less frequent actions, and, in review workspaces, one primary action (**Submit review**). Build workspaces have no PR button; once the branch has a PR, `⌘P` opens it, and it also shows in the sidebar row and in Stack.
 
 ## Why it exists
 
@@ -32,11 +32,10 @@ The header was deliberately stripped back. It previously held a back button, a s
    | --- | --- | --- | --- |
    | `Pull <N commits> from <base>` / `Up to date with <base>` | download | Branch is behind | See [17](17-pull-and-rebase.md) |
    | `Rebase branch` | branch | Branch is behind | Tooltip `Rebase <branch> onto <base>` or `Already on the latest <base>` |
-   | `New thread` | plus | Always | See [10](10-thread-tabs.md) |
    | separator | | | |
    | `Teardown worktree…` | trash, red | Always | See [08](08-teardown.md) |
 3. **Primary action** (solid, the only primary in the header):
-   - Build workspace: nothing, even once the branch has a PR. `⌘P` opens Create PR ([18](18-create-pr.md)), or the PR once there is one.
+   - Build workspace: nothing, even once the branch has a PR. `⌘P` opens the branch's PR once there is one; opening one is asked of the agent.
    - Review workspace: **Submit review** with a PR icon. Disabled after submitting. See [19](19-review-workspaces.md).
 
 ## Behaviour
@@ -76,7 +75,6 @@ Reads: `title`, `branch`, `base`, `behind`, `kind`, `prNum`, `activity`, `files`
 ## Known gaps and open questions
 
 - On narrow windows the right-hand group can crowd the name. There's no overflow strategy beyond truncating the name; consider collapsing the run control into the ⋯ menu below a breakpoint.
-- There's no **Merge** action any more. Create PR replaced it. Decide whether direct merge (for solo repos) returns, perhaps in the ⋯ menu.
 - No "Open in editor" or "Reveal in Finder" for the worktree, which developers will expect even while the in-app editor is deferred.
 - No way to rename the workspace from the header.
 - The repo name isn't shown anywhere in the workspace view.

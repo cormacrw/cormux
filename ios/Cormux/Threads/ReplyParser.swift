@@ -27,8 +27,6 @@ enum ReplyParser {
 
     /// The Reviewer's findings, which Cormux reads on the Mac and the conversation never shows.
     static let findingsTag = "cormux-findings"
-    /// Scoped work, which shows as its hierarchy after the prose.
-    static let tasksTag = "cormux-tasks"
 
     /// Local means no remote scheme: an absolute path, a relative path, or a file URL.
     static func isLocalSource(_ source: String) -> Bool {
@@ -120,26 +118,16 @@ enum ReplyParser {
         return rest.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// The prose with the findings taken out, and the task drafts taken out when they parse.
-    /// A block that doesn't parse stays in the prose, so a malformed draft is never lost.
-    private static func takeTagBlocks(_ text: String, streaming: Bool) -> (prose: String, tasks: [TaskDraft]?) {
-        var prose = text
-        var tasks: [TaskDraft]?
-        for name in [findingsTag, tasksTag] {
-            switch findTagBlock(prose, name: name, streaming: streaming) {
-            case nil:
-                continue
-            case .unfinished(let start):
-                prose = String(prose[..<start]).trimmingTrailingWhitespace()
-            case .block(let range, let body):
-                if name == tasksTag {
-                    guard let drafts = TaskDraft.parse(body) else { continue }
-                    tasks = drafts
-                }
-                prose = (String(prose[..<range.lowerBound]) + String(prose[range.upperBound...])).trimmingTrailingWhitespace()
-            }
+    /// The prose with the findings taken out.
+    private static func takeTagBlocks(_ text: String, streaming: Bool) -> String {
+        switch findTagBlock(text, name: findingsTag, streaming: streaming) {
+        case nil:
+            return text
+        case .unfinished(let start):
+            return String(text[..<start]).trimmingTrailingWhitespace()
+        case .block(let range, _):
+            return (String(text[..<range.lowerBound]) + String(text[range.upperBound...])).trimmingTrailingWhitespace()
         }
-        return (prose, tasks)
     }
 
     /// Only plain paragraphs are cut around their media. Cutting a fence, table, list or quote
@@ -147,7 +135,7 @@ enum ReplyParser {
     /// A top-level fence or `$$…$$` paragraph that a block can show becomes that block, except
     /// the last one while the reply is still being written, which may not be finished.
     static func parse(_ text: String, streaming: Bool) -> [ReplySegment] {
-        let (prose, tasks) = takeTagBlocks(text, streaming: streaming)
+        let prose = takeTagBlocks(text, streaming: streaming)
 
         var segments: [ReplySegment] = []
         func add(_ segment: ReplySegment) {
@@ -168,7 +156,6 @@ enum ReplyParser {
                 add(.markdown(block.text))
             }
         }
-        if let tasks, !tasks.isEmpty { add(.block(.tasks(tasks))) }
         return segments.filter {
             if case .markdown(let text) = $0 { return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
             return true

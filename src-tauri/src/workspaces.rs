@@ -385,7 +385,7 @@ impl Workspaces {
     }
 
     /// Saves a thread's status and the workspace status that follows from it (see
-    /// `status_from_threads`). A scratch's thread has no workspace, so only the thread moves.
+    /// `status_from_threads`).
     pub async fn set_thread_status(
         &self,
         thread_id: &str,

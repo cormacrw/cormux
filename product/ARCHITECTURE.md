@@ -33,13 +33,10 @@ Each feature spec checked against the stack. "Supported" means the stack handles
 | 01 | App shell and sidebar | Supported | Tauri overlay title bar with native macOS traffic lights; `sysinfo` crate for the memory meter; dock badge for pending approvals. |
 | 02 | Command palette and shortcuts | Supported | bits-ui `Command` with its built-in filter off, so Cormux applies the spec's substring match on label and meta. Shortcuts are handled in the webview and mirrored in the native app menu. |
 | 03 | Toasts | Supported | shadcn-svelte `Sonner` (svelte-sonner) inside a polite live region. OS notifications, a gap in the spec, come from `tauri-plugin-notification`. |
-| 04 | Homebase and cards | Supported | Cards show what the core records (status, activity, PR, review); no model writes card text. |
-| 05 | Open pull requests | Supported | Listed through the `gh` CLI's GraphQL API with the user's own `gh` login. See [GitHub](#github). |
 | 06 | New workspace | Supported | `git worktree add` from the Rust git module; branch lists from `git for-each-ref`. The core drafts the name and branch from the goal (`naming`) and refines them with a small model call. |
 | 07 | Worktree provisioning | Supported | Setup commands run in a PTY in the user's login shell environment, stop on first failure. |
 | 08 | Teardown | Supported | Stop agents and the app by process group, then `git worktree remove` and `git branch -D`. |
 | 09 | Workspace header | Supported | "Open in editor" and "Reveal in Finder" (spec gaps) via `tauri-plugin-opener`. |
-| 10 | Thread tabs | Supported | One engine process per thread, all with the worktree as their working directory. |
 | 11 | Agent conversation | Supported via structured protocol | Engine events map onto the timeline item kinds. Long threads need a virtual list; agent markdown needs sanitising. |
 | 12 | Composer | Supported | Sending is a `user` message on the thread's stream-JSON stdin. **Pause can't be a true pause**; see [Pause semantics](#pause-semantics). |
 | 13 | Approvals | Supported | Claude Code's `can_use_tool` control request blocks the agent until Cormux answers. The one policy, "Run everything", is enforced by the core; questions always wait for the user. |
@@ -47,7 +44,6 @@ Each feature spec checked against the stack. "Supported" means the stack handles
 | 15 | Run app and Output | Supported | PTY per app in its own process group; ANSI to styled spans; port read from output; exit code gives the missing Crashed state. Whether Run may start is the core's `app::run_block` (setup running or failed, or no run command), which the snapshot carries as `workspaceRunBlocks` and `control_workspace_app` enforces; the webview shows the app's state through one `appStatusView` (word, spinner, port) in the tray, Output and sidebar. |
 | 16 | Branch switching | Supported | `git switch`, refused with a clear message when the worktree is dirty. One core check (`workspace_git::check_new_branch`) vets every new branch name. |
 | 17 | Pull and rebase | Supported (pull only) | Pull merges the base in; there is no rebase. Shared `git fetch` per repo; conflicts detected from exit status and unmerged paths, and re-read from git (`MERGE_HEAD` plus unmerged paths) on every branch-watcher tick, so a merge finished or aborted outside Cormux clears; Abort with no merge in progress succeeds. |
-| 18 | Create PR | Supported | `git push` with the user's own credentials, then the GitHub API. The description is drafted by the small model call from the thread and the branch's diff against the PR's base: the branch below it in a `gh stack`, else the workspace's base. A stack that can't be read stops the PR rather than targeting trunk. Whether a branch may open one is the core's `github::create_pr_block` (a review workspace, or a branch that already has a PR, by `github::branch_pr`: the one the workspace opened, a synced PR whose head is the branch, or the one its gh-stack stack last read as having, which `stack::RemoteStackCache` keeps), which the snapshot carries as `workspaceCreatePrBlocks` and drafting and opening enforce. |
 | 19 | Review workspaces | Supported | `git fetch origin pull/<N>/head` into a branch of Cormux's own (`cormux/pr-<N>`, numbered past any branch or workspace that has the name, so no existing branch moves), worktree on it, Reviewer thread. One per PR: the core reopens an existing one, moving its base if the PR was retargeted, and its Changes panel with it unless the user pointed the panel elsewhere. |
 | 20 | Review findings | Supported | The reviewer ends its reply with a JSON findings block that the core parses when its turn ends, reading only what that turn said (`TurnEnded` carries its span). A missing or malformed block is noted in the thread and the review stays running, so the reviewer's next reply is read again. The parsed findings go to `findings::record_review`, which gives each its id and its open state (severity is `findings::FindingSeverity`, the webview's type too). A branch review whose turn is stopped, or whose session is replaced, ends without findings (back to the last finished review's state, which review keeps in its own `review_state` row as `has_findings`). Whether Review changes can start is the core's `review::review_block`, which the snapshot carries for the header and menu. The tag name reaches the webview as `FINDINGS_BLOCK_TAG`. The core alone says a review finished: one toast per finished review that opens its Findings, with a desktop notification when Settings asks for one. Submit review uses the GitHub reviews API. |
 | 21 | Settings | Supported | Persisted in SQLite; engine detection by resolving each CLI on the login-shell `PATH`. |
@@ -114,7 +110,7 @@ Modules under `src-tauri/src/`, one concern each. A feature keeps its commands (
 | Leaves | `error`, `model` (shared wire enums), `time`, `paths`, `shell_env`, `bus`, `media`, `timeline` (the core's step vocabulary) |
 | Infrastructure | `store` (connections, migrations, repo/workspace/thread rows; imports only `model`, `error` and `time`), `git`, `process`, `llm`, `credentials`, `engines` (imports `shell_env`, `model`, `error` only), `workspaces` (the live workspace records over their rows; no commands of its own) |
 | Thread core | `transcript` (event log), `approvals` (broker), `thread_runtime` (live engines), `settings` (typed preferences) |
-| Features | `turn`, `attachments`, `naming`, `workspace_start`, `provisioning`, `workspace_git`, `changes`, `teardown`, `repos`, `harness_config`, `review`, `findings`, `orchestration`, `host_tools`, `github`, `create_pr`, `pr_draft`, `stack`, `app`, `environment`, `terminal`, `thread_media`, `html_preview`, `clickup`, `skills`, `scratch`, `entities`, `metrics`, `window_activity`, `feedback`, `power`, `remote` |
+| Features | `turn`, `attachments`, `naming`, `workspace_start`, `provisioning`, `workspace_git`, `changes`, `teardown`, `repos`, `harness_config`, `review`, `findings`, `orchestration`, `host_tools`, `github`, `stack`, `app`, `environment`, `terminal`, `thread_media`, `html_preview`, `skills`, `entities`, `metrics`, `window_activity`, `feedback`, `power`, `remote` |
 | Shell | `state` (also `RUST_MIGRATIONS`), `snapshot` (reads every feature's part of the webview's mirror), `ipc`, `menu`, `menu_bar`, `lib` (startup order) |
 
 Features don't call each other to react to something: they publish on the **bus** (`bus::DomainEvent`) and the features that care subscribe from their own `start`. `turn` publishes `TurnEnded` once a turn has settled (with its transcript span and whether it was stopped or its session replaced) and `PromptsDropped` when Stop, New session or Resume session drops messages held for a paused thread; `approvals` publishes `ApprovalRequested` and `ApprovalsCancelled` (cards an engine's end denied); `provisioning` publishes `ProvisioningFailed`. One task hands each event to every listener in turn, in the order `bus::Listener` declares (feedback, review, findings, orchestration) whatever order they start in, so listeners never race on one event: review has read a Lead's reply before orchestration can send it reports. `lib.rs` starts them all in `start_listeners`, and a test runs that wiring. Tests wait for the listeners with `Bus::settled` rather than sleeping.
@@ -140,7 +136,6 @@ Cormux shells out to the system `git` rather than using a library (`git2`, `gix`
 | Pull | `git merge <base ref>` (as for the behind count); unmerged paths from `git diff --name-only --diff-filter=U` |
 
 A yes/no check (`ref_exists`, `is_ancestor`, `remote_branch_exists`) takes git's "no" from exit code 1 only; any other failure is an error, never a "no". Where a caller carries on regardless, the fallback is chosen there and logged: a repo's ahead/behind reads 0 and 0, a stack branch git can't compare shows as needing a rebase, a behind count git can't make keeps the last one.
-| Push (Create PR) | `git push -u origin <branch>` |
 | Teardown | `git worktree remove [--force] <path>`, `git branch -D <branch>` |
 
 **Worktree path:** `~/.harness/worktrees/<repo>/<branch-slug>`. Including the repo fixes the collision noted in [08](features/08-teardown.md).
@@ -266,24 +261,23 @@ Cormux keeps no GitHub token of its own: it uses the `gh` CLI's login. The PR li
 | --- | --- |
 | Open PRs involving the user | GraphQL search with `is:pr is:open` and `author:@me`, `review-requested:@me`, `assignee:@me`, `mentions:@me` |
 | Checks and review state | `statusCheckRollup` and `reviewDecision` in the same query |
-| Create PR | `POST /repos/{owner}/{repo}/pulls` after `git push` |
 | Submit review | `POST /repos/{owner}/{repo}/pulls/{n}/reviews` with a verdict and line comments (`path`, `line`, `side`); findings outside the diff go in the review body |
 
 Sync runs every 2 minutes and on window focus (at most once a minute, owned by `window_activity`). `gh api graphql` exits non-zero when GitHub returns partial data with errors (a SAML-protected org the token can't see), so the search output is read whatever the exit status, and what came back is kept. PRs are matched to registered repos by their `origin` remote URL, which fixes "which repo does this PR belong to" in [05](features/05-open-pull-requests.md).
 
 ### Small model calls (`llm`)
 
-The PR description ([18](features/18-create-pr.md)) and name and branch refinement ([06](features/06-new-workspace.md)) use a fast, cheap model through the installed engine: a one-shot `claude -p --model haiku --output-format json`, on the sign-in the user already has. Each has a local fallback when the call fails or is slow (the goal's first words for a name, the goal for a PR's "why"). No model writes workspace or card text.
+Name and branch refinement ([06](features/06-new-workspace.md)) uses a fast, cheap model through the installed engine: a one-shot `claude -p --model haiku --output-format json`, on the sign-in the user already has. It has a local fallback when the call fails or is slow (the goal's first words for a name). No model writes workspace or card text.
 
 ### Storage (`store`)
 
-SQLite (`rusqlite`, bundled) in the app data directory. Settings, repos and repo config, workspaces, threads, the full timeline of each thread as an append-only event log, approvals, findings, and a PR cache. A PR Cormux opens is cached at once as `github`'s `PullRequestPayload::opened_by_viewer` builds it, in the form a sync would write; whether a workspace has one comes from `Workspaces::pr_number`. Keeping transcripts here means a workspace's history can outlive its worktree, which answers the "transcripts are lost on teardown" gap in [08](features/08-teardown.md) if the product wants an archive.
+SQLite (`rusqlite`, bundled) in the app data directory. Settings, repos and repo config, workspaces, threads, the full timeline of each thread as an append-only event log, approvals, findings, and a PR cache. Whether a workspace has a PR comes from `Workspaces::pr_number`. Keeping transcripts here means a workspace's history can outlive its worktree, which answers the "transcripts are lost on teardown" gap in [08](features/08-teardown.md) if the product wants an archive.
 
 Repo config can also be read from a committed file (`.cormux/config.json`) so a team shares setup and run commands, with Settings as a local override: the file is read whenever a command is needed, a field Settings leaves blank follows it, and adding a repo saves suggestions only for fields the file doesn't give. Migration 030 (`harness_config::MIGRATION`) cleared saved fields older builds had copied from the file, keeping ones the user changed.
 
 **Migrations** run in version order inside `Store::open`: the SQL files in `src-tauri/migrations/`, plus Rust migrations their owning module supplies (024 is `transcript::MIGRATION`, which rewrites rows older builds saved; 030 is `harness_config::MIGRATION`), listed once in `state::RUST_MIGRATIONS`, which `AppState::new` opens the store with and the version test reads. Each runs in its own transaction and is recorded in `schema_migrations`. A stored value newer code no longer has a word for is migrated rather than kept as a variant: 031 rewrites approvals older builds stored as `dismissed` to `denied`, 032 retires threads older builds closed, and 035 gives a findings batch older builds saved as bare ids the message that sent it, so `FindingsBatch.message_seq` is never missing. 036 records in `review_state` whether a workspace's last review found anything, so review no longer reads findings' table. 037 (`transcript::PERMISSION_CARDS`) gives each permission event older builds saved with a title the card `approvals::payload::card` builds.
 
-**Settings** (`settings::Settings`) are one typed struct, stored one row per field under the field's wire name; its `settings!` field list declares it and its `SettingsPatch` (which refuses keys it doesn't have), and it names their keys and defaults (the webview gets the defaults as the generated `DEFAULT_SETTINGS`), except the PR sync's `githubPrSyncedAt` marker row and the terminal app's default (`terminal`). The webview reads them with the snapshot and writes them with `update_settings` and a patch, which returns them as stored. Bang names are the core's: it tidies them into bang shape and refuses a blank or repeated one, and the webview shows and matches the saved names (a typed `!Name` matches whatever its case) without a copy of the rule. Bangs older builds saved (as `scratchMacros`, or untidy) were rewritten once by Rust migration 034. The ClickUp API key is kept in `~/.cormux/credentials.json`, not in the database.
+**Settings** (`settings::Settings`) are one typed struct, stored one row per field under the field's wire name; its `settings!` field list declares it and its `SettingsPatch` (which refuses keys it doesn't have), and it names their keys and defaults (the webview gets the defaults as the generated `DEFAULT_SETTINGS`), except the PR sync's `githubPrSyncedAt` marker row and the terminal app's default (`terminal`). The webview reads them with the snapshot and writes them with `update_settings` and a patch, which returns them as stored.
 
 **Snapshot** (`snapshot`): what the webview loads in one go — every feature's rows read in one read transaction, plus the state only memory holds (live workspace records, git counts, running apps, memory), and what the core works out from them (each workspace's pending approvals, `workspacePendingApprovals`, which the needs-attention rule reads too). Every state change the core announces (`feedback::Notifier::changed`) bumps a version the snapshot carries; the webview refetches on each, and `repoGit` marks a change that also moved `origin`.
 
@@ -323,10 +317,10 @@ src/
   lib/
     ipc/          generated bindings, channel helpers
     core/         sync (snapshot refresh, version guard, state events), nav (one Route and navigate)
-    state/        cross-cutting rune stores: workspaces, threads, repos, scratches, prs, workspace UI
+    state/        cross-cutting rune stores: workspaces, threads, repos, prs, workspace UI
     nav/          opening a place: a workspace on a thread or panel, Changes at a file
     <feature>/    a feature's logic, store, actions and components together: changes, run-app,
-                  clickup, settings, bangs, thread, composer, findings, command-palette,
+                  settings, thread, composer, findings, command-palette,
                   switcher (Ctrl+Tab), sidebar, …
     settings-page/ the Settings page: composes each feature's settings panel
     components/
@@ -344,7 +338,7 @@ State lives in class-based rune stores (`$state` fields, `$derived` getters). De
 | Spec element | Component |
 | --- | --- |
 | Command palette | `Command` inside `Dialog` |
-| New workspace, Create PR, Teardown confirm | `Dialog`, `AlertDialog` |
+| New workspace, Teardown confirm | `Dialog`, `AlertDialog` |
 | ⋯ menu, branch picker | `DropdownMenu` (with `RadioGroup` items for branches) |
 | Row overflow menus (spec gap) | `ContextMenu` |
 | Thread, Findings and Output tabs | `Tabs` (roving focus and arrow keys built in) |
@@ -376,7 +370,7 @@ Agent output is untrusted and the webview can call backend commands, so an injec
 - **No generic shell access from the UI.** The Tauri shell plugin isn't exposed. The core only runs commands it builds itself: git, configured setup and run commands, and engine binaries.
 - **Capabilities** grant the webview only Cormux's own commands and the dialog, opener and notification plugins.
 - **All agent text is sanitised** before rendering; `{@html}` is only used on sanitised output.
-- **Secrets** stay in Rust: GitHub through the `gh` login, the ClickUp key in `~/.cormux/credentials.json`.
+- **Secrets** stay in Rust: GitHub through the `gh` login.
 - **The remote runner is the one way in from outside the app**, and is off by default. It listens only on loopback and the Tailscale address, and every route but pairing and a health check needs a paired device's token, which also keeps out other programs and web pages on the Mac itself. Anything that holds a token can prompt an agent, so with **Run everything** on it can run commands; that is the feature, and why tokens are per device and revocable. A phone can't change settings, and can't attach a file by path. Traffic isn't TLS: it relies on Tailscale's encryption.
 
 ## Performance budget

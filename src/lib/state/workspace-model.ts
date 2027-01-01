@@ -55,8 +55,6 @@ export type Workspace = {
   reviewBlock: string | null
   /** Why Run can't start the app now; null when it can. */
   runBlock: string | null
-  /** Why the core won't open a PR from this workspace's branch, if it won't. */
-  createPrBlock: string | null
   /** What Run starts here (the workspace's own command, else its repo's), as the core resolved it. */
   run: Omit<WorkspaceRunCommand, 'workspaceId'> | null
   /** Where a review of this workspace stands; null before one starts. */
@@ -103,12 +101,6 @@ export function workspacesFromSnapshot(snapshot: Snapshot): Workspace[] {
   )
   const runBlocks = new Map(
     snapshot.workspaceRunBlocks.map((block) => [
-      block.workspaceId,
-      block.reason,
-    ]),
-  )
-  const createPrBlocks = new Map(
-    snapshot.workspaceCreatePrBlocks.map((block) => [
       block.workspaceId,
       block.reason,
     ]),
@@ -169,7 +161,6 @@ export function workspacesFromSnapshot(snapshot: Snapshot): Workspace[] {
       branchLock: branchLocks.get(record.id) ?? null,
       reviewBlock: reviewBlocks.get(record.id) ?? null,
       runBlock: runBlocks.get(record.id) ?? null,
-      createPrBlock: createPrBlocks.get(record.id) ?? null,
       run: runs.get(record.id) ?? null,
       reviewStatus: review?.status ?? null,
       reviewSubmitted: review?.submitted ?? false,

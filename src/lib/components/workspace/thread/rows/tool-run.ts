@@ -6,7 +6,6 @@ import { stepIcon } from './step-icons'
 type Chip = { label: string; tone: 'success' | 'muted' }
 
 const AUTO_APPROVED: Chip = { label: 'Read-only, auto-approved', tone: 'muted' }
-const SCRATCH: Chip = { label: 'Read-only, no worktree', tone: 'muted' }
 
 /** A run this long folds down to its summary once the agent has moved on. */
 const COLLAPSE_RUN_AT = 6
@@ -47,29 +46,15 @@ export function toolIcon(step: RunStep): IconName {
   }
 }
 
-export function stepChips(step: RunStep, scratch: boolean): Chip[] {
+export function stepChips(step: RunStep): Chip[] {
   if (step.kind === 'tool' && step.role.kind === 'edit') return []
-  // Steps a scratch took, back when scratches ran, are marked as its reads.
-  if (step.autoApproved) return [scratch ? SCRATCH : AUTO_APPROVED]
-  if (step.kind === 'step') return []
-  if (scratch && (step.role.kind === 'read' || step.role.kind === 'search')) {
-    return [SCRATCH]
-  }
-  return []
+  return step.autoApproved ? [AUTO_APPROVED] : []
 }
 
 /** A run of reads shares its chips, so only show the ones that change. */
-export function newChips(
-  step: RunStep,
-  prev: RunStep | undefined,
-  scratch: boolean,
-): Chip[] {
-  const prevLabels = prev
-    ? stepChips(prev, scratch).map((chip) => chip.label)
-    : []
-  return stepChips(step, scratch).filter(
-    (chip) => !prevLabels.includes(chip.label),
-  )
+export function newChips(step: RunStep, prev: RunStep | undefined): Chip[] {
+  const prevLabels = prev ? stepChips(prev).map((chip) => chip.label) : []
+  return stepChips(step).filter((chip) => !prevLabels.includes(chip.label))
 }
 
 /** A step still going: an agent until it reports back, any other step only while its run is live. */

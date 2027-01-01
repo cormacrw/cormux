@@ -21,11 +21,7 @@ export type ConversationWorkspace = {
 /** Where a conversation's files and links lead, which its view supplies. */
 export type ConversationSource = {
   readonly findPr: FindPullRequest
-  /**
-   * Unset where there's no workspace (a scratch): file references stay plain text, and reads
-   * (from when scratches still ran) are marked read-only.
-   */
-  readonly workspace: ConversationWorkspace | undefined
+  readonly workspace: ConversationWorkspace
 }
 
 /** What every row of one conversation shares. Read through getters, so a row only tracks what it reads. */

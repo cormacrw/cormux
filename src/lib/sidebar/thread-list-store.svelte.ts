@@ -13,13 +13,12 @@ import { seen } from '$lib/sidebar/seen-store.svelte'
 import { settings } from '$lib/settings/store.svelte'
 import { attention } from '$lib/state/attention.svelte'
 import { repos } from '$lib/state/repos.svelte'
-import { scratches } from '$lib/state/scratches.svelte'
 import { threadActivity } from '$lib/state/thread-activity.svelte'
 import { threads } from '$lib/state/threads.svelte'
 import { workspaces, type Workspace } from '$lib/state/workspaces.svelte'
 
 type ThreadListItem = {
-  /** The workspace id, or the scratch id for a read-only scratch. */
+  /** The workspace id. */
   id: string
   title: string
   repoId: string | null
@@ -27,8 +26,7 @@ type ThreadListItem = {
   branch: string | null
   urgency: ThreadUrgency
   activityAtMs: number
-  /** Null for a scratch, which is kept to read. */
-  workspace: Workspace | null
+  workspace: Workspace
 }
 
 /** A row in the list. */
@@ -60,17 +58,7 @@ class ThreadList {
         workspace,
       }
     })
-    const legacy = scratches.items.map((scratch) => ({
-      id: scratch.id,
-      title: scratch.title,
-      repoId: scratch.repoId,
-      repoName: repos.getById(scratch.repoId)?.name ?? scratch.repoId,
-      branch: null,
-      urgency: 'quiet' as const,
-      activityAtMs: activity[scratch.threadId] || (scratch.createdAtMs ?? 0),
-      workspace: null,
-    }))
-    return sortThreadList([...rows, ...legacy])
+    return sortThreadList(rows)
   })
 
   readonly sections = $derived.by(() => {
@@ -127,7 +115,7 @@ class ThreadList {
       ...this.sections.threads,
       ...this.sections.working,
       ...this.sections.snoozed,
-    ].flatMap((item) => (item.workspace ? [item.workspace] : [])),
+    ].map((item) => item.workspace),
   )
 }
 

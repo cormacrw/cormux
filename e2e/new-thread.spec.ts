@@ -75,13 +75,12 @@ test('⌘↵ starts a thread and stays on the new thread page', async ({
   await expect(composer).toBeFocused()
 })
 
-test('the new thread page offers skills and hints at them and bangs', async ({
+test('the new thread page offers skills and hints at them', async ({
   page,
 }) => {
   await page.goto('/')
   const foot = page.locator('[data-od-id="composer-foot"]')
   await expect(foot).toContainText('skills')
-  await expect(foot).toContainText('bangs')
   await expect(foot).not.toContainText('send')
   await expect(foot).not.toContainText('new line')
 
@@ -243,7 +242,7 @@ test('a thread row carries no status dot and no status text', async ({
   await expect(row.locator('.status-flash')).toHaveCount(0)
 
   const rows = page.locator('[data-od-id="thread-list"] button')
-  await expect(rows).toHaveCount(3)
+  await expect(rows).toHaveCount(2)
   const setStatus = (name: string, status: WorkspaceLifecycle) =>
     page.evaluate(
       ({ name, status }) => window.__HARNESS__!.setStatus(name, status),

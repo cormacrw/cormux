@@ -349,11 +349,7 @@ async fn needs_rebase(state: &AppState, worktree: &Path, base: &str, branch: &st
 /// worktree: a branch move, so the workspace record follows whatever branch that leaves checked
 /// out, and it waits while the branch is locked (an agent working, or setup running).
 pub async fn workspace_stack(state: &AppState, workspace_id: &str) -> Result<WorkspaceStack> {
-    let stack = read_stack(state, workspace_id).await?;
-    if state.stacks.remember_prs(&stack) {
-        state.out.changed();
-    }
-    Ok(stack)
+    read_stack(state, workspace_id).await
 }
 
 async fn read_stack(state: &AppState, workspace_id: &str) -> Result<WorkspaceStack> {
@@ -618,13 +614,9 @@ async fn stack_in_other_worktrees(
 /// When GitHub last said each workspace's branch has no stack. Asking means a network call on
 /// every open of an unstacked branch, the common case; a stack made here shows up regardless,
 /// since `view` is asked first.
-///
-/// Also the pull requests each workspace's stack last read as having, by branch, which
-/// [`crate::github::create_pr_block`] counts.
 #[derive(Default)]
 pub struct RemoteStackCache {
     unstacked: Mutex<HashMap<(String, String), Instant>>,
-    prs: Mutex<HashMap<String, Vec<(String, u32)>>>,
 }
 
 impl RemoteStackCache {
@@ -644,39 +636,9 @@ impl RemoteStackCache {
         unstacked.insert(Self::key(workspace_id, branch), Instant::now());
     }
 
-    /// Keeps the pull requests `stack` has; returns whether they changed.
-    fn remember_prs(&self, stack: &WorkspaceStack) -> bool {
-        let prs: Vec<(String, u32)> = stack
-            .branches
-            .iter()
-            .filter_map(|branch| Some((branch.name.clone(), branch.pr.as_ref()?.number)))
-            .collect();
-        let mut remembered = crate::sync::lock(&self.prs);
-        let before = remembered
-            .get(&stack.workspace_id)
-            .cloned()
-            .unwrap_or_default();
-        if prs.is_empty() {
-            remembered.remove(&stack.workspace_id);
-        } else {
-            remembered.insert(stack.workspace_id.clone(), prs.clone());
-        }
-        before != prs
-    }
-
-    /// The pull request gh-stack last said `branch` has in the workspace's stack.
-    pub fn pr(&self, workspace_id: &str, branch: &str) -> Option<u32> {
-        crate::sync::lock(&self.prs)
-            .get(workspace_id)?
-            .iter()
-            .find(|(name, _)| name == branch)
-            .map(|(_, number)| *number)
-    }
-
     /// A torn-down workspace's answers go with it.
     pub fn forget(&self, workspace_id: &str) {
         crate::sync::lock(&self.unstacked).retain(|(workspace, _), _| workspace != workspace_id);
-        crate::sync::lock(&self.prs).remove(workspace_id);
     }
 }
 
@@ -863,27 +825,6 @@ async fn run(state: &AppState, worktree: &Path, args: &[&str], action: &str) -> 
     }
 }
 
-/// The branch a pull request for `branch` should target: the nearest unmerged branch
-/// below it when it's stacked, otherwise `trunk`. A stack that can't be read is an error, not
-/// "not stacked": guessing trunk would open a stacked branch's PR with the whole stack's diff.
-pub async fn pr_base(
-    state: &AppState,
-    worktree: &Path,
-    branch: &str,
-    trunk: &str,
-) -> Result<String> {
-    let View::Stacked(json) = view(state, worktree).await? else {
-        return Ok(trunk.to_string());
-    };
-    let parents = json.parents();
-    Ok(json
-        .branches
-        .iter()
-        .position(|row| row.name == branch && !row.is_merged)
-        .map(|index| parents[index].clone())
-        .unwrap_or_else(|| trunk.to_string()))
-}
-
 fn toast(state: &AppState, workspace_id: &str, text: &str) {
     state.out.toast_parts(
         ToastTone::Ok,
@@ -944,45 +885,6 @@ mod tests {
     use super::*;
     use crate::git::fixtures::git as git_cmd;
 
-    #[test]
-    fn the_cache_keeps_the_stacks_prs_until_they_change_or_the_workspace_goes() {
-        let cache = RemoteStackCache::default();
-        let branch = |name: &str, pr: Option<u32>| StackBranch {
-            name: name.into(),
-            parent: "main".into(),
-            files: 0,
-            additions: 0,
-            deletions: 0,
-            commits: 0,
-            current: false,
-            merged: false,
-            queued: false,
-            needs_rebase: false,
-            pr: pr.map(|number| StackPullRequest {
-                number,
-                url: None,
-                state: StackPrState::Open,
-            }),
-            hold: None,
-        };
-        let stack = |branches| WorkspaceStack {
-            workspace_id: "w1".into(),
-            status: StackStatus::Stacked,
-            message: None,
-            install_command: None,
-            trunk: "main".into(),
-            current_branch: "b".into(),
-            current_needs_rebase: false,
-            branches,
-            add_block: None,
-        };
-
-        assert!(cache.remember_prs(&stack(vec![branch("a", Some(4)), branch("b", None)])));
-        assert!(!cache.remember_prs(&stack(vec![branch("a", Some(4)), branch("b", None)])));
-        assert_eq!((cache.pr("w1", "a"), cache.pr("w1", "b")), (Some(4), None));
-        cache.forget("w1");
-        assert_eq!(cache.pr("w1", "a"), None);
-    }
     use crate::model::WorkspaceLifecycle;
     use crate::shell_env::ShellEnv;
     use crate::store::types::{RepoRecord, WorkspaceRow};
@@ -1340,36 +1242,6 @@ mod tests {
             describe_view(view(&state, cwd.path()).await),
             format!("unavailable: {GH_MISSING}")
         );
-    }
-
-    /// Bug: any failure to read the stack (gh-stack busy, bad output) targeted trunk, so a
-    /// stacked branch's PR opened against main with the whole stack's diff.
-    #[tokio::test]
-    async fn a_pr_targets_trunk_only_when_the_branch_is_not_stacked() {
-        let fake = FakeGh::new();
-        let (state, _) = state_on(fake.env()).await;
-        let cwd = tempfile::tempdir().unwrap();
-        let base = |state: AppState, cwd: PathBuf| async move {
-            pr_base(&state, &cwd, "b", "main")
-                .await
-                .map_err(|error| error.to_string())
-        };
-
-        fake.reply("view", exits(0, &view_json("main", "b", &["a", "b"]), ""));
-        assert_eq!(base(state.clone(), cwd.path().into()).await.unwrap(), "a");
-        fake.reply("view", exits(2, "", "not in a stack\n"));
-        assert_eq!(
-            base(state.clone(), cwd.path().into()).await.unwrap(),
-            "main"
-        );
-        fake.reply("view", exits(EXIT_LOCKED, "", "locked\n"));
-        let error = base(state.clone(), cwd.path().into()).await.unwrap_err();
-        assert!(
-            error.contains("waiting on another gh stack command"),
-            "{error}"
-        );
-        fake.reply("view", exits(0, "not json", ""));
-        assert!(base(state.clone(), cwd.path().into()).await.is_err());
     }
 
     #[tokio::test]
