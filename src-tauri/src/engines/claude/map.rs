@@ -54,6 +54,47 @@ pub fn map_claude_event(event: &Event) -> Vec<AgentEvent> {
     }
 }
 
+/// Keeps what a tool printed only for commands. The timeline reads a tool's output only to sum
+/// up a command's run (a test or build), on the desktop and the phone alike, and nothing else
+/// reads it; a file read's output is the whole file (up to the 8 KB cap), which was saved with
+/// the thread and sent to the webview for nothing. Antigravity and Codex only ever report a
+/// command's output.
+#[derive(Debug, Default)]
+pub struct CommandOutputs {
+    /// The tool calls announced as commands whose results haven't come back yet.
+    open: std::collections::HashSet<String>,
+}
+
+impl CommandOutputs {
+    pub fn keep(&mut self, mut event: AgentEvent) -> AgentEvent {
+        match &mut event {
+            AgentEvent::ToolCall { id, role, .. } => {
+                if matches!(role, crate::engines::ToolRole::Command { .. }) {
+                    self.open.insert(id.clone());
+                }
+            }
+            AgentEvent::ToolCallUpdate {
+                id, status, output, ..
+            } => {
+                let command = self.open.contains(id.as_str());
+                if !command {
+                    *output = None;
+                }
+                if command
+                    && matches!(
+                        status,
+                        Some(ToolCallStatus::Completed | ToolCallStatus::Failed)
+                    )
+                {
+                    self.open.remove(id.as_str());
+                }
+            }
+            _ => {}
+        }
+        event
+    }
+}
+
 /// How a turn ended, as a `result` says.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TurnEnd {
@@ -356,5 +397,41 @@ mod tests {
         let usage = usage_from_result(&result(Some(120), None)).unwrap();
         assert_eq!((usage.used_tokens, usage.context_size), (120, 0));
         assert_eq!(usage.process_cost_usd, None);
+    }
+
+    /// Bug: every tool's output was saved and sent, though only a command's is ever shown;
+    /// file reads alone were 13 MB of one user's database.
+    #[test]
+    fn only_a_commands_output_is_kept() {
+        let mut outputs = CommandOutputs::default();
+        let call = |id: &str, name: &str, input: Value| tool_call(id, name, &input, None);
+        let result = |id: &str| AgentEvent::ToolCallUpdate {
+            id: id.into(),
+            title: None,
+            status: Some(ToolCallStatus::Completed),
+            locations: Vec::new(),
+            output: Some("printed".into()),
+        };
+        let output = |event: AgentEvent| match event {
+            AgentEvent::ToolCallUpdate { output, .. } => output,
+            other => panic!("not an update: {other:?}"),
+        };
+        outputs.keep(call(
+            "run",
+            "Bash",
+            serde_json::json!({ "command": "pnpm test" }),
+        ));
+        outputs.keep(call(
+            "read",
+            "Read",
+            serde_json::json!({ "file_path": "/a.rs" }),
+        ));
+        assert_eq!(
+            output(outputs.keep(result("run"))).as_deref(),
+            Some("printed")
+        );
+        assert_eq!(output(outputs.keep(result("read"))), None);
+        assert_eq!(output(outputs.keep(result("unknown"))), None);
+        assert!(outputs.open.is_empty(), "finished commands are forgotten");
     }
 }

@@ -42,13 +42,16 @@ function subscribe<T>(
   }
 }
 
+/** The core sends a burst of events as one message; each still reaches `onEvent`, in order. */
 export function subscribeAgentEvents(
   threadId: string,
   onEvent: (event: StreamedEvent) => void,
 ) {
-  return subscribe(
+  return subscribe<StreamedEvent[]>(
     (channel) => commands.subscribeAgentEvents(threadId, channel),
-    onEvent,
+    (batch) => {
+      for (const event of batch) onEvent(event)
+    },
   )
 }
 

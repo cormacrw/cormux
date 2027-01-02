@@ -31,12 +31,13 @@ pub struct DiffUpdate {
     pub diff: Option<Arc<WorktreeDiff>>,
 }
 
-/// High-volume ordered stream of normalised agent events for one thread.
+/// High-volume ordered stream of normalised agent events for one thread, in batches: each
+/// message holds every event that arrived while the last was being sent, oldest first.
 #[tauri::command]
 #[specta::specta]
 pub fn subscribe_agent_events(
     thread_id: String,
-    channel: Channel<StreamedEvent>,
+    channel: Channel<Vec<StreamedEvent>>,
     state: State<'_, AppState>,
     subs: State<'_, Subscriptions>,
 ) -> Result<u32> {
@@ -142,31 +143,57 @@ impl Drop for SubscriptionHandle {
     }
 }
 
+/// Events sent to the webview in one message at most: the stream's own capacity.
+const AGENT_EVENT_BATCH: usize = 256;
+
 fn stream_agent_events(
     state: &AppState,
     subs: &Subscriptions,
     thread_id: String,
-    channel: Channel<StreamedEvent>,
+    channel: Channel<Vec<StreamedEvent>>,
 ) -> u32 {
     let transcript = state.transcript.clone();
-    let mut rx = transcript.subscribe(&thread_id);
-    let mut sub = subs.register();
+    let rx = transcript.subscribe(&thread_id);
+    let sub = subs.register();
     let id = sub.id;
-    tauri::async_runtime::spawn(async move {
-        loop {
-            let event = tokio::select! {
-                _ = sub.stopped() => return,
-                event = transcript.next(&thread_id, &mut rx) => event,
-            };
-            let Some(event) = event else {
-                return;
-            };
-            if channel.send(event).is_err() {
-                return;
-            }
-        }
-    });
+    tauri::async_runtime::spawn(feed_agent_events(
+        transcript,
+        thread_id,
+        rx,
+        sub,
+        move |batch| channel.send(batch).is_ok(),
+    ));
     id
+}
+
+/// Waits for the next event, then takes every one already behind it, so a burst (a token
+/// stream, a page of tool results) crosses to the webview as one message instead of one each.
+/// Nothing waits to fill a batch: a lone event goes at once.
+async fn feed_agent_events(
+    transcript: crate::transcript::Transcript,
+    thread_id: String,
+    mut rx: tokio::sync::broadcast::Receiver<StreamedEvent>,
+    mut sub: SubscriptionHandle,
+    mut send: impl FnMut(Vec<StreamedEvent>) -> bool,
+) {
+    loop {
+        let event = tokio::select! {
+            _ = sub.stopped() => return,
+            event = transcript.next(&thread_id, &mut rx) => event,
+        };
+        let Some(event) = event else {
+            return;
+        };
+        let mut batch = vec![event];
+        while batch.len() < AGENT_EVENT_BATCH
+            && let Some(event) = transcript.try_next(&thread_id, &mut rx)
+        {
+            batch.push(event);
+        }
+        if !send(batch) {
+            return;
+        }
+    }
 }
 
 fn stream_pty(
@@ -278,6 +305,42 @@ mod tests {
             handle.stopped().await;
         }
         assert!(!subs.register().is_stopped());
+    }
+
+    /// Bug: every agent event was its own message to the webview, so a burst of streamed
+    /// tokens cost one IPC message each.
+    #[tokio::test]
+    async fn a_burst_of_agent_events_crosses_as_one_batch_and_a_lone_one_at_once() {
+        let transcript = crate::transcript::with_threads(&["t1"]);
+        let subs = Subscriptions::new();
+        let rx = transcript.subscribe("t1");
+        for index in 0..100 {
+            transcript.signal(
+                "t1",
+                crate::transcript::HostEvent::CurrentTool {
+                    id: None,
+                    title: format!("step {index}"),
+                },
+            );
+        }
+        let (sent, mut batches) = tokio::sync::mpsc::unbounded_channel();
+        tokio::spawn(feed_agent_events(
+            transcript.clone(),
+            "t1".into(),
+            rx,
+            subs.register(),
+            move |batch| sent.send(batch).is_ok(),
+        ));
+        let first = batches.recv().await.unwrap();
+        assert_eq!(first.len(), 100, "the burst is one message");
+
+        transcript.record_user_message("t1", "later").unwrap();
+        let lone = tokio::time::timeout(std::time::Duration::from_secs(1), batches.recv())
+            .await
+            .expect("a lone event goes at once")
+            .unwrap();
+        assert_eq!(lone.len(), 1);
+        assert_eq!(lone[0].seq, Some(1));
     }
 
     #[test]

@@ -365,3 +365,30 @@ async fn the_usage_log_counts_approvals_and_their_answers_without_what_they_ran(
     let all = serde_json::to_string(&logged).unwrap();
     assert!(!all.contains("Which colour"), "{all}");
 }
+
+/// The badge counts the broker's waiters instead of querying the table on every state change;
+/// through every way a card opens and closes, the two must agree.
+#[tokio::test]
+async fn the_badge_count_is_the_tables_pending_count() {
+    let setup = setup();
+    let agree = |expected: usize| {
+        assert_eq!(setup.broker.pending_count(), expected);
+        assert_eq!(setup.store.pending_approval_count().unwrap(), expected);
+    };
+    agree(0);
+    let _a1 = setup.broker.request("t1", 1, &command("a1"));
+    let _a2 = setup.broker.request("t1", 1, &command("a2"));
+    let _b1 = setup.broker.request("t1", 2, &command("b1"));
+    agree(3);
+    setup.broker.resolve("a1", Answer::Approve).unwrap();
+    agree(2);
+    setup
+        .broker
+        .resolve("a2", Answer::decision(false, Some("no".into())))
+        .unwrap();
+    agree(1);
+    setup.broker.cancel_for_engine(2);
+    agree(0);
+    let _c1 = setup.broker.request("t1", 3, &command("c1"));
+    agree(1);
+}

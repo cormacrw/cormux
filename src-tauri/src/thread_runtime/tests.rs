@@ -1239,3 +1239,48 @@ async fn a_turn_is_logged_with_its_tokens_and_tool_kinds_but_not_its_commands() 
         assert!(!all.contains(secret), "{secret} leaked: {all}");
     }
 }
+
+/// Bug: the reaper held the engines' map across three store reads per engine, so a slow store
+/// stalled every thread's prompts and sends (anything asking `has_thread`) until it finished.
+#[tokio::test]
+async fn the_reaper_reads_the_store_without_holding_every_threads_engine() {
+    let fake = FakeEngines::default();
+    let setup = setup(Arc::new(fake.clone()));
+    add_thread(&setup.store, "t1", "idle", Some("s"));
+    let _engine = fake.engine("t1");
+    setup
+        .runtime
+        .ensure(&setup.runtime.operation("t1").await, W)
+        .await
+        .unwrap();
+
+    let (held, hold) = std::sync::mpsc::channel();
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let store = setup.store.clone();
+    let holder = std::thread::spawn(move || {
+        store
+            .with_conn(|_| {
+                held.send(()).unwrap();
+                released.recv().unwrap();
+                Ok(())
+            })
+            .unwrap();
+    });
+    hold.recv().unwrap();
+    let runtime = setup.runtime.clone();
+    let reaper = std::thread::spawn(move || runtime.reap_idle(Duration::ZERO));
+    std::thread::sleep(Duration::from_millis(100));
+
+    let (answered, answer) = std::sync::mpsc::channel();
+    let runtime = setup.runtime.clone();
+    std::thread::spawn(move || answered.send(runtime.has_thread("t1")).unwrap());
+    let asked = answer.recv_timeout(Duration::from_secs(2));
+    release.send(()).unwrap();
+    holder.join().unwrap();
+    reaper.join().unwrap();
+    assert_eq!(
+        asked,
+        Ok(true),
+        "has_thread waited on the reaper's store reads"
+    );
+}

@@ -50,7 +50,7 @@ fn said(kind: &str, payload: &str) -> Option<(Speaker, String)> {
     if kind != MESSAGE && kind != TOOL {
         return None;
     }
-    let event = serde_json::from_str::<TranscriptEvent>(payload).ok()?;
+    let event = TranscriptEvent::from_row(kind, payload).ok()?;
     Some(match event {
         TranscriptEvent::UserMessage(super::UserMessage::MessageChunk { text, .. })
         | TranscriptEvent::Briefing(super::Briefing::Briefing { text, .. })
@@ -376,6 +376,19 @@ mod tests {
             .collect();
         moved.sort();
         assert_eq!(moved, ["asked", "ended", "exited"]);
+    }
+
+    /// Bug: finding a thread's session steps read and parsed every tool row of the thread.
+    #[test]
+    fn the_session_step_lookup_uses_its_partial_index() {
+        let plan = Store::in_memory()
+            .unwrap()
+            .session_steps_query_plan()
+            .unwrap();
+        assert!(
+            plan.contains("thread_events_session_steps"),
+            "session step lookup no longer uses its index: {plan}"
+        );
     }
 
     /// Mid-turn, the lookup must not walk back through a thread's streamed chunks.

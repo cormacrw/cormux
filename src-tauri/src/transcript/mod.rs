@@ -314,6 +314,38 @@ impl TranscriptEvent {
         })
     }
 
+    /// A saved row's event, read by the kind it was saved under. Reading the payload as the
+    /// untagged union tries each variant in turn, buffering it each time (a tool result reached
+    /// its variant on the seventh try); the kind says which to try. Each variant has a `type` of
+    /// its own (a message chunk's role tells the user's from the agent's), so at most one reads
+    /// a payload, and which is tried first can't change the result. A row that reads as none of
+    /// its kind's goes through the union, as every row used to.
+    pub(crate) fn from_row(kind: &str, payload: &str) -> serde_json::Result<Self> {
+        fn as_<T: serde::de::DeserializeOwned>(payload: &str) -> Option<T> {
+            serde_json::from_str(payload).ok()
+        }
+        let read = match kind {
+            TOOL => as_(payload)
+                .map(Self::Agent)
+                .or_else(|| as_(payload).map(Self::Step)),
+            MESSAGE => as_(payload)
+                .map(Self::Agent)
+                .or_else(|| as_(payload).map(Self::UserMessage))
+                .or_else(|| as_(payload).map(Self::ThreadReports))
+                .or_else(|| as_(payload).map(Self::Wakeups))
+                .or_else(|| as_(payload).map(Self::Briefing)),
+            "tool_update" | "session" | "plan" => as_(payload).map(Self::Agent),
+            "permission" | "current_tool" | "usage" | TURN_END | EXIT | LANDED => {
+                as_(payload).map(Self::Host)
+            }
+            _ => None,
+        };
+        match read {
+            Some(event) => Ok(event),
+            None => serde_json::from_str(payload),
+        }
+    }
+
     fn begins_conversation(&self) -> bool {
         matches!(self, Self::Step(StepEvent::Step { step, .. }) if is_boundary(step))
     }
@@ -427,7 +459,15 @@ pub struct Transcript {
     store: Store,
     streams: Arc<Mutex<HashMap<String, broadcast::Sender<StreamedEvent>>>>,
     /// Each streamed thread's current conversation, until its next session step.
-    current: Arc<Mutex<HashMap<String, String>>>,
+    current: Arc<Mutex<CurrentConversations>>,
+}
+
+/// What `current_conversation` has looked up. `forgotten` moves whenever one is dropped, so a
+/// lookup that raced a new session step isn't kept.
+#[derive(Default)]
+struct CurrentConversations {
+    ids: HashMap<String, String>,
+    forgotten: u64,
 }
 
 impl Transcript {
@@ -435,7 +475,7 @@ impl Transcript {
         Self {
             store,
             streams: Arc::new(Mutex::new(HashMap::new())),
-            current: Arc::new(Mutex::new(HashMap::new())),
+            current: Arc::default(),
         }
     }
 
@@ -455,22 +495,24 @@ impl Transcript {
         let events = page
             .events
             .into_iter()
-            .filter_map(|row| match serde_json::from_str(&row.payload) {
-                Ok(event) => Some(SavedEvent {
-                    seq: row.seq,
-                    at_ms: row.at_ms,
-                    conversation: conversations.at(row.seq).to_string(),
-                    event,
-                }),
-                Err(error) => {
-                    log::warn!(
-                        "thread {thread_id}: skipped unreadable {} row {}: {error}",
-                        row.kind,
-                        row.seq
-                    );
-                    None
-                }
-            })
+            .filter_map(
+                |row| match TranscriptEvent::from_row(&row.kind, &row.payload) {
+                    Ok(event) => Some(SavedEvent {
+                        seq: row.seq,
+                        at_ms: row.at_ms,
+                        conversation: conversations.at(row.seq).to_string(),
+                        event,
+                    }),
+                    Err(error) => {
+                        log::warn!(
+                            "thread {thread_id}: skipped unreadable {} row {}: {error}",
+                            row.kind,
+                            row.seq
+                        );
+                        None
+                    }
+                },
+            )
             .collect();
         Ok(TranscriptPage {
             events,
@@ -484,21 +526,24 @@ impl Transcript {
     /// The conversation showing now and the earlier ones the thread can go back to.
     pub fn conversations(&self, thread_id: &str) -> Result<ThreadConversations> {
         let steps = self.store.session_steps(thread_id)?;
-        let boundaries: std::collections::HashSet<i64> =
-            steps.iter().map(|(seq, _)| *seq).collect();
+        let seqs: Vec<i64> = steps.iter().map(|(seq, _)| *seq).collect();
+        let boundaries: std::collections::HashSet<i64> = seqs.iter().copied().collect();
         let conversations = Self::decode_boundaries(thread_id, steps);
-        let rows = self.store.message_rows(thread_id)?;
+        let rows = self.store.conversation_rows(thread_id, &seqs)?;
         Ok(conversations::summarise(
             &conversations,
             rows.into_iter().map(|(seq, at_ms, payload)| Counted {
                 seq,
                 at_ms,
                 boundary: boundaries.contains(&seq),
-                user_text: payload.and_then(|payload| match serde_json::from_str(&payload) {
-                    Ok(TranscriptEvent::UserMessage(UserMessage::MessageChunk {
-                        text, ..
-                    })) => Some(text),
-                    _ => None,
+                user_text: payload.and_then(|payload| {
+                    match TranscriptEvent::from_row(MESSAGE, &payload) {
+                        Ok(TranscriptEvent::UserMessage(UserMessage::MessageChunk {
+                            text,
+                            ..
+                        })) => Some(text),
+                        _ => None,
+                    }
                 }),
             }),
         ))
@@ -525,7 +570,7 @@ impl Transcript {
 
     fn decode_boundaries(thread_id: &str, steps: Vec<(i64, String)>) -> Conversations {
         Conversations::from_boundaries(steps.into_iter().filter_map(|(seq, payload)| {
-            match serde_json::from_str(&payload) {
+            match TranscriptEvent::from_row(TOOL, &payload) {
                 Ok(TranscriptEvent::Step(StepEvent::Step { step, .. })) => Some((seq, step)),
                 Ok(_) => None,
                 Err(error) => {
@@ -538,11 +583,16 @@ impl Transcript {
         }))
     }
 
+    /// Looked up in the store the first time, without holding the map: every thread's appends
+    /// and signals go through it, and a lookup that waited on the store stalled them all.
     fn current_conversation(&self, thread_id: &str) -> String {
-        let mut current = crate::sync::lock(&self.current);
-        if let Some(id) = current.get(thread_id) {
-            return id.clone();
-        }
+        let forgotten = {
+            let current = crate::sync::lock(&self.current);
+            if let Some(id) = current.ids.get(thread_id) {
+                return id.clone();
+            }
+            current.forgotten
+        };
         let id = match self.conversations_of(thread_id) {
             Ok(conversations) => conversations.current().to_string(),
             Err(error) => {
@@ -550,8 +600,18 @@ impl Transcript {
                 return FIRST_CONVERSATION.into();
             }
         };
-        current.insert(thread_id.to_string(), id.clone());
+        let mut current = crate::sync::lock(&self.current);
+        if current.forgotten == forgotten {
+            current.ids.insert(thread_id.to_string(), id.clone());
+        }
         id
+    }
+
+    /// A session step was saved: the thread's current conversation is looked up again.
+    fn forget_conversation(&self, thread_id: &str) {
+        let mut current = crate::sync::lock(&self.current);
+        current.ids.remove(thread_id);
+        current.forgotten += 1;
     }
 
     /// Saves the event, then streams it with its `seq`. One that fails to save still streams,
@@ -560,7 +620,7 @@ impl Transcript {
         let event = event.into();
         let saved = self.save(thread_id, &event);
         if event.begins_conversation() {
-            crate::sync::lock(&self.current).remove(thread_id);
+            self.forget_conversation(thread_id);
         }
         self.publish(
             thread_id,
@@ -633,6 +693,22 @@ impl Transcript {
         }
     }
 
+    /// What has already arrived for a subscriber of `thread_id`, without waiting: `None` once
+    /// nothing is waiting (or the stream is over). A lag reads as `next` says it.
+    pub fn try_next(
+        &self,
+        thread_id: &str,
+        stream: &mut broadcast::Receiver<StreamedEvent>,
+    ) -> Option<StreamedEvent> {
+        match stream.try_recv() {
+            Ok(event) => Some(event),
+            Err(broadcast::error::TryRecvError::Lagged(missed)) => {
+                Some(self.lagged(thread_id, missed))
+            }
+            Err(_) => None,
+        }
+    }
+
     /// Everything appended or signalled to the thread from now on.
     pub fn subscribe(&self, thread_id: &str) -> broadcast::Receiver<StreamedEvent> {
         let mut streams = crate::sync::lock(&self.streams);
@@ -648,7 +724,16 @@ impl Transcript {
             .ok_or_else(|| Error::Store("a stream signal can't be saved".into()))?;
         let payload =
             serde_json::to_string(event).map_err(|error| Error::Store(error.to_string()))?;
-        self.store.append_event(thread_id, kind, &payload)
+        // A streamed chunk (one per token from some engines) joins a batch committed within
+        // `BATCH_WINDOW`; anything else commits at once, after the chunks before it.
+        if matches!(
+            event,
+            TranscriptEvent::Agent(AgentEvent::MessageChunk { .. })
+        ) {
+            self.store.append_chunk(thread_id, kind, &payload)
+        } else {
+            self.store.append_event(thread_id, kind, &payload)
+        }
     }
 
     fn publish(&self, thread_id: &str, event: StreamedEvent) {
@@ -869,6 +954,324 @@ mod tests {
         .map(|streamed| streamed.conversation)
         .collect();
         assert_eq!(conversations, ["first", "after-2", "after-2"]);
+    }
+
+    /// `conversations` as it was: every row of the thread, read end to end.
+    fn conversations_by_full_scan(transcript: &Transcript, thread_id: &str) -> ThreadConversations {
+        let steps = transcript.store.session_steps(thread_id).unwrap();
+        let boundaries: std::collections::HashSet<i64> =
+            steps.iter().map(|(seq, _)| *seq).collect();
+        let conversations = Transcript::decode_boundaries(thread_id, steps);
+        let rows = transcript.store.message_rows(thread_id).unwrap();
+        conversations::summarise(
+            &conversations,
+            rows.into_iter().map(|(seq, at_ms, payload)| Counted {
+                seq,
+                at_ms,
+                boundary: boundaries.contains(&seq),
+                user_text: payload.and_then(|payload| match serde_json::from_str(&payload) {
+                    Ok(TranscriptEvent::UserMessage(UserMessage::MessageChunk {
+                        text, ..
+                    })) => Some(text),
+                    _ => None,
+                }),
+            }),
+        )
+    }
+
+    /// `conversations` reads only the rows a summary depends on; on transcripts of every shape
+    /// it must say exactly what reading every row says.
+    #[test]
+    fn conversations_read_from_a_few_rows_match_reading_every_row() {
+        let mut state: u64 = 0x2545_f491_4f6c_dd1d;
+        let mut next = move |below: u64| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state % below
+        };
+        for case in 0..150 {
+            let transcript = with_threads(&["t1"]);
+            let mut conversation_ids = vec!["first".to_string()];
+            let rows = 1 + next(60);
+            for _ in 0..rows {
+                let seq = match next(12) {
+                    0..=2 => transcript
+                        .record_user_message("t1", ["ask", "  ", "more", ""][next(4) as usize])
+                        .unwrap(),
+                    3..=5 => transcript
+                        .append(
+                            "t1",
+                            AgentEvent::MessageChunk {
+                                role: MessageRole::Agent,
+                                text: "said".into(),
+                            },
+                        )
+                        .unwrap(),
+                    6 => transcript
+                        .record_step("t1", TimelineStep::AgentPaused)
+                        .unwrap(),
+                    7 => transcript
+                        .record_step(
+                            "t1",
+                            TimelineStep::SessionStarted {
+                                ended_session: (next(2) == 0).then(|| format!("s{case}")),
+                            },
+                        )
+                        .unwrap(),
+                    8 => transcript
+                        .record_step(
+                            "t1",
+                            TimelineStep::SessionResumed {
+                                conversation: conversation_ids
+                                    [next(conversation_ids.len() as u64) as usize]
+                                    .clone(),
+                                ended_session: None,
+                            },
+                        )
+                        .unwrap(),
+                    9 => transcript
+                        .append("t1", TranscriptEvent::briefing("brief"))
+                        .unwrap(),
+                    10 => transcript
+                        .store
+                        .append_event("t1", "tool", "{not json")
+                        .unwrap(),
+                    _ => transcript
+                        .append(
+                            "t1",
+                            HostEvent::TurnEnd {
+                                stop_reason: crate::model::StopReason::EndTurn,
+                                error: None,
+                            },
+                        )
+                        .unwrap(),
+                };
+                conversation_ids.push(format!("after-{seq}"));
+                // Rows saved in the same second tie on time, which the order must survive.
+                let at = 1_700_000_000 + next(5) as i64 + seq / 4;
+                transcript
+                    .store
+                    .execute(
+                        "UPDATE thread_events SET created_at = datetime(?1, 'unixepoch')
+                         WHERE thread_id = 't1' AND seq = ?2",
+                        rusqlite::params![at, seq],
+                    )
+                    .unwrap();
+            }
+            assert_eq!(
+                transcript.conversations("t1").unwrap(),
+                conversations_by_full_scan(&transcript, "t1"),
+                "case {case}"
+            );
+        }
+        let empty = with_threads(&["t1"]);
+        assert_eq!(
+            empty.conversations("t1").unwrap(),
+            conversations_by_full_scan(&empty, "t1")
+        );
+    }
+
+    /// The conversation lookup no longer holds the map while it reads the store, so a session
+    /// step saved meanwhile must win over what the lookup found.
+    #[test]
+    fn a_conversation_looked_up_across_a_session_step_is_not_kept() {
+        let transcript = with_threads(&["t1"]);
+        let forgotten = crate::sync::lock(&transcript.current).forgotten;
+        transcript.forget_conversation("t1");
+        assert_ne!(crate::sync::lock(&transcript.current).forgotten, forgotten);
+        transcript.record_user_message("t1", "go").unwrap();
+        assert_eq!(transcript.current_conversation("t1"), "first");
+        let seq = transcript
+            .record_step(
+                "t1",
+                TimelineStep::SessionStarted {
+                    ended_session: None,
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            transcript.current_conversation("t1"),
+            format!("after-{seq}")
+        );
+    }
+
+    /// `CORMUX_BENCH_DB=/path/to/a/copy.db cargo test --release --lib conversations_timing --
+    /// --ignored --nocapture`: reading the longest thread's conversations and a page of it.
+    #[test]
+    #[ignore = "benchmark; prints timings"]
+    fn conversations_timing() {
+        use std::time::Instant;
+        let Ok(source) = std::env::var("CORMUX_BENCH_DB") else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cormux.db");
+        std::fs::copy(source, &path).unwrap();
+        let store = Store::open(&path, crate::state::RUST_MIGRATIONS).unwrap();
+        let thread: String = store
+            .with_read(|conn| {
+                Ok(conn.query_row(
+                    "SELECT thread_id FROM thread_events GROUP BY thread_id
+                     ORDER BY COUNT(*) DESC LIMIT 1",
+                    [],
+                    |row| row.get(0),
+                )?)
+            })
+            .unwrap();
+        let transcript = Transcript::new(store);
+        let time = |label: &str, f: &dyn Fn()| {
+            f();
+            let start = Instant::now();
+            for _ in 0..10 {
+                f();
+            }
+            eprintln!("{label}: {:?}", start.elapsed() / 10);
+        };
+        time("conversations", &|| {
+            transcript.conversations(&thread).unwrap();
+        });
+        time("conversations, every row", &|| {
+            conversations_by_full_scan(&transcript, &thread);
+        });
+        time("session steps", &|| {
+            transcript.store.session_steps(&thread).unwrap();
+        });
+        time("newest page of 2000", &|| {
+            transcript.window(&thread, None, None, None).unwrap();
+        });
+        time("  of which reading the rows", &|| {
+            transcript
+                .store
+                .thread_event_page(&thread, None, None, None)
+                .unwrap();
+        });
+        let rows = transcript
+            .store
+            .thread_event_page(&thread, None, None, None)
+            .unwrap();
+        time("  of which parsing the payloads", &|| {
+            for row in &rows.events {
+                std::hint::black_box(serde_json::from_str::<TranscriptEvent>(&row.payload).ok());
+            }
+        });
+        time("  of which parsing them by kind", &|| {
+            for row in &rows.events {
+                std::hint::black_box(TranscriptEvent::from_row(&row.kind, &row.payload).ok());
+            }
+        });
+        let page = transcript.window(&thread, None, None, None).unwrap();
+        time("  then serialising it for the webview", &|| {
+            std::hint::black_box(serde_json::to_vec(&page).unwrap());
+        });
+        eprintln!(
+            "page: {} rows, {} KB of payload",
+            rows.events.len(),
+            rows.events
+                .iter()
+                .map(|row| row.payload.len())
+                .sum::<usize>()
+                / 1024
+        );
+    }
+
+    /// Every saved kind, read by its kind, reads as the union reads it; and a row under the
+    /// wrong kind still reads as it always did.
+    #[test]
+    fn reading_a_row_by_its_kind_reads_what_the_union_reads() {
+        let events: Vec<TranscriptEvent> = vec![
+            TranscriptEvent::step(TimelineStep::AgentPaused),
+            TranscriptEvent::user_message("hi"),
+            TranscriptEvent::briefing("brief"),
+            TranscriptEvent::thread_reports(vec![ThreadReport {
+                thread_id: "t2".into(),
+                title: "w".into(),
+                status: "idle".into(),
+                body: "done".into(),
+            }]),
+            TranscriptEvent::wakeups(Vec::new()),
+            AgentEvent::MessageChunk {
+                role: MessageRole::Thought,
+                text: "hmm".into(),
+            }
+            .into(),
+            AgentEvent::SessionStarted {
+                session_id: "s".into(),
+            }
+            .into(),
+            AgentEvent::Plan {
+                entries: Vec::new(),
+            }
+            .into(),
+            AgentEvent::ToolCallUpdate {
+                id: "c".into(),
+                title: None,
+                status: None,
+                locations: Vec::new(),
+                output: Some("ok".into()),
+            }
+            .into(),
+            HostEvent::Usage {
+                used_tokens: 1,
+                context_size: 2,
+                cost_usd: None,
+            }
+            .into(),
+            HostEvent::CurrentTool {
+                id: None,
+                title: "t".into(),
+            }
+            .into(),
+            HostEvent::TurnEnd {
+                stop_reason: crate::model::StopReason::EndTurn,
+                error: None,
+            }
+            .into(),
+            HostEvent::EngineExited.into(),
+            HostEvent::PromptsLanded {
+                message_seqs: vec![3],
+            }
+            .into(),
+        ];
+        for event in events {
+            let payload = serde_json::to_string(&event).unwrap();
+            let kind = event.kind().unwrap();
+            assert_eq!(TranscriptEvent::from_row(kind, &payload).unwrap(), event);
+            assert_eq!(TranscriptEvent::from_row("tool", &payload).unwrap(), event);
+        }
+        assert!(TranscriptEvent::from_row("message", "{not json").is_err());
+    }
+
+    /// `CORMUX_BENCH_DB=/path/to/a/copy.db cargo test --release --lib every_saved_row --
+    /// --ignored --nocapture`: every row of a real database reads by its kind as by the union.
+    #[test]
+    #[ignore = "reads a real database"]
+    fn every_saved_row_reads_by_its_kind_as_by_the_union() {
+        let Ok(source) = std::env::var("CORMUX_BENCH_DB") else {
+            return;
+        };
+        let conn = rusqlite::Connection::open_with_flags(
+            source,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        let mut stmt = conn
+            .prepare("SELECT kind, payload FROM thread_events")
+            .unwrap();
+        let mut rows = stmt.query([]).unwrap();
+        let (mut read, mut unreadable) = (0, 0);
+        while let Some(row) = rows.next().unwrap() {
+            let (kind, payload): (String, String) = (row.get(0).unwrap(), row.get(1).unwrap());
+            let union = serde_json::from_str::<TranscriptEvent>(&payload).ok();
+            let by_kind = TranscriptEvent::from_row(&kind, &payload).ok();
+            assert_eq!(by_kind, union, "{kind}: {payload}");
+            if union.is_some() {
+                read += 1
+            } else {
+                unreadable += 1
+            }
+        }
+        eprintln!("{read} rows read the same, {unreadable} unreadable either way");
     }
 
     #[test]

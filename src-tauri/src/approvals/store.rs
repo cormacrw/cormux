@@ -68,6 +68,8 @@ impl Store {
         })
     }
 
+    /// What the table says is pending, which `ApprovalBroker::pending_count` is held to.
+    #[cfg(test)]
     pub fn pending_approval_count(&self) -> Result<usize> {
         self.with_read(|conn| {
             let count: i64 = conn

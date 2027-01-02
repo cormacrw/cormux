@@ -1089,4 +1089,28 @@ mod tests {
             );
         }
     }
+
+    /// Bug: every snapshot took the records' write lock, even when it only read records it
+    /// already had, so snapshots queued behind anyone holding the lock to read.
+    #[tokio::test]
+    async fn records_already_known_are_read_under_a_read_lock() {
+        let store = Store::in_memory().unwrap();
+        store
+            .upsert_repo(&crate::store::fixtures::repo("r1"))
+            .unwrap();
+        store.seed_workspace("w1", crate::model::WorkspaceLifecycle::Idle);
+        let workspaces = Workspaces::new(store.clone());
+        let rows = store.live_workspaces().unwrap();
+        let repos = store.repos().unwrap();
+        assert_eq!(workspaces.records_for(&rows, &repos).await.len(), 1);
+
+        let _reading = workspaces.inner.read().await;
+        let again = tokio::time::timeout(
+            std::time::Duration::from_secs(1),
+            workspaces.records_for(&rows, &repos),
+        )
+        .await
+        .expect("waited for the write lock");
+        assert_eq!(again.len(), 1);
+    }
 }

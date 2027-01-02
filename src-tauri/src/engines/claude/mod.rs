@@ -147,6 +147,7 @@ async fn run(
     let (answered, mut answers) = mpsc::unbounded_channel::<(String, PermissionDecision)>();
     let (replied, mut replies) = mpsc::unbounded_channel::<(String, Value)>();
     let mut process_cost = 0.0_f64;
+    let mut command_outputs = map::CommandOutputs::default();
     let mut gate = TurnGate::default();
     loop {
         let release_at = gate.release_at();
@@ -221,6 +222,7 @@ async fn run(
                                 let _ = output.send(EngineOutput::PromptTaken);
                             }
                             for mapped in map::map_claude_event(&other) {
+                                let mapped = command_outputs.keep(mapped);
                                 let _ = output.send(EngineOutput::Event(mapped));
                             }
                             if let Some(end) = map::turn_end(&other).and_then(|end| gate.pass(end)) {

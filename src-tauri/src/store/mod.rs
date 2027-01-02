@@ -2,6 +2,7 @@
 pub mod fixtures;
 pub mod migrate;
 pub mod types;
+pub(crate) mod writer;
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -14,13 +15,26 @@ pub use migrate::RustMigration;
 use types::{RepoRecord, ThreadPicks, ThreadRow, WorkspaceRow};
 
 const STATEMENT_CACHE: usize = 64;
+/// Read-only connections: enough that a long read leaves others free, few enough that each
+/// one's page cache stays warm.
+const READERS: usize = 3;
+const BUSY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+/// How long quitting waits for a reader before leaving the WAL as it is.
+const QUIT_CHECKPOINT_WAIT: std::time::Duration = std::time::Duration::from_millis(100);
+/// Bytes the WAL is truncated to after a checkpoint resets it: a few autocheckpoints' worth.
+const WAL_SIZE_LIMIT: i64 = 16 * 1024 * 1024;
 
 #[derive(Clone)]
 pub struct Store {
-    conn: Arc<Mutex<Connection>>,
-    /// WAL lets reads run beside the writer, so a long read can't hold up the engine pumps.
-    /// In-memory stores have no second connection and read through `conn`.
-    reader: Option<Arc<Mutex<Connection>>>,
+    conn: Arc<writer::Shared>,
+    /// WAL lets reads run beside the writer, so a long read can't hold up the engine pumps, and
+    /// there are a few, so one long read (a usage export, the dashboard, a long thread's page)
+    /// doesn't hold up snapshots and other threads' reads. In-memory stores have none and read
+    /// through `conn`.
+    readers: Arc<Vec<Mutex<Connection>>>,
+    /// Which reader a read waits for when all are busy.
+    next_reader: Arc<std::sync::atomic::AtomicUsize>,
+    settings: Arc<crate::settings::SettingsCache>,
 }
 
 impl Store {
@@ -29,37 +43,90 @@ impl Store {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let conn = configure(Connection::open(path)?, rust)?;
-        // After the migrations, which it mustn't race.
-        let reader = Connection::open(path)?;
-        tune(&reader)?;
-        reader.pragma_update(None, "query_only", true)?;
+        let (conn, applied) = configure(Connection::open(path)?, rust)?;
+        if applied > 0 {
+            check_foreign_keys_aside(path);
+        }
+        optimize_aside(path);
+        // After the migrations, which they mustn't race.
+        let readers = (0..READERS)
+            .map(|_| {
+                let reader = Connection::open(path)?;
+                tune(&reader)?;
+                reader.pragma_update(None, "query_only", true)?;
+                Ok(Mutex::new(reader))
+            })
+            .collect::<Result<Vec<_>>>()?;
         Ok(Self {
-            conn: Arc::new(Mutex::new(conn)),
-            reader: Some(Arc::new(Mutex::new(reader))),
+            conn: writer::Shared::new(conn),
+            readers: Arc::new(readers),
+            next_reader: Arc::default(),
+            settings: Arc::default(),
         })
     }
 
     #[cfg(test)]
     pub fn in_memory() -> Result<Self> {
         Ok(Self {
-            conn: Arc::new(Mutex::new(configure(Connection::open_in_memory()?, &[])?)),
-            reader: None,
+            conn: writer::Shared::new(configure(Connection::open_in_memory()?, &[])?.0),
+            readers: Arc::default(),
+            next_reader: Arc::default(),
+            settings: Arc::default(),
         })
     }
 
+    /// The writing connection. Streamed chunks waiting in a batch are committed first (see
+    /// [`writer`]), so every other write lands on a commit of its own, after them.
     pub(crate) fn with_conn<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
-        let conn = self
-            .conn
-            .lock()
-            .map_err(|error| Error::Store(error.to_string()))?;
-        f(&conn)
+        self.conn.with_conn(f)
     }
 
-    /// Runs one statement that writes, for the callers that don't need the changed count.
+    /// Saves a transcript row and returns its seq; see [`writer`]. A streamed chunk
+    /// (`batched`) joins the batch committed within [`writer::BATCH_WINDOW`].
+    pub(crate) fn append_row(
+        &self,
+        thread_id: &str,
+        kind: &str,
+        payload: &str,
+        batched: bool,
+    ) -> Result<i64> {
+        self.conn.append(thread_id, kind, payload, batched)
+    }
+
+    /// Commits the streamed chunks waiting in a batch, so a read sees them.
+    pub fn commit_batch(&self) -> Result<()> {
+        self.conn.commit()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn writer(&self) -> &writer::Shared {
+        &self.conn
+    }
+
+    /// For the app quitting, which exits without dropping the store: commits the last chunks
+    /// (and every write after, at once; see [`writer`]), lets SQLite update its statistics, and
+    /// empties the WAL so the next launch starts small. The checkpoint waits at most
+    /// `QUIT_CHECKPOINT_WAIT` for a reader mid-read; one it can't finish leaves the WAL for the
+    /// next checkpoint.
+    pub fn close_out(&self) -> Result<()> {
+        self.conn.close_out()?;
+        self.with_conn(|conn| {
+            conn.execute_batch("PRAGMA analysis_limit = 400; PRAGMA optimize;")?;
+            conn.busy_timeout(QUIT_CHECKPOINT_WAIT)?;
+            let checkpointed = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+            conn.busy_timeout(BUSY_TIMEOUT)?;
+            if let Err(error) = checkpointed {
+                log::warn!("emptying the WAL at quit: {error}");
+            }
+            Ok(())
+        })
+    }
+
+    /// Runs one statement that writes, for the callers that don't need the changed count. Each
+    /// caller's SQL is a constant, so the prepared statement is kept for next time.
     pub(crate) fn execute(&self, sql: &str, params: impl rusqlite::Params) -> Result<()> {
         self.with_conn(|conn| {
-            conn.execute(sql, params)?;
+            conn.prepare_cached(sql)?.execute(params)?;
             Ok(())
         })
     }
@@ -75,16 +142,24 @@ impl Store {
         })
     }
 
+    /// Reads on the first free reader, or waits its turn for one when every reader is busy.
     pub(crate) fn with_read<T>(&self, f: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
-        match &self.reader {
-            Some(reader) => {
-                let conn = reader
-                    .lock()
-                    .map_err(|error| Error::Store(error.to_string()))?;
-                f(&conn)
-            }
-            None => self.with_conn(f),
+        if self.readers.is_empty() {
+            return self.with_conn(f);
         }
+        for reader in self.readers.iter() {
+            if let Ok(conn) = reader.try_lock() {
+                return f(&conn);
+            }
+        }
+        let next = self
+            .next_reader
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+            % self.readers.len();
+        let conn = self.readers[next]
+            .lock()
+            .map_err(|error| Error::Store(error.to_string()))?;
+        f(&conn)
     }
 
     /// Runs store work off the async runtime, for reads too big to do on a worker.
@@ -96,16 +171,23 @@ impl Store {
         tokio::task::spawn_blocking(move || f(&store)).await?
     }
 
+    /// Where `Settings` keeps what it last read; every write below drops it.
+    pub(crate) fn settings_cache(&self) -> &crate::settings::SettingsCache {
+        &self.settings
+    }
+
     pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {
-        self.execute(
+        let written = self.execute(
             "INSERT INTO settings (key, value) VALUES (?1, ?2)
                  ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             rusqlite::params![key, value],
-        )
+        );
+        self.settings.invalidate();
+        written
     }
 
     pub fn set_settings(&self, rows: &[(&str, String)]) -> Result<()> {
-        self.with_tx(|conn| {
+        let written = self.with_tx(|conn| {
             let mut stmt = conn.prepare_cached(
                 "INSERT INTO settings (key, value) VALUES (?1, ?2)
                  ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -114,7 +196,9 @@ impl Store {
                 stmt.execute(rusqlite::params![key, value])?;
             }
             Ok(())
-        })
+        });
+        self.settings.invalidate();
+        written
     }
 
     pub fn get_setting(&self, key: &str) -> Result<Option<String>> {
@@ -410,17 +494,72 @@ fn write_thread(conn: &Connection, thread: &ThreadRow) -> Result<()> {
     Ok(())
 }
 
-fn configure(conn: Connection, rust: &[RustMigration]) -> Result<Connection> {
+/// The connection, migrated, and how many migrations that took.
+fn configure(conn: Connection, rust: &[RustMigration]) -> Result<(Connection, usize)> {
     conn.pragma_update(None, "foreign_keys", true)?;
     conn.pragma_update(None, "journal_mode", "WAL")?;
     tune(&conn)?;
-    migrate::run(&conn, rust)?;
-    Ok(conn)
+    let applied = migrate::run(&conn, rust)?;
+    Ok((conn, applied))
+}
+
+/// Lets SQLite gather the statistics its planner lacks, as it recommends for a connection that
+/// stays open: bounded by `analysis_limit` (a tenth of a second on a 140 MB database), on its
+/// own thread and connection since the store opens on the main thread. On a copy of the real
+/// database the hot queries' plans on `thread_events` came out the same with the statistics.
+fn optimize_aside(path: &Path) {
+    let path = path.to_path_buf();
+    let spawned = std::thread::Builder::new()
+        .name("cormux-optimize".into())
+        .spawn(move || {
+            let optimized = Connection::open(&path)
+                .map_err(Error::from)
+                .and_then(|conn| {
+                    conn.busy_timeout(BUSY_TIMEOUT)?;
+                    conn.execute_batch("PRAGMA analysis_limit = 400; PRAGMA optimize = 0x10002;")?;
+                    Ok(())
+                });
+            if let Err(error) = optimized {
+                log::warn!("optimizing the database: {error}");
+            }
+        });
+    if let Err(error) = spawned {
+        log::warn!("starting the database optimizer: {error}");
+    }
+}
+
+/// The foreign-key check after a migration reads every table (a third of a second on a large
+/// database with a cold cache), and the store opens on the main thread at launch, so it runs on
+/// its own thread and connection. It only logs.
+fn check_foreign_keys_aside(path: &Path) {
+    let path = path.to_path_buf();
+    let spawned = std::thread::Builder::new()
+        .name("cormux-fk-check".into())
+        .spawn(move || {
+            let checked = Connection::open_with_flags(
+                &path,
+                rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
+                    | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+            )
+            .map_err(Error::from)
+            .and_then(|conn| migrate::check_foreign_keys(&conn));
+            if let Err(error) = checked {
+                log::warn!("checking foreign keys after migrating: {error}");
+            }
+        });
+    if let Err(error) = spawned {
+        log::warn!("starting the foreign key check: {error}");
+    }
 }
 
 /// Trades a power cut losing the newest commits (never corruption, under WAL) for no sync per
-/// commit, and keeps pages and temp tables in memory.
+/// commit, and keeps pages and temp tables in memory. A connection that finds the database
+/// locked (the other one checkpointing, another process reading) waits for it rather than
+/// failing. The WAL is cut back to `WAL_SIZE_LIMIT` once a checkpoint empties it; without a
+/// limit it keeps whatever size it last grew to (79 MB was seen).
 fn tune(conn: &Connection) -> Result<()> {
+    conn.busy_timeout(BUSY_TIMEOUT)?;
+    conn.pragma_update(None, "journal_size_limit", WAL_SIZE_LIMIT)?;
     conn.pragma_update(None, "synchronous", "NORMAL")?;
     conn.pragma_update(None, "cache_size", -16_000)?;
     conn.pragma_update(None, "mmap_size", 256_i64 * 1024 * 1024)?;
@@ -594,6 +733,26 @@ pub(crate) fn query_one<T>(
     Ok(conn.prepare_cached(sql)?.query_row(params, f).optional()?)
 }
 
+/// The one row an `INSERT … RETURNING` hands back. The statement is stepped to its end rather
+/// than reset after the row (as `query_row` does): SQLite only runs the WAL's autocheckpoint
+/// from a step that finishes, so a write read with `query_row` never checkpoints, and the WAL
+/// grows without bound under a stream of them.
+pub(crate) fn insert_returning<T>(
+    conn: &Connection,
+    sql: &str,
+    params: impl rusqlite::Params,
+    f: impl FnOnce(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
+) -> Result<T> {
+    let mut stmt = conn.prepare_cached(sql)?;
+    let mut rows = stmt.query(params)?;
+    let value = match rows.next()? {
+        Some(row) => f(row)?,
+        None => return Err(rusqlite::Error::QueryReturnedNoRows.into()),
+    };
+    while rows.next()?.is_some() {}
+    Ok(value)
+}
+
 pub(crate) fn settings_in(conn: &Connection) -> Result<Vec<(String, String)>> {
     query_all(conn, "SELECT key, value FROM settings", |row| {
         Ok((row.get(0)?, row.get(1)?))
@@ -637,6 +796,125 @@ mod tests {
         assert_eq!(store.get_setting("k").unwrap().as_deref(), Some("v"));
         let refused = store.with_read(|conn| Ok(conn.execute("DELETE FROM settings", [])?));
         assert!(refused.is_err(), "the reader is read-only");
+    }
+
+    /// `CORMUX_BENCH_DB=/path/to/a/copy.db cargo test --release --lib open_timing -- --ignored
+    /// --nocapture`: what opening an up-to-date database costs at launch, and what the
+    /// foreign-key check it used to run every time costs.
+    #[test]
+    #[ignore = "benchmark; prints timings"]
+    fn open_timing() {
+        use std::time::Instant;
+        let Ok(source) = std::env::var("CORMUX_BENCH_DB") else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cormux.db");
+        std::fs::copy(source, &path).unwrap();
+        let rust = crate::state::RUST_MIGRATIONS;
+        drop(Store::open(&path, rust).unwrap());
+        let start = Instant::now();
+        let store = Store::open(&path, rust).unwrap();
+        eprintln!("open, nothing to migrate: {:?}", start.elapsed());
+        let start = Instant::now();
+        store.with_conn(migrate::check_foreign_keys).unwrap();
+        eprintln!("foreign key check: {:?}", start.elapsed());
+    }
+
+    /// `cargo test --release --lib execute_timing -- --ignored --nocapture`: one `execute`,
+    /// the statement most of the store's writes go through.
+    #[test]
+    #[ignore = "benchmark; prints timings"]
+    fn execute_timing() {
+        use std::time::Instant;
+        let store = Store::in_memory().unwrap();
+        store.seed_workspace("w1", WorkspaceLifecycle::Idle);
+        store.seed_thread("t1", "w1", ThreadStatus::Idle);
+        const N: u32 = 20_000;
+        let start = Instant::now();
+        for i in 0..N {
+            store
+                .set_thread_usage("t1", u64::from(i), 1000, Some(0.5))
+                .unwrap();
+        }
+        let took = start.elapsed();
+        eprintln!(
+            "{N} executes: {took:?} ({:.2} us each)",
+            took.as_secs_f64() * 1e6 / f64::from(N)
+        );
+    }
+
+    /// Bug: there was one reader, so a long read (a usage export, the dashboard) held up every
+    /// snapshot and thread read until it finished.
+    #[test]
+    fn a_long_read_leaves_other_reads_free() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("cormux.db"), &[]).unwrap();
+        store.set_setting("k", "v").unwrap();
+        let (held, hold) = std::sync::mpsc::channel();
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let long = store.clone();
+        let reading = std::thread::spawn(move || {
+            long.with_read(|_| {
+                held.send(()).unwrap();
+                released.recv().unwrap();
+                Ok(())
+            })
+            .unwrap();
+        });
+        hold.recv().unwrap();
+        let (answered, answer) = std::sync::mpsc::channel();
+        let other = store.clone();
+        std::thread::spawn(move || answered.send(other.get_setting("k").unwrap()).unwrap());
+        let got = answer.recv_timeout(std::time::Duration::from_secs(2));
+        release.send(()).unwrap();
+        reading.join().unwrap();
+        assert_eq!(
+            got,
+            Ok(Some("v".to_string())),
+            "the read waited on the long one"
+        );
+    }
+
+    #[test]
+    fn closing_out_commits_the_last_chunks_and_empties_the_wal() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cormux.db");
+        let store = Store::open(&path, &[]).unwrap();
+        store.seed_workspace("w1", WorkspaceLifecycle::Idle);
+        store.seed_thread("t1", "w1", ThreadStatus::Idle);
+        store.append_chunk("t1", "message", "{}").unwrap();
+        store.close_out().unwrap();
+        let saved: i64 = Connection::open(&path)
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM thread_events", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(saved, 1);
+        let wal = std::fs::metadata(path.with_extension("db-wal")).map_or(0, |m| m.len());
+        assert_eq!(wal, 0);
+    }
+
+    /// Bug: quitting waited up to the 5 s busy timeout for a reader mid-read before it could
+    /// truncate the WAL.
+    #[test]
+    fn closing_out_doesnt_wait_for_a_reader() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cormux.db");
+        let store = Store::open(&path, &[]).unwrap();
+        store.set_setting("k", "v").unwrap();
+        let reading = Connection::open(&path).unwrap();
+        reading.execute_batch("BEGIN").unwrap();
+        let _: i64 = reading
+            .query_row("SELECT COUNT(*) FROM settings", [], |row| row.get(0))
+            .unwrap();
+        store.set_setting("k", "w").unwrap();
+        let start = std::time::Instant::now();
+        store.close_out().unwrap();
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(1),
+            "closing out took {:?}",
+            start.elapsed()
+        );
     }
 
     #[test]

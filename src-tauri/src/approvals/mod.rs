@@ -273,12 +273,14 @@ impl ApprovalBroker {
         Ok(())
     }
 
-    /// Approvals waiting on the user, which the dock badge shows.
+    /// Approvals waiting on the user, which the dock badge shows. The notifier asks after every
+    /// state change, so this counts the waiters rather than query the table: a pending row and
+    /// its waiter are written together under the waiters' lock (see `request`, `resolve` and
+    /// `cancel_for_engine`), and the restart that denies every pending row leaves none waiting.
+    /// The one way they part is a failed write: a row left pending that nothing can answer, which
+    /// the badge doesn't count.
     pub fn pending_count(&self) -> usize {
-        self.store.pending_approval_count().unwrap_or_else(|error| {
-            log::warn!("counting pending approvals: {error}");
-            0
-        })
+        self.waiting().len()
     }
 }
 

@@ -48,11 +48,14 @@ export function createRuntime(scenario: HarnessScenario) {
     const { seq } = appendEvent(db, threadId, event)
     const channel = agentChannels.get(threadId)
     if (channel) {
-      send(channel, {
-        seq,
-        conversation: currentConversation(db, threadId),
-        event,
-      })
+      // The core sends agent events in batches; this sends each as a batch of one.
+      send(channel, [
+        {
+          seq,
+          conversation: currentConversation(db, threadId),
+          event,
+        },
+      ])
     }
     return seq
   }
